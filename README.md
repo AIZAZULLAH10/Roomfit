@@ -47,10 +47,9 @@ to improve the online furniture shopping experience.
 
 <h3>Frontend</h3>
 <ul>
-<li>React.js</li>
-<li>Tailwind CSS</li>
+<li>HTML</li>
+<li>CSS</li>
 <li>JavaScript</li>
-<li>Three.js / AR Viewer</li>
 </ul>
 
 <h3>Backend</h3>
@@ -74,7 +73,7 @@ to improve the online furniture shopping experience.
 
 <h3>Payment Integration</h3>
 <ul>
-<li>Stripe API</li>
+<li>Easypaisa</li>
 </ul>
 
 <hr>
