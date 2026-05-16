@@ -158,6 +158,11 @@ to improve the online furniture shopping experience.
  Zarak Khan <br> Reg No: SP23-BSE-031
 </p>
 
+<h2>🎓 Supervised By</h2>
+<p>
+ Ms. Hifza Ali
+</p>
+
 <hr>
 
 <h2>📜 License</h2>
