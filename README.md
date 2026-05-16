@@ -150,10 +150,10 @@ to improve the online furniture shopping experience.
 
 <p>
  Abdullah <br> Reg No: SP23-BSE-116
-</p> <br>
+</p>
 <p>
  Aizaz Ullah <br> Reg No: SP23-BSE-003
-</p> <br>
+</p>
 <p>
  Zarak Khan <br> Reg No: SP23-BSE-031
 </p>
