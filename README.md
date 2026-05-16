@@ -1,5 +1,5 @@
 # SmartRoomMatch
-An AI-powered Augmented Reality Furniture E-Commerce Platform that helps users visualize furniture in their rooms, analyze room styles using Computer Vision, and receive smart personalized furniture recommendations using TensorFlow.js, Google Vision API, and AR technologies.
+An AI-powered Augmented Reality Furniture E-Commerce Platform that helps users visualize furniture in their rooms, analyze room styles, and receive smart personalized furniture recommendations using TensorFlow.js, Google Vision API, and AR technologies.
 
 <h1 align="center">SmartRoomMatch - AR Integrated Furniture E-Commerce Platform</h1>
 
@@ -127,21 +127,8 @@ to improve the online furniture shopping experience.
 <li>Password Hashing</li>
 <li>JWT-Based Authentication</li>
 <li>Protected API Routes</li>
-<li>Secure Stripe Payment Processing</li>
+<li>Secure Payment Processing</li>
 <li>Input Validation and Error Handling</li>
-</ul>
-
-<hr>
-
-<h2>📈 Future Enhancements</h2>
-
-<ul>
-<li>Real-Time Augmented Reality Furniture Placement</li>
-<li>3D Furniture Visualization</li>
-<li>Voice-Based Product Search</li>
-<li>AI Chatbot Assistance</li>
-<li>Multi-Vendor Marketplace Support</li>
-<li>Mobile Application Integration</li>
 </ul>
 
 <hr>
