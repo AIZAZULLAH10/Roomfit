@@ -149,7 +149,13 @@ to improve the online furniture shopping experience.
 <h2>👨‍💻 Developed By</h2>
 
 <p>
-Final Year Project - Software Engineering
+ Abdullah <br> Reg No: SP23-BSE-116
+</p> <br>
+<p>
+ Aizaz Ullah <br> Reg No: SP23-BSE-003
+</p> <br>
+<p>
+ Zarak Khan <br> Reg No: SP23-BSE-031
 </p>
 
 <hr>
