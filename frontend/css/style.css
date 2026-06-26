@@ -24,6 +24,12 @@
   --card-max-width: 300px;
 }
 
+.container {
+  width: 100%;
+  max-width: 1440px;
+  margin-inline: auto;
+}
+
 .flex {
   display: flex;
 }
