@@ -3,42 +3,112 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Smart Room Match</title>
-    <link rel="stylesheet" href="./css/style.css" />
+    <title>SmartRoomMatch | AI Furniture Recommendation</title>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link rel="stylesheet" href="./css/variables.css" />
+    <link rel="stylesheet" href="./css/reset.css" />
+    <link rel="stylesheet" href="./css/global.css" />
+    <link rel="stylesheet" href="./css/layout.css" />
+    <link rel="stylesheet" href="./css/components.css" />
+    <link rel="stylesheet" href="./css/home.css" />
   </head>
   <body>
-    <header class="header flex align-center space-between">
-      <a href="./index.html" class="logo">🌿 Neuro Furniture</a>
+    <header class="header">
+      <div class="container">
+        <nav class="navbar">
+          <!-- Logo -->
+          <a href="index.html" class="logo"> <span>Smart</span>RoomMatch </a>
 
-      <nav class="nav-bar flex align-center">
-        <a href="./index.html">Home</a>
-        <a href="./about.html">Products</a>
-        <a href="./rooms.html">Rooms</a>
-        <a href="./ai-recommendation.html">AI Scan</a>
-        <a href="./Blog.html">Blog</a>
-        <a href="./about.html">About</a>
+          <!-- Navigation -->
+          <ul class="nav-menu">
+            <li><a href="index.html" class="nav-link active">Home</a></li>
+            <li><a href="#products" class="nav-link">Store</a></li>
+            <li><a href="scanner.html" class="nav-link">Room Scanner</a></li>
+            <li><a href="#about" class="nav-link">About</a></li>
+          </ul>
 
-        <button class="nav-toggle close-toggle" aria-label="close navigation">
-          <span class="hamburger"
-            ><img src="./assets/icons/close.png" alt="close menu"
-          /></span>
-        </button>
-      </nav>
+          <!-- CTA -->
+          <a href="scanner.html" class="btn btn-primary"> Scan Room </a>
 
-      <div class="header-right flex align-center">
-        <a href="./login.html" class="primary-btn">Get Started</a>
-
-        <button class="nav-toggle open-toggle" aria-label="open navigation">
-          <span class="hamburger"
-            ><img src="./assets/icons/open.png" alt="open menu"
-          /></span>
-        </button>
+          <!-- Mobile Menu -->
+          <button class="menu-toggle" id="menuToggle" aria-label="Toggle Menu">
+            ☰
+          </button>
+        </nav>
       </div>
     </header>
 
-    <section class="hero">
-      <div class="container"></div>
-    </section>
+    <main>
+      <section class="hero">
+        <div class="container">
+          <div class="hero-content">
+            <div class="hero-text">
+              <span class="badge"> AI Powered Furniture Recommendation </span>
+
+              <h1>Find Furniture That Perfectly Fits Your Room</h1>
+
+              <p>
+                Upload your room image and receive intelligent furniture
+                recommendations based on room style, colors, and layout.
+              </p>
+
+              <div class="hero-buttons">
+                <a href="scanner.html" class="btn btn-primary">
+                  Scan My Room
+                </a>
+
+                <a href="#products" class="btn btn-secondary"> Browse Store </a>
+              </div>
+            </div>
+
+            <div class="hero-image">
+              <img
+                src="./assets/images/bedroom/beds/beds_modern_02.jpg"
+                alt="Luxury Sofa"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="categories-section" id="categories">
+        <div class="container">
+          <div class="section-title">
+            <span class="badge"> Categories </span>
+
+            <h2>Browse by Category</h2>
+
+            <p>
+              Discover furniture collections designed for every room in your
+              home.
+            </p>
+          </div>
+
+          <div id="categories-grid" class="categories-grid"></div>
+        </div>
+      </section>
+
+      <section class="products-section" id="products">
+        <div class="container">
+          <div class="section-title">
+            <span class="badge"> Featured Products </span>
+
+            <h2>Best Selling Furniture</h2>
+
+            <p>
+              Explore our premium collection selected for comfort, style, and
+              quality.
+            </p>
+          </div>
+
+          <div id="products-grid" class="products-grid"></div>
+        </div>
+      </section>
+    </main>
+    <footer id="footer"></footer>
   </body>
-  <script src="./js/navbar.js"></script>
+  <script type="module" src="../frontend/js/main.js"></script>
+  <script>
+    lucide.createIcons();
+  </script>
 </html>

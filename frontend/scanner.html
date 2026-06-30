@@ -1,0 +1,172 @@
+/<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+    <title>AI Room Scanner | SmartRoomMatch</title>
+
+    <!-- Google Font -->
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Lucide -->
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Global CSS -->
+
+    <link rel="stylesheet" href="../frontend/css/variables.css" />
+    <link rel="stylesheet" href="./css/reset.css" />
+    <link rel="stylesheet" href="./css/global.css" />
+    <link rel="stylesheet" href="./css/layout.css" />
+    <link rel="stylesheet" href="./css/components.css" />
+    <link rel="stylesheet" href="./css/home.css" />
+    <link rel="stylesheet" href="./css/scanner.css" />
+  </head>
+
+  <body>
+    <!-- Navbar -->
+
+    <header id="navbar"></header>
+
+    <main>
+      <!-- Hero -->
+      <section class="scanner-hero">
+        <div class="container">
+          <span class="badge">AI Powered</span>
+
+          <h1>AI Room Scanner</h1>
+
+          <p>
+            Upload your room image and let SmartRoomMatch analyze the room,
+            detect furniture, identify empty spaces and recommend matching
+            furniture.
+          </p>
+        </div>
+      </section>
+
+      <!-- Upload Section -->
+      <section class="scanner-section">
+        <div class="container">
+          <div class="scanner-grid">
+            <div id="upload-area"></div>
+
+            <div id="preview-area"></div>
+          </div>
+
+          <div id="scanner-tips"></div>
+
+          <div class="scanner-action">
+            <button
+              type="button"
+              id="analyze-btn"
+              class="btn btn-primary"
+              disabled
+            >
+              Analyze Room
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============================= -->
+      <!-- Analysis Result -->
+      <!-- ============================= -->
+
+      <section id="analysis-section" class="analysis-section hidden">
+        <div class="container">
+          <div class="section-title">
+            <span class="badge">AI Results</span>
+            <h2>Room Analysis Report</h2>
+            <p>Your room has been successfully analyzed.</p>
+          </div>
+
+          <!-- Images -->
+
+          <div class="analysis-images">
+            <div class="analysis-card">
+              <h3>Original Image</h3>
+
+              <img id="original-image" class="analysis-image" alt="Original" />
+            </div>
+
+            <div class="analysis-card">
+              <h3>Processed Image</h3>
+
+              <img
+                id="processed-image"
+                class="analysis-image"
+                alt="Processed"
+              />
+            </div>
+          </div>
+
+          <!-- Status -->
+
+          <div class="analysis-card">
+            <h3>Processing Status</h3>
+
+            <ul id="status-list"></ul>
+          </div>
+
+          <!-- Room Information -->
+
+          <div class="analysis-grid">
+            <div class="analysis-card">
+              <h3>Room Information</h3>
+
+              <p><strong>Room Type:</strong> <span id="room-type"></span></p>
+
+              <p><strong>Style:</strong> <span id="room-style"></span></p>
+
+              <p><strong>Lighting:</strong> <span id="lighting"></span></p>
+
+              <p><strong>Markers:</strong> <span id="marker-info"></span></p>
+            </div>
+
+            <div class="analysis-card">
+              <h3>Dominant Colors</h3>
+
+              <div id="color-list"></div>
+            </div>
+          </div>
+
+          <!-- Objects -->
+
+          <div class="analysis-grid">
+            <div class="analysis-card">
+              <h3>Detected Furniture</h3>
+
+              <ul id="object-list"></ul>
+            </div>
+
+            <div class="analysis-card">
+              <h3>Empty Spaces</h3>
+
+              <ul id="space-list"></ul>
+            </div>
+          </div>
+
+          <div class="analysis-card">
+            <h3>Recommendations</h3>
+
+            <ul id="recommendation-list"></ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer id="footer"></footer>
+
+    <script type="module" src="./js/pages/scanner.js"></script>
+  </body>
+</html>
