@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>About — SmartRoomMatch</title>
+    <link rel="stylesheet" href="../assets/css/main.css" />
+    <link rel="stylesheet" href="../assets/css/about.css" />
+  </head>
+  <body>
+    <div id="navbar-root"></div>
+
+    <!-- HERO -->
+    <section class="page-hero about-hero">
+      <div class="container">
+        <p class="page-hero__breadcrumb">
+          <a href="../index.html">Home</a> / About
+        </p>
+        <h1>About SmartRoomMatch</h1>
+        <p>
+          An AI-powered furniture recommendation platform — Final Year Project
+          at COMSATS University Islamabad, Abbottabad Campus
+        </p>
+      </div>
+    </section>
+
+    <!-- MISSION -->
+    <section class="about-mission">
+      <div class="container">
+        <div class="about-mission__inner">
+          <div class="about-mission__text">
+            <span class="eyebrow">Our Mission</span>
+            <h2>Smarter Furniture Shopping Through AI</h2>
+            <p>
+              SmartRoomMatch solves a real problem: people struggle to choose
+              furniture that fits their room in terms of size, style, and
+              spatial layout. We combine classical computer vision with modern
+              AI to bridge that gap.
+            </p>
+            <p>
+              Our pipeline analyses an uploaded room photo using OpenCV for zone
+              detection, YOLOv8 for object identification, and Gemini Vision for
+              contextual room description — giving users accurate, space-aware
+              furniture recommendations.
+            </p>
+          </div>
+          <div class="about-mission__img">
+            <img
+              src="../assets/images/living_room/sofas/sofas_modern_01.jpg"
+              alt="SmartRoomMatch"
+            />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- PIPELINE -->
+    <section class="pipeline-section">
+      <div class="container">
+        <div class="section-title">
+          <span class="eyebrow">Technical Pipeline</span>
+          <h2>How the AI Works</h2>
+          <p>
+            A multi-stage computer vision and AI pipeline processes your room
+            image
+          </p>
+        </div>
+        <div class="pipeline-steps">
+          <div class="pipe-step">
+            <div
+              class="pipe-step__icon"
+              style="background: #dbeafe; color: #1d4ed8"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              >
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21 15 16 10 5 21" />
+              </svg>
+            </div>
+            <h3>Image Upload & Validation</h3>
+            <p>
+              User uploads a room photo. FastAPI validates format
+              (JPG/PNG/WEBP), size (≤10 MB), and image integrity using PIL
+              before processing begins.
+            </p>
+            <span class="pipe-tech">FastAPI · Pillow · Python</span>
+          </div>
+          <div class="pipe-step">
+            <div
+              class="pipe-step__icon"
+              style="background: #dcfce7; color: #16a34a"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              >
+                <path
+                  d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"
+                />
+              </svg>
+            </div>
+            <h3>OpenCV Room Zone Analysis</h3>
+            <p>
+              Detects floor (homogeneity analysis), walls (edge inversion),
+              windows (adaptive brightness + color variance filter), and marks
+              placeable vs blocked zones.
+            </p>
+            <span class="pipe-tech">OpenCV · NumPy · Python</span>
+          </div>
+          <div class="pipe-step">
+            <div
+              class="pipe-step__icon"
+              style="background: #fff7ed; color: #c2410c"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              >
+                <circle cx="12" cy="12" r="3" />
+                <path
+                  d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4"
+                />
+              </svg>
+            </div>
+            <h3>YOLOv8 Object Detection</h3>
+            <p>
+              Identifies specific objects in the room — person, bed, sofa,
+              chair, table, laptop, plant and more — with bounding boxes and
+              confidence scores drawn on the processed image.
+            </p>
+            <span class="pipe-tech">YOLOv8 · Ultralytics · COCO</span>
+          </div>
+          <div class="pipe-step">
+            <div
+              class="pipe-step__icon"
+              style="background: #ede9fe; color: #7c3aed"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              >
+                <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z" />
+                <path d="M12 6v6l4 2" />
+              </svg>
+            </div>
+            <h3>ArUco Marker Detection</h3>
+            <p>
+              Detects printed ArUco markers (DICT_4X4_50) placed in the room.
+              Draws bounding boxes and ID labels. Planned for real-world
+              dimension estimation in the 60% milestone.
+            </p>
+            <span class="pipe-tech">OpenCV ArUco · DICT_4X4_50</span>
+          </div>
+          <div class="pipe-step">
+            <div
+              class="pipe-step__icon"
+              style="background: #ede9fe; color: #7c3aed"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+              >
+                <path
+                  d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"
+                />
+              </svg>
+            </div>
+            <h3>Gemini Vision Description</h3>
+            <p>
+              Secondary AI stage: sends the original image to Gemini 2.0 Flash
+              with a strictly scoped prompt for a 2–3 sentence plain-English
+              room description. No product suggestions generated here.
+            </p>
+            <span class="pipe-tech">Gemini 2.0 Flash · google-genai SDK</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TEAM -->
+    <section class="team-section">
+      <div class="container">
+        <div class="section-title">
+          <span class="eyebrow">Our Team</span>
+          <h2>Meet the Developers</h2>
+        </div>
+        <div class="team-grid">
+          <div class="team-card">
+            <div class="team-card__avatar">
+              <img src="../assets/abd.png" alt="" />
+            </div>
+            <h3>Abdullah</h3>
+            <p class="team-card__role">Lead Engineer</p>
+            <p class="team-card__bio">
+              Full-stack development, FastAPI backend, OpenCV pipeline, frontend
+              architecture.
+            </p>
+          </div>
+          <div class="team-card">
+            <div class="team-card__avatar">A</div>
+            <h3>Aizaz Ullah</h3>
+            <p class="team-card__role">UI / UX Designer</p>
+            <p class="team-card__bio">
+              Interface design, user experience, Figma prototyping and visual
+              systems.
+            </p>
+          </div>
+          <div class="team-card">
+            <div class="team-card__avatar">Z</div>
+            <h3>Zarak Khan</h3>
+            <p class="team-card__role">AI Research</p>
+            <p class="team-card__bio">
+              YOLOv8 integration, Gemini API, recommendation engine research and
+              development.
+            </p>
+          </div>
+          <div class="team-card team-card--supervisor">
+            <div class="team-card__avatar" style="background: var(--accent)">
+              H
+            </div>
+            <h3>Ms. Hifza Ali</h3>
+            <p class="team-card__role">Project Supervisor</p>
+            <p class="team-card__bio">
+              Faculty supervisor at COMSATS University Islamabad, Abbottabad
+              Campus.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ARTICLES -->
+    <section class="articles-section">
+      <div class="container">
+        <div class="section-title">
+          <span class="eyebrow">Articles</span>
+          <h2>Learn About Our Technology</h2>
+          <p>Insights into the AI and computer vision behind SmartRoomMatch</p>
+        </div>
+        <div class="articles-grid">
+          <article class="article-card">
+            <div class="article-card__cat">Computer Vision</div>
+            <h3>How OpenCV Detects Room Zones</h3>
+            <p>
+              We use LAB color space homogeneity analysis for floor detection,
+              edge inversion for walls, and adaptive Otsu thresholding with
+              color variance filtering to distinguish real windows from bright
+              curtains.
+            </p>
+            <div class="article-card__meta">5 min read · OpenCV, NumPy</div>
+          </article>
+          <article class="article-card">
+            <div class="article-card__cat">AI / Machine Learning</div>
+            <h3>YOLOv8 for Furniture Detection</h3>
+            <p>
+              YOLOv8n (nano) is pre-trained on the COCO dataset which includes
+              80 classes — 15+ of which are room-relevant. Running on CPU it
+              processes a 1280px image in under 1 second, making it practical
+              for a web API.
+            </p>
+            <div class="article-card__meta">4 min read · YOLOv8, COCO</div>
+          </article>
+          <article class="article-card">
+            <div class="article-card__cat">ArUco Markers</div>
+            <h3>What Are ArUco Markers and Why Use Them?</h3>
+            <p>
+              ArUco markers are 4×4 binary grid patterns detectable with OpenCV
+              in milliseconds. Placing one of known size in your room allows the
+              system to calibrate real-world distances from pixel measurements —
+              a feature we are building in the 60% milestone.
+            </p>
+            <div class="article-card__meta">3 min read · OpenCV ArUco</div>
+          </article>
+          <article class="article-card">
+            <div class="article-card__cat">Gemini AI</div>
+            <h3>Using Gemini as a Secondary Vision Tool</h3>
+            <p>
+              Gemini 2.0 Flash provides a plain-English description of the room
+              — style, dominant colors, notable features. Critically, it is not
+              asked to recommend products; that role is reserved for our custom
+              recommendation engine being trained separately.
+            </p>
+            <div class="article-card__meta">
+              4 min read · Gemini, google-genai
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <div id="footer-root"></div>
+
+    <script type="module">
+      import {
+        renderNavbar,
+        initNavbar,
+      } from "../assets/js/components/navbar.js";
+      import { renderFooter } from "../assets/js/components/footer.js";
+      document.getElementById("navbar-root").innerHTML = renderNavbar(
+        "about",
+        "pages",
+      );
+      document.getElementById("footer-root").innerHTML = renderFooter("pages");
+      initNavbar();
+
+      const obs = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => {
+            if (e.isIntersecting) {
+              e.target.classList.add("visible");
+              obs.unobserve(e.target);
+            }
+          });
+        },
+        { threshold: 0.1 },
+      );
+      document
+        .querySelectorAll(".pipe-step,.team-card,.article-card")
+        .forEach((el) => obs.observe(el));
+    </script>
+  </body>
+</html>

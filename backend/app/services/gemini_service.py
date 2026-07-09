@@ -1,107 +1,59 @@
-import os
-import json
+"""
+Minimal Gemini Service for the 30% milestone.
+
+Scope: ask Gemini for a brief plain-text description of the room.
+Nothing more — no color extraction schema, no bounding boxes, no
+product suggestions. This is deliberately thin so Gemini stays
+secondary to the ArUco marker detection in the committee demo.
+
+Skips silently if GEMINI_API_KEY is not configured — the rest of
+the pipeline continues normally.
+"""
+
+import logging
 
 from google import genai
-from PIL import Image
+from google.genai import types
+
+logger = logging.getLogger(__name__)
+
+_PROMPT = (
+    "You are looking at a photo of a room or indoor space. "
+    "In 2-3 sentences, describe only what you can see: "
+    "the type of room, general style, and any notable furniture or features. "
+    "Do not suggest products, make recommendations, or speculate beyond what is visible."
+)
 
 
 class GeminiService:
+    """
+    Single responsibility: send an image to Gemini and return a
+    plain-text room description string. Nothing else.
+    """
 
-    def __init__(self):
+    def __init__(self, api_key: str, model: str = "gemini-2.0-flash") -> None:
+        self._client = genai.Client(api_key=api_key)
+        self._model = model
 
-        api_key = os.getenv("GEMINI_API_KEY")
-
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY not found in environment variables.")
-
-        self.client = genai.Client(api_key=api_key)
-
-    def analyze_room(self, image_path: str):
-
-        image = Image.open(image_path)
-
-        prompt = """
-You are an AI interior designer.
-
-Analyze this room image carefully.
-
-Return ONLY valid JSON.
-
-Do not include markdown.
-Do not include explanations.
-Do not include code blocks.
-
-Return exactly this format:
-
-{
-    "room_type": "",
-    "interior_style": "",
-    "dominant_colors": [],
-    "lighting": "",
-    "objects": [],
-    "empty_spaces": [],
-    "recommendations": []
-}
-
-Rules:
-
-- room_type should be one of:
-Living Room
-Bedroom
-Dining Room
-Kitchen
-Office
-Bathroom
-Other
-
-- interior_style should be one of:
-Modern
-Minimalist
-Scandinavian
-Industrial
-Classic
-Luxury
-Contemporary
-Traditional
-Other
-
-- dominant_colors should contain 3-5 colors.
-
-- objects should contain every visible furniture item.
-
-- empty_spaces should describe locations where furniture can be placed.
-
-- recommendations should contain furniture that matches the room.
-"""
-
-        response = self.client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                prompt,
-                image
-            ]
-        )
-
-        text = response.text.strip()
-
-        # Remove markdown if Gemini returns it
-
-        text = text.replace("```json", "")
-        text = text.replace("```", "")
-        text = text.strip()
-
+    def describe(self, image_path: str) -> str:
+        """
+        Returns a 2-3 sentence room description, or an empty string on failure.
+        Callers should treat an empty string as 'not available' and continue.
+        """
         try:
-            return json.loads(text)
+            image_bytes = open(image_path, "rb").read()
+            ext = image_path.rsplit(".", 1)[-1].lower()
+            mime_map = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
+            mime_type = mime_map.get(ext, "image/jpeg")
 
-        except json.JSONDecodeError:
-
-            return {
-                "room_type": "",
-                "interior_style": "",
-                "dominant_colors": [],
-                "lighting": "",
-                "objects": [],
-                "empty_spaces": [],
-                "recommendations": [],
-                "raw_response": text
-            }
+            response = self._client.models.generate_content(
+                model=self._model,
+                contents=[
+                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                    _PROMPT,
+                ],
+            )
+            return (response.text or "").strip()
+        except Exception as exc:
+            logger.warning("Gemini describe() failed: %s", exc)
+            return ""

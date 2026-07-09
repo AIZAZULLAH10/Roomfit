@@ -1,0 +1,240 @@
+"""
+YOLO Object Detector
+─────────────────────
+Uses YOLOv8n (pre-trained on COCO) to detect and label specific objects
+in room images: person, bed, chair, couch, mattress, shoes, laptop, etc.
+
+Draws colour-coded bounding boxes with class labels and confidence scores
+directly on the image alongside the OpenCV zone overlays.
+
+Installation (run once on your PC):
+    pip install ultralytics
+
+The model (yolov8n.pt, ~6 MB) downloads automatically on first use
+from ultralytics CDN — no manual download needed.
+"""
+
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+# ── COCO classes we care about in a room context ───────────────────────────
+# Maps COCO class ID → (display label, box colour)
+# Full COCO reference: https://cocodataset.org/#stuff-eval
+ROOM_CLASSES = {
+    0:  ("Person",        (  0, 100, 255)),   # orange
+    13: ("Bench",         (200, 100,   0)),   # dark cyan
+    24: ("Backpack",      (180,   0, 180)),   # purple
+    26: ("Handbag",       (180,   0, 180)),   # purple
+    28: ("Suitcase",      (100,  50, 200)),   # violet
+    39: ("Bottle",        (  0, 200, 200)),   # yellow
+    40: ("Wine Glass",    (  0, 200, 200)),   # yellow
+    41: ("Cup",           (  0, 200, 200)),   # yellow
+    45: ("Bowl",          (  0, 200, 200)),   # yellow
+    56: ("Chair",         ( 50, 170, 255)),   # amber
+    57: ("Sofa / Couch",  ( 50, 170, 255)),   # amber
+    58: ("Potted Plant",  ( 60, 200,  60)),   # green
+    59: ("Bed",           (255, 100,   0)),   # blue
+    60: ("Dining Table",  (255, 100,   0)),   # blue
+    61: ("Toilet",        (180, 180, 180)),   # grey
+    62: ("TV / Monitor",  (  0,  80, 200)),   # red
+    63: ("Laptop",        (  0,  80, 200)),   # red
+    64: ("Mouse",         (  0,  80, 200)),   # red
+    65: ("Remote",        (  0,  80, 200)),   # red
+    66: ("Keyboard",      (  0,  80, 200)),   # red
+    67: ("Cell Phone",    (  0,  80, 200)),   # red
+    68: ("Microwave",     (100, 200, 200)),   # light yellow
+    69: ("Oven",          (100, 200, 200)),   # light yellow
+    71: ("Sink",          (100, 200, 200)),   # light yellow
+    72: ("Refrigerator",  (100, 200, 200)),   # light yellow
+    73: ("Book",          (150, 150,   0)),   # teal
+    74: ("Clock",         (150, 150,   0)),   # teal
+    75: ("Vase",          (150, 150,   0)),   # teal
+    77: ("Teddy Bear",    (200, 100, 200)),   # pink
+}
+
+# Display names for classes YOLO returns but we want renamed
+LABEL_OVERRIDES = {
+    "couch": "Sofa / Couch",
+    "tv":    "TV / Monitor",
+    "potted plant": "Potted Plant",
+    "cell phone":   "Cell Phone",
+}
+
+FONT            = cv2.FONT_HERSHEY_SIMPLEX
+LABEL_THICKNESS = 2
+BOX_THICKNESS   = 2
+CONF_THRESHOLD  = 0.20   # only show detections above 20% confidence (nano model needs lower threshold)
+
+
+@dataclass
+class DetectedObject:
+    label:      str
+    confidence: float
+    x:          int
+    y:          int
+    w:          int
+    h:          int
+
+    def to_dict(self):
+        return {
+            "label":      self.label,
+            "confidence": round(self.confidence, 2),
+            "x": self.x, "y": self.y,
+            "w": self.w, "h": self.h,
+        }
+
+
+@dataclass
+class ObjectDetectionResult:
+    detected: list[DetectedObject] = field(default_factory=list)
+    model_used: str = "yolov8n"
+
+    def summary(self):
+        labels = [d.label for d in self.detected]
+        unique = list(dict.fromkeys(labels))  # preserve order, remove dupes
+        return {
+            "object_count":    len(self.detected),
+            "unique_objects":  unique,
+            "objects":         [d.to_dict() for d in self.detected],
+        }
+
+
+class ObjectDetector:
+    """
+    Wraps YOLOv8 inference for room object detection.
+
+    Single responsibility: detect objects, draw labelled boxes,
+    return structured results. Does not validate or save files.
+
+    Lazy-loads the model on first use so startup is instant even
+    if ultralytics is freshly installed.
+    """
+
+    def __init__(self, model_name: str = "yolov8n.pt") -> None:
+        self._model_name = model_name
+        self._model = None   # loaded lazily on first detect() call
+
+    def _load_model(self):
+        if self._model is not None:
+            return
+        try:
+            from ultralytics import YOLO
+            self._model = YOLO(self._model_name)
+            logger.info("YOLOv8 model '%s' loaded.", self._model_name)
+        except ImportError:
+            raise RuntimeError(
+                "ultralytics is not installed. "
+                "Run: pip install ultralytics"
+            )
+        except Exception as exc:
+            raise RuntimeError(f"Failed to load YOLO model: {exc}")
+
+    def detect(self, image: np.ndarray) -> tuple[np.ndarray, ObjectDetectionResult]:
+        """
+        Run YOLOv8 on the image, draw labelled boxes, return results.
+
+        Parameters
+        ----------
+        image : np.ndarray  BGR image (already preprocessed)
+
+        Returns
+        -------
+        annotated : np.ndarray           image with YOLO boxes drawn
+        result    : ObjectDetectionResult structured detection data
+        """
+        self._load_model()
+
+        annotated = image.copy()
+        h, w      = image.shape[:2]
+        result    = ObjectDetectionResult(model_used=self._model_name)
+
+        try:
+            # Run inference — verbose=False suppresses YOLO's own console output
+            predictions = self._model(image, verbose=False, conf=CONF_THRESHOLD)
+        except Exception as exc:
+            logger.warning("YOLO inference failed: %s", exc)
+            return annotated, result
+
+        for pred in predictions:
+            if pred.boxes is None:
+                continue
+
+            for box in pred.boxes:
+                cls_id = int(box.cls[0])
+                conf   = float(box.conf[0])
+
+                # Only draw classes we care about
+                if cls_id not in ROOM_CLASSES:
+                    continue
+
+                label_str, colour = ROOM_CLASSES[cls_id]
+
+                # Apply display name overrides
+                label_str = LABEL_OVERRIDES.get(label_str.lower(), label_str)
+
+                # Bounding box coordinates
+                x1, y1, x2, y2 = map(int, box.xyxy[0])
+                bw, bh = x2 - x1, y2 - y1
+
+                # Draw box
+                cv2.rectangle(annotated, (x1, y1), (x2, y2), colour, BOX_THICKNESS, cv2.LINE_AA)
+
+                # Draw label with confidence
+                display = f"{label_str} {int(conf * 100)}%"
+                self._draw_label(annotated, display, x1, y1, colour, w, h)
+
+                result.detected.append(DetectedObject(
+                    label=label_str, confidence=conf,
+                    x=x1, y=y1, w=bw, h=bh,
+                ))
+
+        logger.info(
+            "YOLO detected %d object(s): %s",
+            len(result.detected),
+            [d.label for d in result.detected],
+        )
+        return annotated, result
+
+    def _draw_label(self, image, text, x, y, colour, img_w, img_h):
+        scale = max(img_w / 1800, 0.44)
+        (tw, th), baseline = cv2.getTextSize(text, FONT, scale, LABEL_THICKNESS)
+
+        # Position label above box; clamp inside image
+        lx = max(2, min(x, img_w - tw - 12))
+        ly = y - 6
+        if ly - th - 6 < 0:
+            ly = y + th + 8   # flip below box top if no room above
+
+        ly = max(th + 6, min(ly, img_h - baseline - 2))
+
+        # Background pill
+        cv2.rectangle(
+            image,
+            (lx - 4, ly - th - 5),
+            (lx + tw + 4, ly + baseline + 2),
+            (20, 20, 20), -1,
+        )
+        # Colour accent stripe
+        cv2.rectangle(
+            image,
+            (lx - 4, ly - th - 5),
+            (lx,     ly + baseline + 2),
+            colour, -1,
+        )
+        cv2.putText(image, text, (lx + 2, ly),
+                    FONT, scale, (255, 255, 255), LABEL_THICKNESS, cv2.LINE_AA)
+
+    @property
+    def is_available(self) -> bool:
+        """Returns True if ultralytics is installed."""
+        try:
+            import ultralytics  # noqa: F401
+            return True
+        except ImportError:
+            return False

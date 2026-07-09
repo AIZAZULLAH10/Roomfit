@@ -1,159 +1,214 @@
-# SmartRoomMatch
-An AI-powered Augmented Reality Furniture E-Commerce Platform that helps users visualize furniture in their rooms, analyze room styles, and receive smart personalized furniture recommendations using TensorFlow.js, Google Vision API, and AR technologies.
+# SmartRoomMatch — 30% Milestone
 
-<h1 align="center">SmartRoomMatch - AR Integrated Furniture E-Commerce Platform</h1>
+**FYP | COMSATS University Islamabad, Abbottabad Campus**
+**Supervisor: Ms. Hifza Ali | Submission: July 13, 2026**
 
-<p align="center">
-AI-Powered Augmented Reality Furniture Shopping Platform with Smart Room Analysis and Personalized Recommendations
-</p>
+---
 
-<hr>
+## 30% Scope (per committee feedback)
 
-<h2>📌 Project Overview</h2>
+| # | Task | Status |
+|---|------|--------|
+| 1 | Store — product catalog with category filter | ✅ Done |
+| 2 | Picture upload — drag & drop, validation | ✅ Done |
+| 3 | Image processing — OpenCV preprocess + ArUco marker detection | ✅ Done |
+| 4 | Gemini AI — minimal secondary room description | ✅ Done |
 
-<p>
-SmartRoomMatch is an AI-powered Augmented Reality Integrated E-Commerce Platform for Furniture.
-The system allows users to upload room images, analyze interior styles using Artificial Intelligence,
-and receive personalized furniture recommendations that match their room aesthetics.
-</p>
+**Explicitly out of scope for 30%:** signup/auth, MongoDB, room view, lighting effects, dimension estimation, recommendation engine.
 
-<p>
-The platform combines Computer Vision, Machine Learning, and E-Commerce technologies
-to improve the online furniture shopping experience.
-</p>
+---
 
-<hr>
+## Project Structure
 
-<h2>🚀 Key Features</h2>
+```
+fyp_30/
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   │   ├── products.py       # GET /api/products (static catalog)
+│   │   │   └── upload.py         # POST /api/upload (full pipeline)
+│   │   ├── core/
+│   │   │   ├── exceptions.py     # Typed exception hierarchy
+│   │   │   └── error_handlers.py # Converts exceptions → JSON responses
+│   │   ├── data/
+│   │   │   └── catalog.py        # 17 static products, 5 categories
+│   │   ├── services/
+│   │   │   ├── image_validator.py  # Format, size, integrity checks
+│   │   │   ├── marker_detector.py  # ArUco detection + visual overlay
+│   │   │   ├── image_processor.py  # Pipeline orchestrator
+│   │   │   └── gemini_service.py   # Minimal room description
+│   │   ├── config.py             # Pydantic-settings config
+│   │   └── main.py               # FastAPI app factory
+│   ├── storage/
+│   │   ├── uploads/              # Original images saved here
+│   │   └── processed/            # OpenCV + ArUco annotated images
+│   ├── tests/
+│   │   └── test_30_percent.py    # 18 unit tests (all passing)
+│   ├── .env.example
+│   ├── requirements.txt
+│   ├── pytest.ini
+│   └── start.bat                 # Windows one-click start
+│
+└── frontend/
+    ├── index.html                # Store (home page)
+    ├── pages/
+    │   └── scanner.html          # Room Scanner page
+    ├── assets/
+    │   ├── css/
+    │   │   ├── main.css          # Shared: tokens, navbar, buttons
+    │   │   ├── store.css         # Store-specific styles
+    │   │   └── scanner.css       # Scanner-specific styles
+    │   └── js/
+    │       ├── api/
+    │       │   ├── apiClient.js  # Fetch wrapper + ApiError
+    │       │   ├── productsApi.js
+    │       │   └── uploadApi.js
+    │       ├── components/
+    │       │   ├── toast.js      # Notification toasts
+    │       │   └── productCard.js
+    │       └── pages/
+    │           ├── storePage.js  # Category tabs + product grid
+    │           └── scannerPage.js # Upload + analysis results
+    └── config.js                 # API_BASE_URL (single source of truth)
+```
 
-<ul>
-<li>User Authentication and Secure Login</li>
-<li>Furniture Product Catalog with Advanced Filtering</li>
-<li>AI-Based Room Image Analysis</li>
-<li>Color Palette Extraction using Google Vision API</li>
-<li>Room Style Classification using TensorFlow.js</li>
-<li>Furniture Detection using Roboflow Model</li>
-<li>Smart Personalized Furniture Recommendations</li>
-<li>Wishlist Management</li>
-<li>Shopping Cart and Checkout System</li>
-<li>Stripe Payment Gateway Integration</li>
-<li>Order Tracking and Invoice Generation</li>
-<li>Responsive Modern User Interface</li>
-</ul>
+---
 
-<hr>
+## Running the Project
 
-<h2>🛠️ Technologies Used</h2>
+### Step 1 — Backend
 
-<h3>Frontend</h3>
-<ul>
-<li>HTML</li>
-<li>CSS</li>
-<li>JavaScript</li>
-</ul>
+```powershell
+cd backend
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+```
 
-<h3>Backend</h3>
-<ul>
-<li>Node.js</li>
-<li>Express.js</li>
-<li>JWT Authentication</li>
-</ul>
+Copy the env file:
+```powershell
+copy .env.example .env
+```
 
-<h3>Database</h3>
-<ul>
-<li>MongoDB Atlas</li>
-</ul>
+Add your Gemini API key to `.env` (optional — marker detection works without it):
+```
+GEMINI_API_KEY=your_key_here
+```
 
-<h3>Artificial Intelligence & APIs</h3>
-<ul>
-<li>TensorFlow.js</li>
-<li>Google Vision API</li>
-<li>Roboflow Model</li>
-</ul>
+Start the server:
+```powershell
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
 
-<h3>Payment Integration</h3>
-<ul>
-<li>Easypaisa</li>
-</ul>
+Or just double-click `start.bat`.
 
-<hr>
+Verify it's running:
+- http://127.0.0.1:8000 → `{"status": "ok"}`
+- http://127.0.0.1:8000/docs → interactive API documentation
 
-<h2>🧠 System Workflow</h2>
+### Step 2 — Frontend
 
-<ol>
-<li>User uploads a room image.</li>
-<li>The image is processed using Google Vision API and TensorFlow.js.</li>
-<li>The system extracts colors, room style, and furniture objects.</li>
-<li>The recommendation engine compares room features with product data.</li>
-<li>Matching furniture products are recommended to the user.</li>
-<li>User can add products to cart, place orders, and complete payment securely.</li>
-</ol>
+Open a second terminal:
+```powershell
+cd frontend
+python -m http.server 5500
+```
 
-<hr>
+Open http://localhost:5500 in your browser.
 
-<h2>📂 Main Modules</h2>
+---
 
-<ul>
-<li>User Authentication Module</li>
-<li>Furniture Catalog Module</li>
-<li>Room Image Analysis Module</li>
-<li>Recommendation Engine Module</li>
-<li>Shopping Cart Module</li>
-<li>Payment Processing Module</li>
-<li>Wishlist Module</li>
-<li>Review & Rating Module</li>
-<li>Order Tracking Module</li>
-<li>Invoice Management Module</li>
-</ul>
+## API Endpoints
 
-<hr>
+| Method | URL | Description |
+|--------|-----|-------------|
+| `GET` | `/` | Health check |
+| `GET` | `/api/products` | All products (optional `?category=` filter) |
+| `GET` | `/api/products/categories` | List of category names |
+| `GET` | `/api/products/{id}` | Single product |
+| `POST` | `/api/upload` | Upload room image → validate → process → detect markers |
+| `GET` | `/uploads/{filename}` | Serve original uploaded image |
+| `GET` | `/processed/{filename}` | Serve processed/annotated image |
 
-<h2>📊 Design Models Included</h2>
+### POST /api/upload — Response Example
 
-<ul>
-<li>Class Diagram</li>
-<li>Sequence Diagram</li>
-<li>State Transition Diagram</li>
-<li>Data Flow Diagram (DFD)</li>
-<li>Use Case Diagram</li>
-<li>System Architecture Diagram</li>
-</ul>
+```json
+{
+  "upload_id": "a1b2c3d4...",
+  "filename": "room.jpg",
+  "original_image_url": "/uploads/a1b2c3d4_original.jpg",
+  "processed_image_url": "/processed/a1b2c3d4_processed.jpg",
+  "markers": {
+    "found": true,
+    "count": 1,
+    "ids": [23]
+  },
+  "gemini_description": "This appears to be a modern living room with neutral tones...",
+  "file_size_bytes": 234567,
+  "message": "1 ArUco marker(s) detected — IDs: [23]"
+}
+```
 
-<hr>
+---
 
-<h2>🔐 Security Features</h2>
+## Running Unit Tests
 
-<ul>
-<li>Password Hashing</li>
-<li>JWT-Based Authentication</li>
-<li>Protected API Routes</li>
-<li>Secure Payment Processing</li>
-<li>Input Validation and Error Handling</li>
-</ul>
+```powershell
+cd backend
+venv\Scripts\activate
+pytest tests/ -v
+```
 
-<hr>
+Expected output: **18 passed**.
 
-<h2>👨‍💻 Developed By</h2>
+Tests cover: ImageValidator (8 cases), static catalog integrity (8 cases), MarkerDetector init and blank-image detection (2 cases).
 
-<p>
- Abdullah <br> Reg No: SP23-BSE-116
-</p>
-<p>
- Aizaz Ullah <br> Reg No: SP23-BSE-003
-</p>
-<p>
- Zarak Khan <br> Reg No: SP23-BSE-031
-</p>
+---
 
-<h2>🎓 Supervised By</h2>
-<p>
- Ms. Hifza Ali
-</p>
+## Processing Pipeline (POST /api/upload)
 
-<hr>
+```
+Browser
+  │  multipart/form-data { file: <image> }
+  ▼
+POST /api/upload
+  │
+  ├─ 1. ImageValidator.validate()
+  │      • Content-type check (JPEG / PNG / WEBP only)
+  │      • Extension check
+  │      • Size check (≤ 10 MB)
+  │      • PIL integrity + minimum resolution (200×200 px)
+  │      Raises: UnsupportedFileTypeError | FileTooLargeError | ImageQualityError
+  │
+  ├─ 2. Save original → storage/uploads/{uuid}_original.jpg
+  │
+  ├─ 3. OpenCV preprocessing
+  │      • Resize (cap at 1280px wide, preserve aspect ratio)
+  │      • GaussianBlur (3×3) — noise reduction
+  │      • convertScaleAbs (alpha=1.15, beta=10) — brightness/contrast
+  │
+  ├─ 4. ArUco marker detection (DICT_4X4_50)
+  │      • cv2.aruco.ArucoDetector.detectMarkers()
+  │      • If found: draw bounding box, corner dots, ID label overlay
+  │      • If not found: draw "No ArUco markers detected" watermark
+  │
+  ├─ 5. Save processed → storage/processed/{uuid}_processed.jpg
+  │
+  └─ 6. GeminiService.describe() [optional, skips if no API key]
+         • Sends original image + bounded prompt
+         • Returns 2-3 sentence plain-text description
+         • Non-fatal: pipeline continues even if Gemini fails
+```
 
-<h2>📜 License</h2>
+---
 
-<p>
-This project is developed for educational and research purposes.
-</p>
+## ArUco Marker Setup (for demo)
+
+The system uses `DICT_4X4_50` (same as `marker23.png` already in the project).
+To generate a new marker:
+
+```python
+python generate_marker.py
+```
+
+Print the generated `marker23.png`, place it visibly in the room photo, then upload.

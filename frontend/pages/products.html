@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Products — SmartRoomMatch</title>
+  <link rel="stylesheet" href="../assets/css/main.css" />
+  <link rel="stylesheet" href="../assets/css/products.css" />
+</head>
+<body>
+
+  <div id="navbar-root"></div>
+
+  <!-- PAGE HERO -->
+  <section class="page-hero">
+    <div class="container">
+      <p class="page-hero__breadcrumb"><a href="../index.html">Home</a> / Products</p>
+      <h1>Our Furniture Collection</h1>
+      <p>Browse 17+ handpicked furniture pieces across 5 categories</p>
+    </div>
+  </section>
+
+  <!-- MAIN LAYOUT: sidebar filters + product grid -->
+  <section class="products-layout">
+    <div class="container products-layout__inner">
+
+      <!-- SIDEBAR -->
+      <aside class="filters-sidebar" id="filters-sidebar">
+        <div class="filters-header">
+          <h3>Filters</h3>
+          <button class="filters-clear" id="filters-clear" type="button">Clear all</button>
+        </div>
+
+        <!-- Category -->
+        <div class="filter-group">
+          <h4>Category</h4>
+          <div class="filter-options" id="category-filters">
+            <label class="filter-check">
+              <input type="radio" name="category" value="" checked /> All Categories
+            </label>
+            <label class="filter-check">
+              <input type="radio" name="category" value="Living Room" /> Living Room
+            </label>
+            <label class="filter-check">
+              <input type="radio" name="category" value="Bedroom" /> Bedroom
+            </label>
+            <label class="filter-check">
+              <input type="radio" name="category" value="Dining Room" /> Dining Room
+            </label>
+            <label class="filter-check">
+              <input type="radio" name="category" value="Office" /> Office
+            </label>
+            <label class="filter-check">
+              <input type="radio" name="category" value="Outdoor" /> Outdoor
+            </label>
+          </div>
+        </div>
+
+        <!-- Price Range -->
+        <div class="filter-group">
+          <h4>Price Range <span id="price-label">(All)</span></h4>
+          <input type="range" id="price-range" min="0" max="150000"
+                 step="5000" value="150000" class="price-slider" />
+          <div class="price-range-vals">
+            <span>Rs. 0</span><span id="price-max-val">Rs. 1,50,000</span>
+          </div>
+        </div>
+
+        <!-- Sort -->
+        <div class="filter-group">
+          <h4>Sort By</h4>
+          <select id="sort-select" class="sort-select">
+            <option value="default">Default</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+            <option value="name-asc">Name: A–Z</option>
+          </select>
+        </div>
+
+        <!-- Color -->
+        <div class="filter-group">
+          <h4>Colour Profile</h4>
+          <div class="color-filters" id="color-filters">
+            <button class="color-dot" data-color="neutral" title="Neutral"
+                    style="background:#c4a882" type="button"></button>
+            <button class="color-dot" data-color="white" title="White"
+                    style="background:#f5f5f0;border:1px solid #ddd" type="button"></button>
+            <button class="color-dot" data-color="dark" title="Dark"
+                    style="background:#2d2d2d" type="button"></button>
+            <button class="color-dot" data-color="green" title="Green"
+                    style="background:#3b5d50" type="button"></button>
+            <button class="color-dot" data-color="wood" title="Wood"
+                    style="background:#8B6342" type="button"></button>
+            <button class="color-dot" data-color="grey" title="Grey"
+                    style="background:#9ca3af" type="button"></button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- RIGHT: toolbar + grid -->
+      <div class="products-main">
+        <div class="products-toolbar">
+          <p id="result-count" class="result-count">Loading…</p>
+          <button class="filter-toggle-btn" id="filter-toggle" type="button">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="4" y1="6" x2="20" y2="6"/>
+              <line x1="8" y1="12" x2="16" y2="12"/>
+              <line x1="11" y1="18" x2="13" y2="18"/>
+            </svg>
+            Filters
+          </button>
+        </div>
+        <div id="products-grid" class="product-grid"></div>
+      </div>
+    </div>
+  </section>
+
+  <div id="footer-root"></div>
+
+  <script type="module">
+    import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+    import { renderFooter }            from "../assets/js/components/footer.js";
+    import { fetchProducts }           from "../assets/js/api/productsApi.js";
+    import { productCard, initCartButtons } from "../assets/js/components/productCard.js";
+
+    document.getElementById("navbar-root").innerHTML = renderNavbar("products","pages");
+    document.getElementById("footer-root").innerHTML = renderFooter("pages");
+    initNavbar();
+
+    let allProducts = [];
+    let activeCategory = "";
+    let activeColor    = "";
+    let maxPrice       = 150000;
+    let sortBy         = "default";
+
+    // Read category from URL (?category=Living+Room)
+    const urlCat = new URLSearchParams(location.search).get("category") || "";
+    if (urlCat) {
+      activeCategory = urlCat;
+      const radio = Array.from(document.querySelectorAll("input[name='category']")).find(r => r.value === urlCat);
+      if (radio) radio.checked = true;
+    }
+
+    // Load products
+    const grid  = document.getElementById("products-grid");
+    const count = document.getElementById("result-count");
+
+    grid.innerHTML = Array(6).fill(`
+      <div class="product-card product-card--skeleton">
+        <div class="skeleton skeleton--img"></div>
+        <div class="product-card__body">
+          <div class="skeleton skeleton--line" style="width:55%"></div>
+          <div class="skeleton skeleton--line" style="width:80%;height:1.1rem;margin:.5rem 0"></div>
+          <div class="skeleton skeleton--line" style="width:40%"></div>
+        </div>
+      </div>`).join("");
+
+    function applyFilters() {
+      let result = [...allProducts];
+      if (activeCategory) result = result.filter(p => p.category === activeCategory);
+      if (maxPrice < 150000) result = result.filter(p => p.price <= maxPrice);
+      if (activeColor) result = result.filter(p =>
+        (p.tags || []).some(t => t.toLowerCase().includes(activeColor.toLowerCase()))
+      );
+      if (sortBy === "price-asc")  result.sort((a,b) => a.price - b.price);
+      if (sortBy === "price-desc") result.sort((a,b) => b.price - a.price);
+      if (sortBy === "name-asc")   result.sort((a,b) => a.name.localeCompare(b.name));
+
+      count.textContent = `${result.length} product${result.length !== 1 ? "s" : ""}`;
+      grid.innerHTML = result.length
+        ? result.map(p => productCard(p, { showBadge: true, depth: "pages" })).join("")
+        : `<p class="empty-state">No products match the selected filters.</p>`;
+      initCartButtons(grid);
+    }
+
+    async function init() {
+      try {
+        allProducts = await fetchProducts();
+      } catch {
+        grid.innerHTML = `<p class="error-state">Backend not running — please start the server.</p>`;
+        count.textContent = "";
+        return;
+      }
+      applyFilters();
+    }
+    init();
+
+    // Category radio
+    document.querySelectorAll("input[name='category']").forEach(r => {
+      r.addEventListener("change", () => { activeCategory = r.value; applyFilters(); });
+    });
+
+    // Price slider
+    const slider  = document.getElementById("price-range");
+    const priceEl = document.getElementById("price-max-val");
+    const priceLabel = document.getElementById("price-label");
+    slider.addEventListener("input", () => {
+      maxPrice = parseInt(slider.value);
+      priceEl.textContent = `Rs. ${maxPrice.toLocaleString("en-PK")}`;
+      priceLabel.textContent = maxPrice < 150000 ? `(up to Rs. ${maxPrice.toLocaleString("en-PK")})` : "(All)";
+      applyFilters();
+    });
+
+    // Sort
+    document.getElementById("sort-select").addEventListener("change", e => {
+      sortBy = e.target.value; applyFilters();
+    });
+
+    // Color dots
+    document.querySelectorAll(".color-dot").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (activeColor === btn.dataset.color) {
+          activeColor = "";
+          btn.classList.remove("active");
+        } else {
+          document.querySelectorAll(".color-dot").forEach(b => b.classList.remove("active"));
+          activeColor = btn.dataset.color;
+          btn.classList.add("active");
+        }
+        applyFilters();
+      });
+    });
+
+    // Clear filters
+    document.getElementById("filters-clear").addEventListener("click", () => {
+      activeCategory = ""; activeColor = ""; maxPrice = 150000; sortBy = "default";
+      document.querySelector("input[value='']").checked = true;
+      slider.value = 150000;
+      priceEl.textContent = "Rs. 1,50,000";
+      priceLabel.textContent = "(All)";
+      document.getElementById("sort-select").value = "default";
+      document.querySelectorAll(".color-dot").forEach(b => b.classList.remove("active"));
+      applyFilters();
+    });
+
+    // Mobile filter toggle
+    document.getElementById("filter-toggle").addEventListener("click", () => {
+      document.getElementById("filters-sidebar").classList.toggle("open");
+    });
+  </script>
+</body>
+</html>
