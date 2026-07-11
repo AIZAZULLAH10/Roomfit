@@ -6,7 +6,7 @@ Wires:
   - Static file serving  (uploads and processed images)
   - Error handler registration
   - ImageProcessor dependency  (built once at startup, injected into the route)
-  - Gemini (constructed only if GEMINI_API_KEY is present)
+  - AI Ensemble (Gemini + Groq + HuggingFace combined for accuracy)
 
 This file is pure composition/wiring — no business logic lives here.
 """
@@ -25,11 +25,12 @@ from app.api.upload import router as upload_router, get_image_processor
 from app.config import get_settings
 from app.core.error_handlers import register_error_handlers
 from app.services.gemini_service import GeminiService
+from app.services.groq_service import GroqService
+from app.services.huggingface_service import HuggingFaceService
+from app.services.scene_pipeline import ScenePipeline
 from app.services.image_processor import ImageProcessor
 from app.services.image_validator import ImageValidator
 from app.services.aruco_detector import ArucoDetector
-from app.services.object_detector import ObjectDetector
-from app.services.room_analyser import RoomAnalyser
 
 
 def _configure_logging(settings) -> None:
@@ -54,7 +55,9 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # ── Build the processing pipeline once at startup ──────────────
+        # ── Build AI services (each one is optional / non-fatal) ──────
+
+        # 1. Gemini
         gemini = None
         if settings.GEMINI_ENABLED and settings.GEMINI_API_KEY:
             try:
@@ -62,26 +65,60 @@ def create_app() -> FastAPI:
                     api_key=settings.GEMINI_API_KEY,
                     model=settings.GEMINI_MODEL,
                 )
-                logger.info("Gemini service initialised (model=%s)", settings.GEMINI_MODEL)
+                logger.info("[OK] Gemini service initialised (model=%s)", settings.GEMINI_MODEL)
             except Exception as exc:
-                logger.warning("Gemini init failed — running without it: %s", exc)
+                logger.warning("[FAIL] Gemini init failed -- running without it: %s", exc)
         else:
-            logger.info("Gemini disabled or key not configured — skipping.")
+            logger.info("[SKIP] Gemini disabled or key not configured -- skipping.")
 
-        detector = ObjectDetector(model_name="yolov8n.pt")
-        if not detector.is_available:
-            logger.warning(
-                "ultralytics not installed — YOLO object detection disabled. "
-                "Run: pip install ultralytics"
+        # 2. Groq (Llama 3.2 Vision)
+        groq = None
+        if settings.GROQ_ENABLED and settings.GROQ_API_KEY:
+            try:
+                groq = GroqService(
+                    api_key=settings.GROQ_API_KEY,
+                    model=settings.GROQ_MODEL,
+                )
+                logger.info("[OK] Groq service initialised (model=%s)", settings.GROQ_MODEL)
+            except Exception as exc:
+                logger.warning("[FAIL] Groq init failed -- running without it: %s", exc)
+        else:
+            logger.info("[SKIP] Groq disabled or key not configured -- skipping.")
+
+        # 3. Hugging Face
+        hf = None
+        if settings.HF_ENABLED and settings.HF_API_KEY:
+            try:
+                hf = HuggingFaceService(
+                    api_key=settings.HF_API_KEY,
+                    model=settings.HF_MODEL,
+                    vision_model=settings.HF_VISION_MODEL,
+                )
+                logger.info("[OK] HuggingFace service initialised (model=%s, vision_model=%s)",
+                            settings.HF_MODEL, settings.HF_VISION_MODEL)
+            except Exception as exc:
+                logger.warning("[FAIL] HuggingFace init failed -- running without it: %s", exc)
+        else:
+            logger.info("[SKIP] HuggingFace disabled or key not configured -- skipping.")
+
+        # 4. Sequential Scene Pipeline — Step1(HF) -> Step2(Groq) -> Step3(Gemini)
+        scene_pipeline = None
+        if any([gemini, groq, hf]):
+            scene_pipeline = ScenePipeline(
+                huggingface_service=hf,
+                groq_service=groq,
+                gemini_service=gemini,
             )
+            active = [n for n, s in [("HuggingFace", hf), ("Groq", groq), ("Gemini", gemini)] if s]
+            logger.info("[OK] ScenePipeline initialised with %d/3 steps available: %s", len(active), active)
+        else:
+            logger.info("[SKIP] No AI services configured -- ScenePipeline disabled.")
 
         processor = ImageProcessor(
             settings=settings,
             validator=ImageValidator(settings),
-            room_analyser=RoomAnalyser(),
             aruco_detector=ArucoDetector(),
-            object_detector=detector,
-            gemini_service=gemini,
+            scene_pipeline=scene_pipeline,
         )
 
         # Override the dependency so the route receives the real processor

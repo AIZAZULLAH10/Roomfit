@@ -1,21 +1,21 @@
 """
-Image Processing Pipeline — v3
-────────────────────────────────
-Sequence:
-  1. Validate    — ImageValidator
-  2. Save        — storage/uploads/
-  3. Preprocess  — OpenCV resize, denoise, brighten
-  4. Room zones  — RoomAnalyser: floor, wall, window, placeable, blocked
-  5. Objects     — ObjectDetector (YOLOv8): person, bed, chair, shoe, etc.
-                   Skipped gracefully if ultralytics not installed.
-  6. ArUco       — ArucoDetector: detect printed markers
-  7. Save        — storage/processed/
-  8. Gemini      — optional room description
+Image Processing Pipeline — v6 (Hybrid: CV zones + YOLO objects + AI)
+─────────────────────────────────────────────────────────────────────
+Visual output layers (bottom → top):
+  1. Floor      — semi-transparent green fill   (OpenCV RoomAnalyser)
+  2. Walls      — semi-transparent blue fill    (OpenCV RoomAnalyser)
+  3. Windows/Doors overlays                     (OpenCV RoomAnalyser)
+  4. Placeable  — bright GREEN fill on open floor (RoomAnalyser)
+  5. Blocked    — red fill near doors/windows   (RoomAnalyser)
+  6. Objects    — colour-coded bounding boxes   (YOLOv8)
+
+AI data (returned for frontend, not drawn on image):
+  ScenePipeline: Step1(HF) → Step2(Groq) ║ Step3(Gemini)
 """
 
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 import cv2
@@ -25,173 +25,215 @@ from app.config import Settings
 from app.core.exceptions import ImageProcessingError, StorageError
 from app.services.image_validator import ImageValidator
 from app.services.aruco_detector import ArucoDetector, MarkerResult
-from app.services.room_analyser import RoomAnalyser, RoomRegions
-from app.services.object_detector import ObjectDetector, ObjectDetectionResult
+from app.services.scene_pipeline import ScenePipeline
+from app.services.object_detector import ObjectDetector
+from app.services.room_analyser import RoomAnalyser, RegionBox
 
 logger = logging.getLogger(__name__)
+
+FONT = cv2.FONT_HERSHEY_SIMPLEX
+
+# BGR colours for YOLO object labels
+_OBJ_CLR = {
+    "Person":       (  0, 100, 255),
+    "Chair":        ( 50, 170, 255),
+    "Sofa / Couch": ( 50, 170, 255),
+    "Bed":          (255, 100,   0),
+    "Dining Table": (255, 100,   0),
+    "Laptop":       (  0,  80, 200),
+    "Book":         (150, 150,   0),
+    "TV / Monitor": (  0,  80, 200),
+    "Potted Plant": ( 60, 200,  60),
+    "Bottle":       (  0, 200, 200),
+    "Cup":          (  0, 200, 200),
+    "Cell Phone":   (  0,  80, 200),
+    "Backpack":     (180,   0, 180),
+}
+_DEFAULT_CLR = (200, 120, 50)
 
 
 @dataclass
 class ProcessingResult:
-    upload_id:          str
-    filename:           str
-    original_path:      str
-    processed_path:     str
-    markers:            MarkerResult
-    regions:            RoomRegions
-    objects:            ObjectDetectionResult
-    gemini_description: str
-    file_size_bytes:    int
+    upload_id:       str
+    filename:        str
+    original_path:   str
+    processed_path:  str
+    markers:         MarkerResult
+    scene_analysis:  dict
+    file_size_bytes: int
 
 
 class ImageProcessor:
     def __init__(
         self,
-        settings:        Settings,
-        validator:       ImageValidator,
-        room_analyser:   RoomAnalyser,
-        aruco_detector:  ArucoDetector,
-        object_detector: ObjectDetector,
-        gemini_service=None,
+        settings:       Settings,
+        validator:      ImageValidator,
+        aruco_detector: ArucoDetector,
+        scene_pipeline: ScenePipeline = None,
     ) -> None:
-        self._settings        = settings
-        self._validator       = validator
-        self._room_analyser   = room_analyser
-        self._aruco_detector  = aruco_detector
-        self._object_detector = object_detector
-        self._gemini          = gemini_service
+        self._settings       = settings
+        self._validator      = validator
+        self._aruco_detector = aruco_detector
+        self._scene_pipeline = scene_pipeline
+        self._object_detector = ObjectDetector(model_name="yolov8n.pt")
+        self._room_analyser   = RoomAnalyser()
 
         self._upload_dir    = Path(settings.UPLOAD_DIR)
         self._processed_dir = Path(settings.PROCESSED_DIR)
         self._upload_dir.mkdir(parents=True, exist_ok=True)
         self._processed_dir.mkdir(parents=True, exist_ok=True)
 
+    # ── Main entry ────────────────────────────────────────────────────
+
     def process(self, *, filename: str, content_type: str, raw_bytes: bytes) -> ProcessingResult:
-        # ── 1. Validate ───────────────────────────────────────────────
+        # 1. Validate
         self._validator.validate(
-            filename=filename, content_type=content_type, raw_bytes=raw_bytes
+            filename=filename, content_type=content_type, raw_bytes=raw_bytes,
         )
 
-        # ── 2. Save original ──────────────────────────────────────────
+        # 2. Save original
         upload_id      = uuid.uuid4().hex
         ext            = Path(filename).suffix.lower() or ".jpg"
         original_name  = f"{upload_id}_original{ext}"
         processed_name = f"{upload_id}_processed{ext}"
+        stage_name     = f"{upload_id}_stage{ext}"
         original_path  = self._upload_dir    / original_name
         processed_path = self._processed_dir / processed_name
+        stage_path     = self._processed_dir / stage_name
 
         try:
             original_path.write_bytes(raw_bytes)
         except OSError as exc:
             raise StorageError("Failed to save uploaded file.", details={"reason": str(exc)})
 
-        # ── 3. Decode + resize (keep clean copy for YOLO) ────────────
+        # 3. Decode + resize
         try:
             arr   = np.frombuffer(raw_bytes, np.uint8)
             image = cv2.imdecode(arr, cv2.IMREAD_COLOR)
             if image is None:
                 raise ImageProcessingError("OpenCV could not decode the image.")
-            # Resize only — no blur/contrast yet
             h, w = image.shape[:2]
             if w > 1280:
                 scale = 1280 / w
                 image = cv2.resize(image, (1280, int(h * scale)), interpolation=cv2.INTER_AREA)
-            clean_image = image.copy()  # clean copy for YOLO (no blur)
-            image = self._preprocess(image)  # blur + contrast for room analysis
         except ImageProcessingError:
             raise
         except Exception as exc:
             raise ImageProcessingError("Preprocessing failed.", details={"reason": str(exc)})
 
-        # ── 4. Room zone analysis (OpenCV) — on preprocessed image ───
-        regions = RoomRegions()
-        try:
-            image, regions = self._room_analyser.analyse(image)
-        except Exception as exc:
-            logger.warning("Room analysis failed (continuing): %s", exc)
+        clean_image = image.copy()
 
-        # ── 5. Object detection (YOLO) — on CLEAN image for accuracy ─
-        obj_result = ObjectDetectionResult()
-        try:
-            _, obj_result = self._object_detector.detect(clean_image)
-            # Re-draw YOLO boxes on the room-analysed image
-            image = self._draw_yolo_on_image(image, obj_result)
-        except Exception as exc:
-            logger.warning("Object detection failed (continuing): %s", exc)
-
-        # ── 6. ArUco marker detection ─────────────────────────────────
+        # 4. ArUco markers
         marker_result = MarkerResult(found=False, count=0)
         try:
             image, marker_result = self._aruco_detector.detect(image)
         except Exception as exc:
             logger.warning("ArUco detection failed (continuing): %s", exc)
 
-        # ── 7. Save processed image ───────────────────────────────────
+        # 5. YOLO object detection on CLEAN image
+        yolo_objects = []
+        object_boxes = []
         try:
-            cv2.imwrite(str(processed_path), image)
+            _, yolo_result = self._object_detector.detect(clean_image)
+            yolo_objects = yolo_result.detected
+            object_boxes = [
+                RegionBox(x=o.x, y=o.y, w=o.w, h=o.h) for o in yolo_objects
+            ]
+            logger.info("YOLO: %d objects %s", len(yolo_objects), [o.label for o in yolo_objects])
+        except Exception as exc:
+            logger.warning("YOLO failed (continuing): %s", exc)
+
+        # 6. RoomAnalyser — floor/walls/placeable(GREEN)/blocked overlays
+        regions = None
+        try:
+            annotated, regions = self._room_analyser.analyse(clean_image, object_boxes)
+        except Exception as exc:
+            logger.warning("RoomAnalyser failed (continuing): %s", exc)
+            annotated = clean_image.copy()
+
+        # 7. Draw YOLO boxes on top
+        annotated = _draw_yolo_boxes(annotated, yolo_objects)
+
+        # 8. Save processed (CV-annotated) image
+        try:
+            cv2.imwrite(str(processed_path), annotated)
         except Exception as exc:
             raise StorageError("Failed to save processed image.", details={"reason": str(exc)})
 
-        # ── 8. Gemini description (optional) ─────────────────────────
-        gemini_description = ""
-        if self._gemini is not None:
+        # 9. Save stage (clean) for AI pipeline
+        try:
+            cv2.imwrite(str(stage_path), clean_image)
+        except Exception as exc:
+            raise StorageError("Failed to save stage image.", details={"reason": str(exc)})
+
+        # 10. AI Scene Pipeline (data for frontend — does NOT overwrite CV image)
+        scene_analysis = {"step1": {}, "step2": {}, "step3": {}, "items": [], "timings": {}}
+        if self._scene_pipeline is not None:
             try:
-                gemini_description = self._gemini.describe(str(original_path))
+                ai_tmp = self._processed_dir / f"{upload_id}_ai_tmp{ext}"
+                scene_analysis = self._scene_pipeline.analyze(
+                    image_path=str(ai_tmp),
+                    resized_image_path=str(stage_path),
+                )
+                ai_tmp.unlink(missing_ok=True)
             except Exception as exc:
-                logger.warning("Gemini failed (non-fatal): %s", exc)
+                logger.warning("ScenePipeline failed (non-fatal): %s", exc)
+
+        # 11. Enrich response with YOLO + zone data
+        scene_analysis["yolo_objects"] = [o.to_dict() for o in yolo_objects]
+        if regions:
+            scene_analysis["zones"] = regions.summary()
+
+        # 12. Cleanup
+        try:
+            stage_path.unlink(missing_ok=True)
+        except Exception:
+            pass
 
         logger.info(
-            "Pipeline done — upload_id=%s markers=%s objects=%d windows=%d placeable=%d",
-            upload_id,
-            marker_result.ids,
-            len(obj_result.detected),
-            len(regions.windows),
-            len(regions.placeable_spaces),
+            "Pipeline done — id=%s markers=%s yolo=%d ai_items=%d",
+            upload_id, marker_result.ids,
+            len(yolo_objects), len(scene_analysis.get("items", [])),
         )
 
         return ProcessingResult(
-            upload_id          = upload_id,
-            filename           = filename,
-            original_path      = f"/uploads/{original_name}",
-            processed_path     = f"/processed/{processed_name}",
-            markers            = marker_result,
-            regions            = regions,
-            objects            = obj_result,
-            gemini_description = gemini_description,
-            file_size_bytes    = len(raw_bytes),
+            upload_id=upload_id,
+            filename=filename,
+            original_path=f"/uploads/{original_name}",
+            processed_path=f"/processed/{processed_name}",
+            markers=marker_result,
+            scene_analysis=scene_analysis,
+            file_size_bytes=len(raw_bytes),
         )
 
-    def _preprocess(self, image: np.ndarray) -> np.ndarray:
-        """Apply blur + contrast for room zone analysis. Resize is done before this."""
-        image = cv2.GaussianBlur(image, (3, 3), 0)
-        image = cv2.convertScaleAbs(image, alpha=1.15, beta=10)
-        return image
 
-    def _draw_yolo_on_image(self, image: np.ndarray, obj_result: ObjectDetectionResult) -> np.ndarray:
-        """Re-draw YOLO bounding boxes + labels on the room-analysed image."""
-        import cv2 as _cv2
-        from app.services.object_detector import ROOM_CLASSES, FONT, LABEL_THICKNESS, BOX_THICKNESS
+# ── YOLO box drawing (on top of zone overlays) ────────────────────────
 
-        h, w = image.shape[:2]
-        for obj in obj_result.detected:
-            x1, y1 = obj.x, obj.y
-            x2, y2 = obj.x + obj.w, obj.y + obj.h
-            # Find colour from ROOM_CLASSES by label
-            colour = (200, 200, 200)  # default grey
-            for cls_id, (lbl, col) in ROOM_CLASSES.items():
-                if lbl == obj.label:
-                    colour = col
-                    break
-            _cv2.rectangle(image, (x1, y1), (x2, y2), colour, BOX_THICKNESS, _cv2.LINE_AA)
-            display = f"{obj.label} {int(obj.confidence * 100)}%"
-            scale = max(w / 1800, 0.44)
-            (tw, th), baseline = _cv2.getTextSize(display, FONT, scale, LABEL_THICKNESS)
-            lx = max(2, min(x1, w - tw - 12))
-            ly = y1 - 6
-            if ly - th - 6 < 0:
-                ly = y1 + th + 8
-            ly = max(th + 6, min(ly, h - baseline - 2))
-            _cv2.rectangle(image, (lx - 4, ly - th - 5), (lx + tw + 4, ly + baseline + 2), (20, 20, 20), -1)
-            _cv2.rectangle(image, (lx - 4, ly - th - 5), (lx, ly + baseline + 2), colour, -1)
-            _cv2.putText(image, display, (lx + 2, ly), FONT, scale, (255, 255, 255), LABEL_THICKNESS, _cv2.LINE_AA)
-        return image
+def _draw_yolo_boxes(image: np.ndarray, objects) -> np.ndarray:
+    """Draw YOLO object bounding boxes with labels."""
+    h, w = image.shape[:2]
+    for obj in objects:
+        x1, y1 = obj.x, obj.y
+        x2, y2 = obj.x + obj.w, obj.y + obj.h
+        colour = _OBJ_CLR.get(obj.label, _DEFAULT_CLR)
+
+        # Semi-transparent fill inside the box
+        overlay = image.copy()
+        cv2.rectangle(overlay, (x1, y1), (x2, y2), colour, -1)
+        cv2.addWeighted(overlay, 0.15, image, 0.85, 0, image)
+
+        # Solid border
+        cv2.rectangle(image, (x1, y1), (x2, y2), colour, 2, cv2.LINE_AA)
+
+        # Label
+        label = f"{obj.label} {int(obj.confidence * 100)}%"
+        scale = max(w / 1800, 0.44)
+        (tw, th), bl = cv2.getTextSize(label, FONT, scale, 2)
+        lx = max(2, min(x1, w - tw - 12))
+        ly = y1 - 6 if y1 - th - 6 >= 0 else y1 + th + 8
+        ly = max(th + 6, min(ly, h - bl - 2))
+        cv2.rectangle(image, (lx - 4, ly - th - 5), (lx + tw + 4, ly + bl + 2), (20, 20, 20), -1)
+        cv2.rectangle(image, (lx - 4, ly - th - 5), (lx, ly + bl + 2), colour, -1)
+        cv2.putText(image, label, (lx + 2, ly), FONT, scale, (255, 255, 255), 2, cv2.LINE_AA)
+
+    return image

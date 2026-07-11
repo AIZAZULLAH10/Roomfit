@@ -31,10 +31,34 @@ class Settings(BaseSettings):
     ALLOWED_IMAGE_TYPES: list[str] = ["image/jpeg", "image/png", "image/webp"]
     ALLOWED_EXTENSIONS: list[str] = [".jpg", ".jpeg", ".png", ".webp"]
 
-    # ── Gemini (minimal, secondary to marker detection) ─────────────────
+    # ── Gemini ────────────────────────────────────────────────────────────
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.0-flash"
+    # gemini-2.0-flash often hits free-tier quota 0; flash-latest stays current
+    GEMINI_MODEL: str = "gemini-flash-latest"
     GEMINI_ENABLED: bool = True  # if False or key missing, skip silently
+
+    # ── Groq (Llama 4 Scout Vision — free tier) ──────────────────────────
+    # llama-3.2-90b-vision-preview was decommissioned Apr 2025
+    GROQ_API_KEY: str = ""
+    GROQ_MODEL: str = "meta-llama/llama-4-scout-17b-16e-instruct"
+    GROQ_ENABLED: bool = True
+
+    # ── Hugging Face (Inference Providers) ────────────────────────────────
+    # Token must allow "Make calls to the Inference Providers"
+    HF_API_KEY: str = ""
+    HF_MODEL: str = "meta-llama/Llama-4-Scout-17B-16E-Instruct"
+    HF_ENABLED: bool = True
+    # Vision-language model used for Step 1 of the sequential scene pipeline
+    # (structured JSON entity detection). Kept separate from HF_MODEL so the
+    # BLIP captioning fallback path is untouched.
+    # NOTE: tested against this project's free-tier HF token (July 2026):
+    #   meta-llama/Llama-3.2-11B-Vision-Instruct -> model_not_supported (no enabled provider)
+    #   Qwen/Qwen2-VL-7B-Instruct                -> model_not_supported (no enabled provider)
+    #   meta-llama/Llama-4-Scout-17B-16E-Instruct -> WORKS (same model already used elsewhere)
+    HF_VISION_MODEL: str = "meta-llama/Llama-4-Scout-17B-16E-Instruct"
+
+    # ── AI Ensemble ──────────────────────────────────────────────────────
+    AI_ENSEMBLE_ENABLED: bool = True  # combine all AI models for accuracy
 
     # ── Logging ──────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"

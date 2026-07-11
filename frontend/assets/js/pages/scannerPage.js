@@ -121,14 +121,19 @@ function _renderResults(r, previewSrc) {
     procEl.src = previewSrc;
   }
 
-  // Detected objects
-  _renderObjects(r.objects);
+  const scene = r.scene_analysis || { step1: {}, step2: {}, step3: {}, items: [], timings: {} };
+
+  // Detected objects / furniture / humans (from Step 1 — HuggingFace)
+  _renderObjects(scene);
+
+  // Sequential pipeline summary (Step1 HF -> Step2 Groq -> Step3 Gemini)
+  _renderAI(scene);
+
+  // Zone summary (from final merged items list)
+  _renderZones(scene);
 
   // Placeable spaces list
-  _renderPlaceableList("space-list", r.regions);
-
-  // Doors list
-  _renderDoorList("door-list", r.regions);
+  _renderPlaceableList("space-list", scene);
 
   section.scrollIntoView({ behavior: "smooth" });
 
@@ -136,69 +141,127 @@ function _renderResults(r, previewSrc) {
   _initScrollAnimations(section);
 }
 
-function _renderObjects(objects) {
+// Step 1 (HuggingFace) detected entities that represent furniture/objects/humans
+function _renderObjects(scene) {
   const body = document.getElementById("objects-body");
   if (!body) return;
-  if (!objects || objects.object_count === 0) {
+  const entities = (scene?.step1?.objects || []).filter((o) =>
+    ["furniture", "object", "human"].includes(String(o.type || "").toLowerCase()),
+  );
+  if (!entities.length) {
     body.innerHTML = `<p class="muted">No objects detected in the scene.</p>`;
     return;
   }
   body.innerHTML = `
     <div class="obj-tags">
-      ${objects.objects
+      ${entities
         .map(
           (o) => `
         <div class="obj-tag">
           <span class="obj-tag__dot"></span>
-          <span class="obj-tag__label">${_esc(o.label)}</span>
-          <span class="obj-tag__conf">${Math.round(o.confidence * 100)}%</span>
+          <span class="obj-tag__label">${_esc(o.label || o.type)}</span>
+          <span class="obj-tag__conf">${Math.round((o.confidence || 0) * 100)}%</span>
         </div>`,
         )
         .join("")}
     </div>`;
 }
 
-function _renderPlaceableList(id, reg) {
+// Sequential pipeline summary — Step1(HF) -> Step2(Groq) -> Step3(Gemini)
+function _renderAI(scene) {
+  const body = document.getElementById("ai-body");
+  if (!body) return;
+
+  const items = scene?.items || [];
+  if (!items.length) {
+    body.innerHTML = `<p class="muted">AI scene analysis unavailable for this scan.</p>`;
+    return;
+  }
+
+  const t = scene.timings || {};
+  const step3Ran = Object.keys(scene.step3 || {}).length > 0;
+  const counts = _countByType(items);
+
+  body.innerHTML = `
+    <p class="ai-combined">
+      Sequential AI pipeline identified <strong>${items.length}</strong> scene elements —
+      ${counts.wall || 0} wall(s), ${counts.door || 0} door(s), ${counts.window || 0} window(s),
+      ${counts.furniture || 0} furniture/object(s), ${counts.blocked || 0} blocked zone(s), and
+      ${counts.placeable || 0} placeable zone(s) for new furniture.
+    </p>
+    <p class="ai-meta muted">
+      Step 1 (HuggingFace) ${t.step1_hf_seconds != null ? `${t.step1_hf_seconds}s` : ""} →
+      Step 2 (Groq) ${t.step2_groq_seconds != null ? `${t.step2_groq_seconds}s` : ""} →
+      Step 3 (Gemini) ${step3Ran ? `${t.step3_gemini_seconds}s, refined final result` : "unavailable — used Step 1/2 fallback"}
+      ${t.total_seconds != null ? ` · total ${t.total_seconds}s` : ""}
+    </p>
+    <details class="ai-details">
+      <summary>View raw step outputs</summary>
+      <div class="ai-model-list">
+        <div class="ai-model-item"><strong>Step 1 — HuggingFace (entity detection)</strong><p>${(scene.step1?.objects || []).length} entities detected</p></div>
+        <div class="ai-model-item"><strong>Step 2 — Groq (spatial zones)</strong><p>${(scene.step2?.blocked_zones || []).length} blocked, ${(scene.step2?.placeable_zones || []).length} placeable zones</p></div>
+        <div class="ai-model-item"><strong>Step 3 — Gemini (review/refine)</strong><p>${step3Ran ? "Refined final items list" : "Unavailable this scan — non-fatal fallback used"}</p></div>
+      </div>
+    </details>
+  `;
+}
+
+function _countByType(items) {
+  const counts = {};
+  for (const it of items) {
+    const type = String(it.type || "").toLowerCase();
+    counts[type] = (counts[type] || 0) + 1;
+  }
+  return counts;
+}
+
+function _renderZones(scene) {
+  const body = document.getElementById("zones-body");
+  if (!body) return;
+  const items = scene?.items || [];
+  if (!items.length) {
+    body.innerHTML = `<p class="muted">No zone data returned.</p>`;
+    return;
+  }
+  const counts = _countByType(items);
+  const rows = [
+    ["Walls", counts.wall || 0],
+    ["Doors", counts.door || 0],
+    ["Windows", counts.window || 0],
+    ["Furniture / objects", (counts.furniture || 0) + (counts.object || 0)],
+    ["Placeable zones", counts.placeable || 0],
+    ["Blocked zones", counts.blocked || 0],
+  ];
+  body.innerHTML = `
+    <div class="zone-grid">
+      ${rows
+        .map(
+          ([label, value]) => `
+        <div class="zone-stat">
+          <span class="zone-stat__label">${_esc(label)}</span>
+          <span class="zone-stat__value">${_esc(String(value))}</span>
+        </div>`,
+        )
+        .join("")}
+    </div>`;
+}
+
+function _renderPlaceableList(id, scene) {
   const ul = document.getElementById(id);
   if (!ul) return;
-  const count = reg?.placeable_space_count || 0;
-  if (count === 0) {
+  const placeable = (scene?.items || []).filter(
+    (it) => String(it.type || "").toLowerCase() === "placeable",
+  );
+  if (!placeable.length) {
     ul.innerHTML = `<li class="list-empty muted">No open placeable zones detected in this image.</li>`;
     return;
   }
-  const items = Array.from(
-    { length: count },
-    (_, i) => `Placeable zone ${i + 1} — open floor area detected`,
-  );
-  ul.innerHTML = items
+  ul.innerHTML = placeable
     .map(
-      (t) => `
+      (z, i) => `
     <li class="list-item">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
-      <span>${_esc(t)}</span>
-    </li>`,
-    )
-    .join("");
-}
-
-function _renderDoorList(id, reg) {
-  const ul = document.getElementById(id);
-  if (!ul) return;
-  const count = reg?.door_count || 0;
-  if (count === 0) {
-    ul.innerHTML = `<li class="list-empty muted">No doors detected in this image.</li>`;
-    return;
-  }
-  const items = Array.from(
-    { length: count },
-    (_, i) => `Door ${i + 1} detected — entry/exit point identified`,
-  );
-  ul.innerHTML = items
-    .map(
-      (t) => `
-    <li class="list-item">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" width="14" height="14"><polyline points="20 6 9 17 4 12"/></svg>
-      <span>${_esc(t)}</span>
+      <span>${_esc(z.label || `Placeable zone ${i + 1}`)} — open floor area detected</span>
     </li>`,
     )
     .join("");

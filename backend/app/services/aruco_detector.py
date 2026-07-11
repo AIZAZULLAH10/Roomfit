@@ -74,7 +74,6 @@ class ArucoDetector:
         corners, ids, rejected = self._detector.detectMarkers(gray)
 
         if ids is None or len(ids) == 0:
-            self._draw_no_marker_watermark(annotated)
             return annotated, MarkerResult(found=False, count=0)
 
         # Draw detected markers

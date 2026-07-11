@@ -7,10 +7,12 @@ export function productCard(p, opts = {}) {
   const inCart = cart.has(p.id);
   const imgSrc = `${depth}${p.image_url.replace("./","")}`;
   const fallback = `${depth}assets/images/bedroom/beds/beds_modern_01.jpg`;
-  const safeProduct = JSON.stringify(p).replace(/'/g, "&#39;");
+  const safeProduct = encodeURIComponent(JSON.stringify({ ...p, image_url: imgSrc }));
+
+  const revealAttr = opts.reveal === false ? "" : ` data-reveal data-reveal-delay="${Number(opts.revealDelay || 0)}"`;
 
   return `
-    <article class="product-card" data-id="${e(p.id)}">
+    <article class="product-card"${revealAttr} data-id="${e(p.id)}">
       <div class="product-card__img-wrap">
         <img src="${e(imgSrc)}" alt="${e(p.name)}" loading="lazy"
              onerror="this.src='${fallback}'" />
@@ -36,7 +38,7 @@ export function initCartButtons(root = document) {
       const raw = btn.dataset.product;
       if (!raw) return;
       try {
-        const product = JSON.parse(raw.replace(/&#39;/g, "'"));
+        const product = JSON.parse(decodeURIComponent(raw));
         if (cart.has(product.id)) return;
         cart.add(product);
         btn.classList.add("in-cart");

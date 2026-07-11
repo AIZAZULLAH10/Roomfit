@@ -10,7 +10,7 @@
  */
 
 import { fetchCategories, fetchProducts } from "../api/productsApi.js";
-import { productCard } from "../components/productCard.js";
+import { initCartButtons, productCard } from "../components/productCard.js";
 import { toastError } from "../components/toast.js";
 
 export async function initStorePage() {
@@ -50,16 +50,7 @@ async function loadProducts(gridEl, countEl, category) {
     }
 
     gridEl.innerHTML = products.map(p => productCard(p, { showBadge: !category })).join("");
-
-    // Cart click handler
-    gridEl.querySelectorAll("[data-add-to-cart]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const name = btn.closest(".product-card")?.querySelector(".product-card__name")?.textContent;
-        import("../components/toast.js").then(({ toastSuccess }) =>
-          toastSuccess(`${name ?? "Product"} added to cart!`)
-        );
-      });
-    });
+    initCartButtons(gridEl);
   } catch (err) {
     gridEl.innerHTML = `<p class="error-state">Failed to load products. Is the backend running?</p>`;
     toastError(err.message);

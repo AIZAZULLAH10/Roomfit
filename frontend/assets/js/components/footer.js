@@ -11,7 +11,7 @@ export function renderFooter(depth = "root") {
             <a href="${b}index.html" class="navbar__logo">
               <span class="logo-accent">Smart</span>RoomMatch
             </a>
-            <p>An AI-powered furniture recommendation platform that analyses your room using OpenCV, ArUco markers and Gemini Vision to suggest perfectly matched furniture.</p>
+            <p>An AI-powered furniture recommendation platform that analyses your room, detects objects, and highlights usable furniture placement spaces.</p>
           </div>
 
           <div class="footer__col">
@@ -21,7 +21,6 @@ export function renderFooter(depth = "root") {
               <li><a href="${b}pages/products.html">Products</a></li>
               <li><a href="${b}pages/scanner.html">Room Scanner</a></li>
               <li><a href="${b}pages/about.html">About</a></li>
-              <li><a href="${b}pages/contact.html">Contact</a></li>
             </ul>
           </div>
 
@@ -40,7 +39,6 @@ export function renderFooter(depth = "root") {
             <h4>Project Info</h4>
             <ul>
               <li><a href="${b}pages/about.html">About the FYP</a></li>
-              <li><a href="${b}pages/contact.html">Contact Us</a></li>
               <li><a href="${b}pages/scanner.html">Try the Scanner</a></li>
             </ul>
           </div>

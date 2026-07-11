@@ -69,7 +69,7 @@ LABEL_OVERRIDES = {
 FONT            = cv2.FONT_HERSHEY_SIMPLEX
 LABEL_THICKNESS = 2
 BOX_THICKNESS   = 2
-CONF_THRESHOLD  = 0.20   # only show detections above 20% confidence (nano model needs lower threshold)
+CONF_THRESHOLD  = 0.20   # lowered to catch more furniture in cluttered rooms
 
 
 @dataclass
@@ -116,7 +116,7 @@ class ObjectDetector:
     if ultralytics is freshly installed.
     """
 
-    def __init__(self, model_name: str = "yolov8n.pt") -> None:
+    def __init__(self, model_name: str = "yolov8m.pt") -> None:
         self._model_name = model_name
         self._model = None   # loaded lazily on first detect() call
 
@@ -175,12 +175,14 @@ class ObjectDetector:
 
                 label_str, colour = ROOM_CLASSES[cls_id]
 
-                # Apply display name overrides
-                label_str = LABEL_OVERRIDES.get(label_str.lower(), label_str)
-
                 # Bounding box coordinates
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 bw, bh = x2 - x1, y2 - y1
+
+                # Drop tiny noise boxes (often false positives)
+                img_area = h * w
+                if bw * bh < img_area * 0.001:
+                    continue
 
                 # Draw box
                 cv2.rectangle(annotated, (x1, y1), (x2, y2), colour, BOX_THICKNESS, cv2.LINE_AA)

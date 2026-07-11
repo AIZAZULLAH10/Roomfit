@@ -1,23 +1,17 @@
 """
-Room Analyser — v3
-──────────────────
+Room Analyser — v4 (strict structural zones)
+────────────────────────────────────────────
 Detects and visually marks:
   1. FLOOR           — ground surface (where furniture sits)
-  2. WALLS           — vertical boundary surfaces
-  3. WINDOWS         — genuine bright rectangular openings
-  4. PLACEABLE SPACE — open floor area suitable for furniture
-  5. BLOCKED ZONE    — in front of windows (avoid furniture here)
+  2. WALLS           — large low-texture vertical surfaces above floor
+  3. WINDOWS         — bright framed openings with wall contrast
+  4. DOORS           — tall floor-connected openings with frame edges
+  5. PLACEABLE SPACE — open floor area suitable for furniture
+  6. BLOCKED ZONE    — in front of windows / doors / objects
 
-v3 improvements:
-  - Adaptive brightness threshold for window detection (Otsu-based)
-    so overexposed / very bright images don't false-trigger
-  - Color variance check: curtains/wallpaper have high color variance,
-    real windows have low variance (they are mostly uniform white/grey)
-  - Placeable zones require meaningful open area — occupancy check
-    using person/object silhouette via background subtraction heuristic
-  - Wall label clamped inside image bounds (fixes "Wal" cutoff)
-  - Minimum zone size raised to 5% of image
-  - Label font scales with image resolution
+v4 focus: walls / windows / doors use STRICT acceptance rules.
+Prefer missing a weak detection over a false positive — these zones
+are the geometric base for later furniture recommendations.
 """
 
 import logging
@@ -29,19 +23,19 @@ import numpy as np
 logger = logging.getLogger(__name__)
 
 # ── Overlay colours (BGR) ──────────────────────────────────────────────────
-CLR_FLOOR     = (188, 210, 230)
-CLR_WALL      = (210, 180, 140)
-CLR_WINDOW    = ( 30, 215, 255)
-CLR_DOOR      = ( 80, 130, 230)   # warm orange
-CLR_PLACEABLE = ( 60, 200,  60)
-CLR_BLOCKED   = ( 60,  60, 220)
+CLR_FLOOR     = (144, 238, 144)   # light green
+CLR_WALL      = (255,   0,   0)   # blue
+CLR_WINDOW    = (  0, 255, 255)   # yellow
+CLR_DOOR      = (  0,   0, 255)   # red (blocked)
+CLR_PLACEABLE = (  0, 255,   0)   # green
+CLR_BLOCKED   = (  0,   0, 255)   # red
 
-ALPHA_FLOOR     = 0.28
-ALPHA_WALL      = 0.22
-ALPHA_WINDOW    = 0.45
-ALPHA_DOOR      = 0.35
-ALPHA_PLACEABLE = 0.40
-ALPHA_BLOCKED   = 0.38
+ALPHA_FLOOR     = 0.18
+ALPHA_WALL      = 0.15
+ALPHA_WINDOW    = 0.35
+ALPHA_DOOR      = 0.28
+ALPHA_PLACEABLE = 0.25
+ALPHA_BLOCKED   = 0.22
 
 FONT            = cv2.FONT_HERSHEY_SIMPLEX
 LABEL_THICKNESS = 2
@@ -99,17 +93,25 @@ class RoomAnalyser:
     Single responsibility: detection + drawing only.
     """
 
-    def analyse(self, image: np.ndarray) -> tuple[np.ndarray, RoomRegions]:
+    def analyse(self, image: np.ndarray, object_boxes: list[RegionBox] | None = None) -> tuple[np.ndarray, RoomRegions]:
         h, w    = image.shape[:2]
         annotated = image.copy()
         regions   = RoomRegions()
+        object_boxes = object_boxes or []
 
         floor_mask, floor_box      = self._detect_floor(image, h, w)
-        wall_masks, wall_boxes     = self._detect_walls(image, h, w)
+        wall_masks, wall_boxes     = self._detect_walls(image, h, w, floor_box)
         window_masks, window_boxes = self._detect_windows(image, h, w)
-        door_masks, door_boxes     = self._detect_doors(image, h, w, wall_boxes)
-        place_masks, place_boxes   = self._detect_placeable(image, h, w, floor_mask, window_boxes)
-        block_masks, block_boxes   = self._detect_blocked(h, w, window_boxes)
+        door_masks, door_boxes     = self._detect_doors(image, h, w, wall_boxes, floor_box)
+
+        # Structural cleanup: a wall must not be mostly a door or window
+        wall_masks, wall_boxes = self._subtract_overlaps(
+            wall_masks, wall_boxes, door_boxes + window_boxes, iou_limit=0.35
+        )
+        block_masks, block_boxes   = self._detect_blocked(h, w, window_boxes, door_boxes, object_boxes, floor_box)
+        place_masks, place_boxes   = self._detect_placeable(
+            image, h, w, floor_mask, block_boxes, object_boxes=object_boxes
+        )
 
         # Paint overlays bottom-up
         if floor_mask is not None:
@@ -136,13 +138,21 @@ class RoomAnalyser:
             _draw_label_safe(annotated, box, CLR_WINDOW, "Window (avoid)", h, w, at_corner=True)
         for box in door_boxes:
             _draw_box(annotated, box, CLR_DOOR, thickness=3)
-            _draw_label_safe(annotated, box, CLR_DOOR, "Door", h, w, at_corner=True)
-        for box in place_boxes:
-            _draw_box(annotated, box, CLR_PLACEABLE, thickness=2)
-            _draw_label_safe(annotated, box, CLR_PLACEABLE, "Furniture here", h, w, at_center=True)
+            _draw_label_safe(annotated, box, CLR_DOOR, "Door (Blocked)", h, w, at_corner=True)
+        for idx, (box, m) in enumerate(zip(place_boxes, place_masks)):
+            # Draw precise polygon contour overlay
+            contours, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+            overlay = annotated.copy()
+            cv2.drawContours(overlay, contours, -1, CLR_PLACEABLE, -1)
+            annotated = cv2.addWeighted(overlay, ALPHA_PLACEABLE, annotated, 1 - ALPHA_PLACEABLE, 0)
+            # Draw green contour border
+            cv2.drawContours(annotated, contours, -1, CLR_PLACEABLE, 2, cv2.LINE_AA)
+            # Label only the largest zone
+            if idx == 0:
+                _draw_label_safe(annotated, box, CLR_PLACEABLE, "Furniture here", h, w, at_center=True)
         for box in block_boxes:
             _draw_box(annotated, box, CLR_BLOCKED, thickness=2)
-            _draw_label_safe(annotated, box, CLR_BLOCKED, "Blocked", h, w, at_corner=True)
+            _draw_label_safe(annotated, box, CLR_BLOCKED, "Blocked zone", h, w, at_corner=True)
 
         annotated = _draw_legend(annotated)
 
@@ -164,34 +174,46 @@ class RoomAnalyser:
     #  1. FLOOR — homogeneous region in bottom half
     # ══════════════════════════════════════════════════════════════════
     def _detect_floor(self, image, h, w):
-        # Start searching from 50% of the height (covers more room angles)
-        search_top = int(h * 0.50)
+        # Floor must be a bottom-connected surface. Use the bottom strip as
+        # the colour seed, then keep only lower-image components touching bottom.
+        # A valid floor must be bottom-connected. Keep the search in the lower
+        # half so bright walls/ceilings cannot become the floor overlay.
+        floor_min_y = int(h * 0.55)
+        search_top = floor_min_y
         roi = image[search_top:, :]
 
-        lab  = cv2.cvtColor(roi, cv2.COLOR_BGR2LAB)
-        L    = lab[:, :, 0].astype(np.float32)
+        lab = cv2.cvtColor(image, cv2.COLOR_BGR2LAB)
+        roi_lab = lab[search_top:, :].astype(np.float32)
+        seed = lab[int(h * 0.88):h, int(w * 0.15):int(w * 0.85)].astype(np.float32)
+        seed_mean = seed.reshape(-1, 3).mean(axis=0)
+        seed_std = float(seed.reshape(-1, 3).std())
+        colour_dist = np.linalg.norm(roi_lab - seed_mean, axis=2)
+
+        L = roi_lab[:, :, 0]
         blur = cv2.GaussianBlur(L, (25, 25), 0)
-        homo = (np.abs(L - blur) < 28).astype(np.uint8) * 255  # relaxed from 22
+        homogeneous = np.abs(L - blur) < 30
+        similar_colour = colour_dist < max(34, min(62, 28 + seed_std * 0.35))
+        floor_candidate = np.logical_and(homogeneous, similar_colour).astype(np.uint8) * 255
 
-        k    = cv2.getStructuringElement(cv2.MORPH_RECT, (25, 25))
-        homo = cv2.morphologyEx(homo, cv2.MORPH_CLOSE, k)
-        homo = cv2.morphologyEx(homo, cv2.MORPH_OPEN,  k)
+        k = cv2.getStructuringElement(cv2.MORPH_RECT, (31, 21))
+        floor_candidate = cv2.morphologyEx(floor_candidate, cv2.MORPH_CLOSE, k)
+        floor_candidate = cv2.morphologyEx(floor_candidate, cv2.MORPH_OPEN,  k)
 
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(homo, connectivity=8)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(floor_candidate, connectivity=8)
         best_lbl, best_area = -1, 0
         for lbl in range(1, n):
             a = stats[lbl, cv2.CC_STAT_AREA]
             y = stats[lbl, cv2.CC_STAT_TOP] + search_top
             bh = stats[lbl, cv2.CC_STAT_HEIGHT]
-            # The component MUST touch or be very close to the bottom of the image to be the floor
-            if (y + bh) >= int(h * 0.95):
-                if a > best_area:
-                    best_area, best_lbl = a, lbl
+            bw = stats[lbl, cv2.CC_STAT_WIDTH]
+            touches_bottom = (y + bh) >= int(h * 0.96)
+            wide_enough = bw >= int(w * 0.18)
+            if touches_bottom and wide_enough and a > best_area:
+                best_area, best_lbl = a, lbl
 
-        # If no valid floor component found, or it's too small (less than 5% of image area)
+        # If no confident component is found, keep the floor conservative and low.
         if best_lbl == -1 or best_area < h * w * 0.05:
-            # Fallback to the bottom 35% of the image
-            fallback_y = int(h * 0.65)
+            fallback_y = int(h * 0.62)
             mask = np.zeros((h, w), dtype=np.uint8)
             mask[fallback_y:, :] = 255
             return mask, RegionBox(0, fallback_y, w, h - fallback_y)
@@ -201,9 +223,9 @@ class RoomAnalyser:
         full[search_top:, :] = roi_mask
 
         x  = int(stats[best_lbl, cv2.CC_STAT_LEFT])
-        y  = int(stats[best_lbl, cv2.CC_STAT_TOP]) + search_top
+        y  = max(int(stats[best_lbl, cv2.CC_STAT_TOP]) + search_top, floor_min_y)
         bw = int(stats[best_lbl, cv2.CC_STAT_WIDTH])
-        bh = int(stats[best_lbl, cv2.CC_STAT_HEIGHT])
+        full[:y, :] = 0
         
         # Ensure the mask is filled down to the bottom for any columns that are part of the floor
         for col in range(x, x + bw):
@@ -212,140 +234,267 @@ class RoomAnalyser:
                 first_idx = np.argmax(col_pixels > 0) + y
                 full[first_idx:h, col] = 255
 
-        return full, RegionBox(x, y, bw, h - y)
+        ys, xs = np.where(full > 0)
+        if len(xs) == 0:
+            fallback_y = int(h * 0.62)
+            full[fallback_y:, :] = 255
+            return full, RegionBox(0, fallback_y, w, h - fallback_y)
+
+        x0, x1 = int(xs.min()), int(xs.max())
+        y0 = max(int(ys.min()), floor_min_y)
+        return full, RegionBox(x0, y0, x1 - x0 + 1, h - y0)
 
     # ══════════════════════════════════════════════════════════════════
-    #  2. WALLS — large low-edge regions in upper 65%
+    #  2. WALLS — STRICT: large low-texture planes ABOVE the floor
+    #
+    #  Accept only regions that:
+    #    - Sit fully above the floor line
+    #    - Cover meaningful area (≥ 5% of image)
+    #    - Are wide enough and stay above the floor
+    #    - Have mostly low edge density (plain wall, not clutter)
+    #  Prefer miss over inventing a full-frame wall.
     # ══════════════════════════════════════════════════════════════════
-    def _detect_walls(self, image, h, w):
-        gray  = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
-        edges = cv2.Canny(gray, 30, 90)
-        inv   = cv2.bitwise_not(edges)
-        k     = cv2.getStructuringElement(cv2.MORPH_RECT, (20, 20))
-        inv   = cv2.morphologyEx(inv, cv2.MORPH_CLOSE, k)
-        inv[int(h * 0.65):, :] = 0
+    def _detect_walls(self, image, h, w, floor_box=None):
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        edges = cv2.Canny(gray, 40, 110)
+        wall_bottom = min(
+            floor_box.y if floor_box else int(h * 0.62),
+            int(h * 0.68),
+        )
+
+        # Soften edges so hanging coats / frames don't shatter wall planes
+        edge_dil = cv2.dilate(edges, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
+        inv = cv2.bitwise_not(edge_dil)
+        k = cv2.getStructuringElement(cv2.MORPH_RECT, (31, 21))
+        inv = cv2.morphologyEx(inv, cv2.MORPH_CLOSE, k)
+        inv = cv2.morphologyEx(inv, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)))
+        inv[wall_bottom:, :] = 0
+        inv[: max(int(h * 0.02), 4), :] = 0
 
         n, labels, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=8)
-        masks, boxes = [], []
+        candidates = []
+
         for lbl in range(1, n):
-            area = stats[lbl, cv2.CC_STAT_AREA]
-            if area < h * w * 0.04:
+            area = int(stats[lbl, cv2.CC_STAT_AREA])
+            if area < h * w * 0.05:
                 continue
-            x  = int(stats[lbl, cv2.CC_STAT_LEFT])
-            y  = int(stats[lbl, cv2.CC_STAT_TOP])
+            x = int(stats[lbl, cv2.CC_STAT_LEFT])
+            y = int(stats[lbl, cv2.CC_STAT_TOP])
             bw = int(stats[lbl, cv2.CC_STAT_WIDTH])
             bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
-            if bw < w * 0.10:
-                continue
-            masks.append((labels == lbl).astype(np.uint8) * 255)
-            boxes.append(RegionBox(x, y, bw, bh))
 
-        combined = sorted(zip(masks, boxes), key=lambda mb: mb[1].area, reverse=True)[:2]
-        if combined:
-            m, b = zip(*combined)
-            return list(m), list(b)
-        return [], []
+            if bw < w * 0.14 or bh < h * 0.10:
+                continue
+            if y + bh > wall_bottom + int(h * 0.02):
+                continue
+            # Tall thin strip → door / wardrobe, not a wall plane
+            if bh / max(bw, 1) > 3.2 and bw < w * 0.22:
+                continue
+
+            mask = (labels == lbl).astype(np.uint8) * 255
+            ys, xs = np.where(mask > 0)
+            if len(xs) == 0:
+                continue
+
+            edge_density = float(edges[mask > 0].mean()) / 255.0
+            if edge_density > 0.18:
+                continue
+
+            roi = image[mask > 0]
+            if roi.size == 0:
+                continue
+            color_std = float(roi.std())
+            if color_std > 58:
+                continue
+
+            gray_roi = gray[mask > 0]
+            if float(gray_roi.std()) > 48:
+                continue
+
+            cy = float(ys.mean())
+            if cy > wall_bottom * 0.95:
+                continue
+
+            score = (
+                (area / (h * w)) * 8
+                + (bw / w) * 4
+                + max(0, 0.18 - edge_density) * 18
+                + max(0, 58 - color_std) / 12
+            )
+            candidates.append((mask, RegionBox(x, y, bw, bh), score))
+
+        candidates.sort(key=lambda c: c[2], reverse=True)
+        filtered = self._nms_regions(candidates, iou_threshold=0.40)[:2]
+
+        # Fallback: left / right wall bands if ≥ 55% of pixels are low-edge
+        if not filtered:
+            band_top = int(h * 0.06)
+            band_bot = wall_bottom
+            band_h = band_bot - band_top
+            if band_h > h * 0.15:
+                for x0, x1, side in (
+                    (0, int(w * 0.42), "left"),
+                    (int(w * 0.58), w, "right"),
+                    (int(w * 0.15), int(w * 0.85), "center"),
+                ):
+                    region_edges = edges[band_top:band_bot, x0:x1]
+                    region_gray = gray[band_top:band_bot, x0:x1]
+                    if region_edges.size == 0:
+                        continue
+                    edge_density = float(region_edges.mean()) / 255.0
+                    lum_std = float(region_gray.std())
+                    # Center band is stricter (avoid marking whole room as wall)
+                    max_edge = 0.11 if side == "center" else 0.16
+                    max_std = 34 if side == "center" else 42
+                    if edge_density <= max_edge and lum_std <= max_std:
+                        mask = np.zeros((h, w), dtype=np.uint8)
+                        mask[band_top:band_bot, x0:x1] = 255
+                        bw = x1 - x0
+                        score = (1.0 - edge_density) * 10 + (bw / w) * 3
+                        candidates.append(
+                            (mask, RegionBox(x0, band_top, bw, band_h), score)
+                        )
+                candidates.sort(key=lambda c: c[2], reverse=True)
+                filtered = self._nms_regions(candidates, iou_threshold=0.35)[:2]
+
+        if not filtered:
+            return [], []
+        m, b = zip(*filtered)
+        return list(m), list(b)
 
     # ══════════════════════════════════════════════════════════════════
-    #  3. WINDOWS — multi-threshold + strict shape/position filters
+    #  3. WINDOWS — STRICT bright framed openings
     #
-    #  Real windows are:
-    #    - Contained within the wall (don't span entire image width)
-    #    - Genuinely bright (gray mean > 150)
-    #    - Rectangular with clear boundaries
-    #    - Not touching all image edges (that would be a wall/ceiling)
+    #  Must pass ALL of:
+    #    - Upper / mid wall position (center_y ≤ 50% height)
+    #    - Contained (does not touch ≥2 image borders)
+    #    - Size: 1%–15% of image area; width ≤ 40%; height ≤ 42%
+    #    - Aspect 0.45–3.2 (typical window panes)
+    #    - High rectangularity
+    #    - Bright vs local wall neighbourhood (contrast ≥ 25)
+    #    - Low colour variance (not curtains / posters)
+    #    - Bottom does NOT reach the floor band
+    #  Loose edge-only fallback removed — prefer empty over false window.
     # ══════════════════════════════════════════════════════════════════
     def _detect_windows(self, image, h, w):
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        floor_cut = int(h * 0.72)
 
-        # Use multiple thresholds to catch windows at different brightness levels
         otsu_thresh, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        thresholds = [
-            max(int(otsu_thresh * 1.05), 160),
-            max(int(otsu_thresh * 1.15), 190),
-        ]
+        # Require high absolute brightness — windows are light sources / sky
+        thresholds = sorted({
+            max(int(otsu_thresh * 1.10), 175),
+            max(int(otsu_thresh * 1.25), 200),
+            210,
+        })
 
-        all_candidates = []  # (mask, box, score)
+        all_candidates = []
 
         for thresh_val in thresholds:
             _, bright = cv2.threshold(gray, thresh_val, 255, cv2.THRESH_BINARY)
-            bright[int(h * 0.85):, :] = 0
+            bright[floor_cut:, :] = 0
 
-            k = cv2.getStructuringElement(cv2.MORPH_RECT, (8, 8))
+            k = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
             bright = cv2.morphologyEx(bright, cv2.MORPH_CLOSE, k)
             bright = cv2.morphologyEx(bright, cv2.MORPH_OPEN, k)
 
             contours, _ = cv2.findContours(bright, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-
             for cnt in contours:
                 area = cv2.contourArea(cnt)
-                if area < h * w * 0.005 or area > h * w * 0.30:
+                if area < h * w * 0.010 or area > h * w * 0.15:
                     continue
+
                 x, y, bw, bh = cv2.boundingRect(cnt)
                 aspect = bw / max(bh, 1)
-                if not (0.20 < aspect < 6.0):
+                if not (0.45 < aspect < 3.2):
+                    continue
+                if bw > w * 0.40 or bh > h * 0.42:
+                    continue
+                if bw < w * 0.04 or bh < h * 0.04:
                     continue
 
-                # ── KEY: Reject regions that span too much of the image ──
-                # Real windows don't take up more than 50% of image width
-                if bw > w * 0.50:
-                    continue
-                # Or more than 65% of image height
-                if bh > h * 0.65:
+                # Contained in wall — not an image-border light leak
+                edges_touched = sum([
+                    x <= 3,
+                    y <= 3,
+                    (x + bw) >= w - 3,
+                    (y + bh) >= h - 3,
+                ])
+                if edges_touched >= 2:
                     continue
 
-                # ── KEY: Reject regions touching 3+ image edges ──
-                # (a window is contained within the wall, not flush with edges)
-                edges_touched = 0
-                if x <= 2: edges_touched += 1
-                if y <= 2: edges_touched += 1
-                if (x + bw) >= w - 2: edges_touched += 1
-                if (y + bh) >= h - 2: edges_touched += 1
-                if edges_touched >= 3:
-                    continue  # touches too many edges → it's a wall/ceiling, not a window
+                center_y = y + bh / 2.0
+                if center_y > h * 0.50:
+                    continue
+                # Must not reach floor band
+                if (y + bh) > int(h * 0.68):
+                    continue
 
-                # Rectangularity check (moderate — window frames reduce fill)
                 rect_area = bw * bh
-                rectangularity = area / rect_area if rect_area > 0 else 0
-                if rectangularity < 0.40:
+                rectangularity = area / rect_area if rect_area else 0
+                if rectangularity < 0.55:
                     continue
 
-                # ── Brightness check: must be genuinely bright ──
-                gray_region = gray[y:y+bh, x:x+bw]
-                region_mean = float(gray_region.mean())
-                if region_mean < 140:
-                    continue  # not bright enough to be a window
-
-                # Color analysis
-                region = image[y:y+bh, x:x+bw]
-                color_std = float(region.std())
-                if color_std > 60:
-                    continue  # too colorful (curtain/wallpaper)
-
-                # Position: window center in upper 55% of image
-                center_y = y + bh // 2
-                if center_y > h * 0.55:
+                roi_gray = gray[y:y + bh, x:x + bw]
+                if roi_gray.size == 0:
+                    continue
+                region_mean = float(roi_gray.mean())
+                if region_mean < 170:
                     continue
 
-                # Score: higher = more likely a window
+                roi_bgr = image[y:y + bh, x:x + bw]
+                color_std = float(roi_bgr.std())
+                if color_std > 55:
+                    continue  # curtains / patterned fabric / posters
+
+                # Local wall contrast: window must be brighter than surroundings
+                pad = max(8, min(bw, bh) // 4)
+                x0 = max(0, x - pad)
+                y0 = max(0, y - pad)
+                x1 = min(w, x + bw + pad)
+                y1 = min(h, y + bh + pad)
+                surround = gray[y0:y1, x0:x1].copy()
+                # Punch out the candidate interior
+                sy0, sy1 = y - y0, y - y0 + bh
+                sx0, sx1 = x - x0, x - x0 + bw
+                surround[sy0:sy1, sx0:sx1] = 0
+                ring = surround[surround > 0]
+                if ring.size < 20:
+                    continue
+                contrast = region_mean - float(ring.mean())
+                if contrast < 25:
+                    continue
+
+                # Optional frame hint: border edges ≥ interior edges
+                edges = cv2.Canny(gray, 60, 150)
+                border = np.zeros_like(roi_gray, dtype=np.uint8)
+                border[:3, :] = 1
+                border[-3:, :] = 1
+                border[:, :3] = 1
+                border[:, -3:] = 1
+                interior = 1 - border
+                e_roi = edges[y:y + bh, x:x + bw]
+                border_e = float(e_roi[border > 0].mean()) if border.any() else 0
+                interior_e = float(e_roi[interior > 0].mean()) if interior.any() else 0
+                frame_bonus = 1.5 if border_e > interior_e * 1.15 else 0.0
+
                 score = (
-                    rectangularity * 5
-                    + min(region_mean / 50, 4)     # brighter = better
-                    + max(0, 50 - color_std) / 10   # less colorful = better
-                    + max(0, 1 - center_y / h) * 2  # higher = better
+                    rectangularity * 6
+                    + min(region_mean / 40.0, 5)
+                    + min(contrast / 15.0, 4)
+                    + max(0, 55 - color_std) / 12
+                    + (1.0 - center_y / h) * 2
+                    + frame_bonus
                 )
 
                 mask = np.zeros((h, w), dtype=np.uint8)
                 cv2.drawContours(mask, [cnt], -1, 255, -1)
                 all_candidates.append((mask, RegionBox(x, y, bw, bh), score))
 
-        # Remove overlapping candidates (keep highest score)
         all_candidates.sort(key=lambda c: c[2], reverse=True)
-        filtered = self._nms_regions(all_candidates, iou_threshold=0.25)
-
-        combined = filtered[:4]
-        if combined:
-            m, b = zip(*combined)
+        filtered = self._nms_regions(all_candidates, iou_threshold=0.30)[:2]
+        if filtered:
+            m, b = zip(*filtered)
             return list(m), list(b)
         return [], []
 
@@ -356,23 +505,41 @@ class RoomAnalyser:
     #  where a person/large object is sitting on the floor, then
     #  excludes those cells from placeable zones.
     # ══════════════════════════════════════════════════════════════════
-    def _detect_placeable(self, image, h, w, floor_mask, window_boxes):
+    def _detect_placeable(self, image, h, w, floor_mask, blocked_boxes, object_boxes=None):
         if floor_mask is None:
             return [], []
 
+        object_boxes = object_boxes or []
         gray  = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         edges = cv2.Canny(gray, 40, 130)
 
         # ── Detect occupied regions (person / large objects) ──────────
         occupancy = self._build_occupancy_mask(image, h, w, edges)
+        blocked_mask = np.zeros((h, w), dtype=np.uint8)
+        for box in blocked_boxes:
+            x0 = max(box.x, 0)
+            y0 = max(box.y, 0)
+            x1 = min(box.x + box.w, w)
+            y1 = min(box.y + box.h, h)
+            blocked_mask[y0:y1, x0:x1] = 255
+
+        # Always carve YOLO footprints out of placeable space — even small
+        # objects that failed the blocked-zone minimum-area filter.
+        for box in object_boxes:
+            x0 = max(box.x, 0)
+            y0 = max(box.y, 0)
+            x1 = min(box.x + box.w, w)
+            y1 = min(box.y + box.h, h)
+            if x1 > x0 and y1 > y0:
+                blocked_mask[y0:y1, x0:x1] = 255
 
         # ── Sliding window over floor area ────────────────────────────
         cell_h = max(h // 16, 12)
         cell_w = max(w // 16, 12)
 
         open_mask = np.zeros((h, w), dtype=np.uint8)
-        EDGE_THRESHOLD    = 0.22
-        OCCUPANCY_THRESHOLD = 0.55
+        EDGE_THRESHOLD    = 0.15
+        OCCUPANCY_THRESHOLD = 0.35
 
         for y0 in range(0, h, cell_h // 2):
             for x0 in range(0, w, cell_w // 2):
@@ -383,22 +550,23 @@ class RoomAnalyser:
                 if floor_mask[y0:y1, x0:x1].mean() < 80:
                     continue
 
+                # Must not overlap a blocked area such as a door, window path,
+                # or an already detected object.
+                if blocked_mask[y0:y1, x0:x1].mean() > 10:
+                    continue
+
                 # Must have low edge density
                 if edges[y0:y1, x0:x1].mean() / 255.0 > EDGE_THRESHOLD:
                     continue
 
                 # Must NOT be mostly occupied by a person/object
-                if occupancy[y0:y1, x0:x1].mean() > OCCUPANCY_THRESHOLD:
+                if occupancy[y0:y1, x0:x1].mean() / 255.0 > OCCUPANCY_THRESHOLD:
                     continue
 
                 open_mask[y0:y1, x0:x1] = 255
 
-        # Exclude columns under windows
-        for wb in window_boxes:
-            pad  = int(wb.w * 0.10)
-            x_lo = max(wb.x - pad, 0)
-            x_hi = min(wb.x + wb.w + pad, w)
-            open_mask[:, x_lo:x_hi] = 0
+        open_mask = cv2.bitwise_and(open_mask, floor_mask)
+        open_mask[blocked_mask > 0] = 0
 
         # Morphological cleanup — merge nearby open patches
         k_merge = cv2.getStructuringElement(cv2.MORPH_RECT, (cell_w * 2, cell_h * 2))
@@ -425,32 +593,27 @@ class RoomAnalyser:
 
         combined = sorted(zip(masks, boxes), key=lambda mb: mb[1].area, reverse=True)
         
-        # If no placeable space is detected but we have a floor, create a default fallback space
+        # If no placeable space is detected but we have a floor, choose the
+        # largest remaining open floor component after blocked zones are removed.
         if not combined:
-            floor_indices = np.where(floor_mask > 0)
-            if len(floor_indices[0]) > 0:
-                fy_min, fy_max = np.min(floor_indices[0]), np.max(floor_indices[0])
-                fx_min, fx_max = np.min(floor_indices[1]), np.max(floor_indices[1])
-                
-                fw = fx_max - fx_min
-                fh = fy_max - fy_min
-                
-                pw = int(fw * 0.6)
-                ph = int(fh * 0.6)
-                px = fx_min + int(fw * 0.2)
-                py = fy_min + int(fh * 0.2)
-                
-                if pw > 30 and ph > 20:
-                    mask = np.zeros((h, w), dtype=np.uint8)
-                    mask[py:py+ph, px:px+pw] = 255
-                    mask = cv2.bitwise_and(mask, floor_mask)
-                    
-                    intersect_indices = np.where(mask > 0)
-                    if len(intersect_indices[0]) > 0:
-                        iy_min, iy_max = np.min(intersect_indices[0]), np.max(intersect_indices[0])
-                        ix_min, ix_max = np.min(intersect_indices[1]), np.max(intersect_indices[1])
-                        masks.append(mask)
-                        boxes.append(RegionBox(ix_min, iy_min, ix_max - ix_min, iy_max - iy_min))
+            fallback_open = floor_mask.copy()
+            fallback_open[blocked_mask > 0] = 0
+            k_safe = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
+            fallback_open = cv2.morphologyEx(fallback_open, cv2.MORPH_OPEN, k_safe)
+            n2, labels2, stats2, _ = cv2.connectedComponentsWithStats(fallback_open, connectivity=8)
+            best_lbl, best_area = -1, 0
+            for lbl in range(1, n2):
+                area = stats2[lbl, cv2.CC_STAT_AREA]
+                if area > best_area:
+                    best_lbl, best_area = lbl, area
+            if best_lbl != -1 and best_area >= int(h * w * 0.01):
+                mask = (labels2 == best_lbl).astype(np.uint8) * 255
+                x = int(stats2[best_lbl, cv2.CC_STAT_LEFT])
+                y = int(stats2[best_lbl, cv2.CC_STAT_TOP])
+                bw = int(stats2[best_lbl, cv2.CC_STAT_WIDTH])
+                bh = int(stats2[best_lbl, cv2.CC_STAT_HEIGHT])
+                masks.append(mask)
+                boxes.append(RegionBox(x, y, bw, bh))
         else:
             m, b = zip(*combined)
             masks = list(m)[:4]
@@ -473,7 +636,7 @@ class RoomAnalyser:
         bg_luminance = np.percentile(L, 85)
 
         # Foreground: significantly darker than background
-        foreground = (L < bg_luminance * 0.55).astype(np.uint8) * 255
+        foreground = (L < bg_luminance * 0.75).astype(np.uint8) * 255
 
         # Also include high-edge-density regions (furniture legs, objects)
         edge_dense = (edges > 0).astype(np.uint8) * 255
@@ -488,143 +651,132 @@ class RoomAnalyser:
         return combined
 
     # ══════════════════════════════════════════════════════════════════
-    #  5. DOORS — vertical-frame-pair + floor-connection approach
+    #  5. DOORS — STRICT tall openings that meet the floor
     #
-    #  Strategy:
-    #    1. Detect floor first (doors must reach the floor).
-    #    2. Find strong vertical edges (door frames) via Sobel-X.
-    #    3. Pair vertical edges that are door-width apart.
-    #    4. Verify the region between is uniform and contrasts with wall.
-    #    5. Supplement with dark-opening detection for open doorways.
+    #  Must pass ALL of:
+    #    - Tall aspect (1.7–4.2 height/width)
+    #    - Width 6%–22% of image; height 20%–70% of image
+    #    - Bottom connects to floor (± 6% height)
+    #    - Not a bright window (mean brightness / contrast rules)
+    #    - Vertical frame edges stronger than door interior
+    #    - Contrast vs wall above the lintel
+    #  Broad HSV colour search removed (too many furniture false positives).
+    #  Loose rectangle fallback removed — prefer empty over false door.
     # ══════════════════════════════════════════════════════════════════
-    def _detect_doors(self, image, h, w, wall_boxes):
-        # ── Pre-compute floor position ──
-        _, floor_box = self._detect_floor(image, h, w)
+    def _detect_doors(self, image, h, w, wall_boxes, floor_box=None):
         floor_y = floor_box.y if floor_box else int(h * 0.65)
-
         gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         gray_blur = cv2.GaussianBlur(gray, (5, 5), 0)
-        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+        abs_sx = np.uint8(np.clip(np.abs(sobel_x), 0, 255))
 
         candidates = []
 
-        # ── Helper: validate a door candidate region ──────────────────
         def _validate_door(x, y, dw, dh, score_base=0):
-            """Strict validation for door candidates. Returns (mask, RegionBox, score) or None."""
             aspect_h = dh / max(dw, 1)
-            if not (1.4 < aspect_h < 5.0):
+            if not (1.7 < aspect_h < 4.2):
                 return None
-            if dh < h * 0.15 or dh > h * 0.85:
+            if dh < h * 0.20 or dh > h * 0.70:
                 return None
-            if dw > w * 0.30:
+            if dw < w * 0.06 or dw > w * 0.22:
                 return None
-            # Must NOT start at very top (wall is above door)
-            if y < h * 0.02:
+            # Door head should not sit at absolute image top (ceiling)
+            if y < h * 0.04:
                 return None
 
-            # ── CRITICAL: Door bottom must connect to floor ──
             bottom = y + dh
-            gap_to_floor = floor_y - bottom
-            if gap_to_floor > h * 0.08:
-                return None  # doesn't reach the floor
+            # Must meet the floor band
+            if abs(bottom - floor_y) > h * 0.06 and bottom < floor_y - h * 0.02:
+                return None
+            if bottom < floor_y - h * 0.08:
+                return None
+            if bottom > min(h - 1, floor_y + int(h * 0.12)):
+                return None
 
-            # Must NOT be at image side edges (image boundary, not a door)
-            margin = max(w * 0.02, 5)
+            # Reject image-border strips
+            margin = max(int(w * 0.015), 4)
+            if x <= margin and dw < w * 0.12:
+                return None
+            if (x + dw) >= (w - margin) and dw < w * 0.12:
+                return None
             if x <= margin and (x + dw) >= (w - margin):
-                return None  # spans nearly full width
-            if x <= margin and dw < w * 0.15:
-                return None  # narrow strip at left edge
-            if (x + dw) >= (w - margin) and dw < w * 0.15:
-                return None  # narrow strip at right edge
-
-            # Rectangularity check
-            region_mask = gray[y:y+dh, x:x+dw]
-            if region_mask.size == 0:
                 return None
 
-            # Not too bright + uniform (that would be a window)
-            reg_mean = float(region_mask.mean())
-            reg_std = float(region_mask.std())
-            if reg_std < 5 and reg_mean > 220:
+            region = gray[y:y + dh, x:x + dw]
+            if region.size == 0:
+                return None
+            reg_mean = float(region.mean())
+            reg_std = float(region.std())
+
+            # Bright + flat → window, not door
+            if reg_mean > 185 and reg_std < 22:
+                return None
+            if reg_mean > 210:
                 return None
 
-            # Contrast with wall above: door must differ from wall above lintel
-            lintel_h = max(int(dh * 0.10), 10)
+            # Wall-above contrast
+            lintel_h = max(int(dh * 0.08), 8)
             wall_y0 = max(0, y - lintel_h)
-            if wall_y0 < y - 3:
-                wall_above = float(gray[wall_y0:y, x:x+dw].mean())
+            contrast = 0.0
+            if y - wall_y0 >= 4:
+                wall_above = float(gray[wall_y0:y, x:x + dw].mean())
                 contrast = abs(reg_mean - wall_above)
                 if contrast < 8:
-                    return None  # too similar to wall
-            else:
-                contrast = 0
+                    return None
 
-            # Vertical frame edge check: door should have stronger vertical
-            # edges on its left and right sides than a typical wall region
-            sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
-            abs_sx = np.uint8(np.clip(np.abs(sobel_x), 0, 255))
-            frame_w = max(dw // 6, 4)
-            # Left frame strip
-            lx0 = max(0, x - frame_w)
-            left_strip = float(abs_sx[y:y+dh, lx0:x+frame_w].mean())
-            # Right frame strip
+            # Vertical frames stronger than interior
+            frame_w = max(dw // 7, 3)
+            lx0 = max(0, x)
+            lx1 = min(w, x + frame_w)
             rx0 = max(0, x + dw - frame_w)
-            rx1 = min(w, x + dw + frame_w)
-            right_strip = float(abs_sx[y:y+dh, rx0:rx1].mean())
-            # Interior strip (center of door — should have fewer edges)
-            cx0 = x + dw // 4
-            cx1 = x + 3 * dw // 4
-            interior = float(abs_sx[y:y+dh, cx0:cx1].mean())
-
-            # At least one frame edge should be stronger than interior
+            rx1 = min(w, x + dw)
+            left_strip = float(abs_sx[y:y + dh, lx0:lx1].mean()) if lx1 > lx0 else 0
+            right_strip = float(abs_sx[y:y + dh, rx0:rx1].mean()) if rx1 > rx0 else 0
+            cx0 = x + dw // 3
+            cx1 = x + 2 * dw // 3
+            interior = float(abs_sx[y:y + dh, cx0:cx1].mean()) if cx1 > cx0 else 0
             frame_strength = max(left_strip, right_strip)
             if frame_strength < 8:
-                return None  # no visible door frame edges
+                return None
+            if frame_strength < interior * 1.05 and min(left_strip, right_strip) < interior:
+                return None
+
+            # Uniform-ish panel (closed door) OR darker opening
+            if reg_std > 55 and reg_mean > 110:
+                return None  # busy furniture texture
 
             score = (
                 score_base
-                + min(aspect_h, 3.5) / 3.5 * 3
-                + ((y + dh) / h) * 2       # lower bottom = better
-                + min(contrast, 50) / 15     # wall contrast bonus
-                + min(frame_strength, 40) / 20  # frame edge bonus
-                + (dh / h) * 2               # taller = better
+                + min(aspect_h, 3.5) / 3.5 * 4
+                + (bottom / h) * 3
+                + min(contrast, 60) / 12
+                + min(frame_strength, 50) / 18
+                + (dh / h) * 3
+                + (2 if reg_mean < 100 else 0)  # open doorway bonus
             )
-
             mask = np.zeros((h, w), dtype=np.uint8)
             cv2.rectangle(mask, (x, y), (x + dw, y + dh), 255, -1)
             return (mask, RegionBox(x, y, dw, dh), score)
 
         # ── Strategy A: Vertical frame-pair detection ──────────────
-        # Find strong vertical edges, then look for door-frame pairs
-        sobel_x = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=5)
-        abs_sobel = np.uint8(np.clip(np.abs(sobel_x), 0, 255))
-
-        # Find vertical lines via column-wise edge strength
-        # Accumulate edge strength per column in the wall zone (above floor)
-        wall_zone = abs_sobel[:floor_y, :]
+        wall_zone = abs_sx[:floor_y, :]
         col_strength = wall_zone.sum(axis=0).astype(np.float64)
-
-        # Find columns with above-average edge strength
         if col_strength.max() > 0:
-            avg_col = col_strength.mean()
-            strong_cols = np.where(col_strength > avg_col * 2.5)[0]
-
-            # Group consecutive strong columns into "edge strips"
+            avg_col = float(col_strength.mean())
+            strong_cols = np.where(col_strength > avg_col * 2.8)[0]
             if len(strong_cols) > 0:
                 groups = []
-                start = strong_cols[0]
-                prev = strong_cols[0]
+                start = prev = int(strong_cols[0])
                 for c in strong_cols[1:]:
-                    if c - prev > 5:
+                    c = int(c)
+                    if c - prev > 4:
                         groups.append((start, prev))
                         start = c
                     prev = c
                 groups.append((start, prev))
 
-                # For each pair of edge strips that are door-width apart,
-                # test as a door candidate
-                min_door_w = int(w * 0.05)
-                max_door_w = int(w * 0.25)
+                min_door_w = int(w * 0.06)
+                max_door_w = int(w * 0.22)
                 for i, (lx0, lx1) in enumerate(groups):
                     left_x = (lx0 + lx1) // 2
                     for j, (rx0, rx1) in enumerate(groups):
@@ -634,102 +786,76 @@ class RoomAnalyser:
                         door_w = right_x - left_x
                         if door_w < min_door_w or door_w > max_door_w:
                             continue
-
-                        # Scan vertically for the door region
-                        # Look from floor upward for a uniform region
-                        for door_h_pct in [0.55, 0.45, 0.35, 0.25]:
+                        for door_h_pct in (0.55, 0.45, 0.35):
                             door_h = int(h * door_h_pct)
-                            if door_h < h * 0.15:
+                            if door_h < h * 0.20:
                                 continue
                             door_y = floor_y - door_h
-                            if door_y < 0:
+                            if door_y < int(h * 0.04):
                                 continue
-
                             region = gray_blur[door_y:floor_y, left_x:right_x]
                             if region.size == 0:
                                 continue
-                            reg_std = float(region.std())
-                            if reg_std > 45:
-                                continue  # not uniform enough
-
-                            result = _validate_door(left_x, door_y, door_w, door_h, score_base=2)
+                            if float(region.std()) > 42:
+                                continue
+                            result = _validate_door(left_x, door_y, door_w, door_h, score_base=3)
                             if result:
                                 candidates.append(result)
 
-        # ── Strategy B: Dark-opening detection (open doorways) ──────
-        # Open doorways appear as very dark rectangular regions
-        # Use adaptive threshold to find dark areas
+        # ── Strategy B: Dark open doorway ──────────────────────────
         adaptive = cv2.adaptiveThreshold(
             gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-            cv2.THRESH_BINARY_INV, 51, 5
+            cv2.THRESH_BINARY_INV, 51, 5,
         )
-        k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (10, 20))
+        k_close = cv2.getStructuringElement(cv2.MORPH_RECT, (9, 18))
         adaptive = cv2.morphologyEx(adaptive, cv2.MORPH_CLOSE, k_close)
-        k_open = cv2.getStructuringElement(cv2.MORPH_RECT, (8, 8))
+        k_open = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
         adaptive = cv2.morphologyEx(adaptive, cv2.MORPH_OPEN, k_open)
 
         contours, _ = cv2.findContours(adaptive, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if area < h * w * 0.008 or area > h * w * 0.25:
+            if area < h * w * 0.012 or area > h * w * 0.18:
                 continue
             x, y, bw, bh = cv2.boundingRect(cnt)
-            # Dark regions must reach the floor
-            if (y + bh) < floor_y - h * 0.08:
+            if (y + bh) < floor_y - h * 0.06:
                 continue
-            # Must be tall and narrow
             aspect_h = bh / max(bw, 1)
-            if not (1.3 < aspect_h < 5.0):
+            if not (1.7 < aspect_h < 4.2):
                 continue
-            if bw > w * 0.30:
+            if bw > w * 0.22 or bw < w * 0.06:
                 continue
-            # Must be actually dark (not just any contour)
-            region_mean = float(gray[y:y+bh, x:x+bw].mean())
-            if region_mean > 120:
-                continue  # not dark enough for an open doorway
-
+            region_mean = float(gray[y:y + bh, x:x + bw].mean())
+            if region_mean > 95:
+                continue  # open doorway must be dark
             rect_area = bw * bh
-            rectangularity = area / rect_area if rect_area > 0 else 0
-            if rectangularity < 0.35:
+            rectangularity = area / rect_area if rect_area else 0
+            if rectangularity < 0.45:
                 continue
-
-            result = _validate_door(x, y, bw, bh, score_base=3)
+            result = _validate_door(x, y, bw, bh, score_base=4)
             if result:
                 candidates.append(result)
 
-        # ── Strategy C: HSV colour segmentation (supplementary) ─────
-        # Broader colour ranges to catch various door tones
-        colour_ranges = [
-            # Wood tones (very broad: light pine to dark walnut)
-            ((5, 15, 30), (40, 220, 210)),
-            # Neutral/white doors
-            ((0, 0, 120), (180, 35, 240)),
-            # Cool-toned doors (cyan/grey — fluorescent lighting)
-            ((80, 10, 40), (140, 100, 200)),
-        ]
+        # ── Strategy C: closed wood-tone panels (NARROW range only) ─
+        hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
+        # Tight wood range only — avoids matching grey walls / furniture
+        wood = cv2.inRange(hsv, np.array([8, 40, 40]), np.array([28, 200, 190]))
+        k_c = cv2.getStructuringElement(cv2.MORPH_RECT, (10, 18))
+        wood = cv2.morphologyEx(wood, cv2.MORPH_CLOSE, k_c)
+        wood = cv2.morphologyEx(wood, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)))
+        contours, _ = cv2.findContours(wood, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        for cnt in contours:
+            area = cv2.contourArea(cnt)
+            if area < h * w * 0.015 or area > h * w * 0.14:
+                continue
+            x, y, bw, bh = cv2.boundingRect(cnt)
+            result = _validate_door(x, y, bw, bh, score_base=1)
+            if result:
+                candidates.append(result)
 
-        for lower, upper in colour_ranges:
-            colour_mask = cv2.inRange(hsv, np.array(lower), np.array(upper))
-            k_c = cv2.getStructuringElement(cv2.MORPH_RECT, (12, 20))
-            cleaned = cv2.morphologyEx(colour_mask, cv2.MORPH_CLOSE, k_c)
-            k_o = cv2.getStructuringElement(cv2.MORPH_RECT, (6, 6))
-            cleaned = cv2.morphologyEx(cleaned, cv2.MORPH_OPEN, k_o)
-
-            contours, _ = cv2.findContours(cleaned, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            for cnt in contours:
-                area = cv2.contourArea(cnt)
-                if area < h * w * 0.01 or area > h * w * 0.20:
-                    continue
-                x, y, bw, bh = cv2.boundingRect(cnt)
-                result = _validate_door(x, y, bw, bh, score_base=1)
-                if result:
-                    candidates.append(result)
-
-        # ── NMS and return ──
-        filtered = self._nms_regions(candidates, iou_threshold=0.35)
-        result = filtered[:3]
-        if result:
-            m, b = zip(*result)
+        filtered = self._nms_regions(candidates, iou_threshold=0.35)[:2]
+        if filtered:
+            m, b = zip(*filtered)
             return list(m), list(b)
         return [], []
 
@@ -741,11 +867,13 @@ class RoomAnalyser:
         if not candidates:
             return []
 
+        # Ensure highest score first
+        candidates = sorted(candidates, key=lambda c: c[2], reverse=True)
+
         kept = []
         for mask, box, score in candidates:
             overlap = False
             for _, kept_box in kept:
-                # Compute IoU of bounding boxes
                 x1 = max(box.x, kept_box.x)
                 y1 = max(box.y, kept_box.y)
                 x2 = min(box.x + box.w, kept_box.x + kept_box.w)
@@ -762,23 +890,91 @@ class RoomAnalyser:
                 kept.append((mask, box))
         return kept
 
+    def _box_iou(self, a: RegionBox, b: RegionBox) -> float:
+        x1 = max(a.x, b.x)
+        y1 = max(a.y, b.y)
+        x2 = min(a.x + a.w, b.x + b.w)
+        y2 = min(a.y + a.h, b.y + b.h)
+        if x2 <= x1 or y2 <= y1:
+            return 0.0
+        inter = (x2 - x1) * (y2 - y1)
+        union = a.w * a.h + b.w * b.h - inter
+        return inter / union if union > 0 else 0.0
+
+    def _subtract_overlaps(self, masks, boxes, others, iou_limit=0.35):
+        """Drop wall regions that heavily overlap doors/windows."""
+        if not boxes or not others:
+            return masks, boxes
+        kept_m, kept_b = [], []
+        for mask, box in zip(masks, boxes):
+            if any(self._box_iou(box, other) >= iou_limit for other in others):
+                continue
+            kept_m.append(mask)
+            kept_b.append(box)
+        return kept_m, kept_b
+
     # ══════════════════════════════════════════════════════════════════
-    #  6. BLOCKED ZONES — below each detected window
+    #  6. BLOCKED ZONES — windows, doors, and occupied object footprints
     # ══════════════════════════════════════════════════════════════════
-    def _detect_blocked(self, h, w, window_boxes):
-        masks, boxes = [], []
+    def _detect_blocked(self, h, w, window_boxes, door_boxes, object_boxes, floor_box):
+        candidates = []
+        floor_y = floor_box.y if floor_box else int(h * 0.72)
+
+        def add_box(x, y, bw, bh):
+            x0 = max(int(x), 0)
+            y0 = max(int(y), 0)
+            x1 = min(int(x + bw), w)
+            y1 = min(int(y + bh), h)
+            if x1 <= x0 or y1 <= y0:
+                return
+            if (x1 - x0) * (y1 - y0) < h * w * 0.015:
+                return
+            mask = np.zeros((h, w), dtype=np.uint8)
+            mask[y0:y1, x0:x1] = 255
+            candidates.append((mask, RegionBox(x0, y0, x1 - x0, y1 - y0), 1))
+
         for wb in window_boxes:
-            y_top = wb.y + wb.h
-            y_bot = h
-            x_lo  = max(wb.x - int(wb.w * 0.1), 0)
-            x_hi  = min(wb.x + wb.w + int(wb.w * 0.1), w)
-            if y_top >= y_bot or x_lo >= x_hi:
+            # Only mark blocked zone directly below the window on the floor
+            y_top = max(wb.y + wb.h, floor_y)
+            y_bot = min(y_top + int(h * 0.12), h)  # small strip below window
+            x_lo  = max(wb.x, 0)
+            x_hi  = min(wb.x + wb.w, w)
+            add_box(x_lo, y_top, x_hi - x_lo, y_bot - y_top)
+
+        for db in door_boxes:
+            pad_x = int(db.w * 0.20)
+            x_lo = db.x - pad_x
+            x_hi = db.x + db.w + pad_x
+            y_top = max(floor_y, db.y + int(db.h * 0.75))
+            add_box(x_lo, y_top, x_hi - x_lo, h - y_top)
+
+        for ob in object_boxes:
+            # Mark object footprints that touch the floor band.
+            # Use a lower area floor than windows/doors so chairs/plants count.
+            obj_bottom = ob.y + ob.h
+            if obj_bottom < floor_y - int(h * 0.05):
+                continue  # object is entirely above the floor, skip
+            y_top = max(ob.y, floor_y - int(h * 0.02))
+            y_bot = min(obj_bottom + int(h * 0.02), h)
+            if y_bot <= y_top:
+                continue
+            x0 = max(int(ob.x), 0)
+            y0 = max(int(y_top), 0)
+            x1 = min(int(ob.x + ob.w), w)
+            y1 = min(int(y_bot), h)
+            if x1 <= x0 or y1 <= y0:
+                continue
+            if (x1 - x0) * (y1 - y0) < h * w * 0.004:
                 continue
             mask = np.zeros((h, w), dtype=np.uint8)
-            mask[y_top:y_bot, x_lo:x_hi] = 255
-            masks.append(mask)
-            boxes.append(RegionBox(x_lo, y_top, x_hi - x_lo, y_bot - y_top))
-        return masks, boxes
+            mask[y0:y1, x0:x1] = 255
+            candidates.append((mask, RegionBox(x0, y0, x1 - x0, y1 - y0), 1))
+
+        filtered = self._nms_regions(candidates, iou_threshold=0.45)
+        if filtered:
+            m, b = zip(*filtered[:4])
+            return list(m), list(b)
+        return [], []
 
 
 # ══════════════════════════════════════════════════════════════════════

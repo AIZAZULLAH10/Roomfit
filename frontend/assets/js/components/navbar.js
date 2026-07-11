@@ -17,7 +17,6 @@ export function renderNavbar(activePage = "home", depth = "root") {
     { href: `${b}pages/products.html`,  key: "products", label: "Products" },
     { href: `${b}pages/scanner.html`,   key: "scanner",  label: "Room Scanner" },
     { href: `${b}pages/about.html`,     key: "about",    label: "About" },
-    { href: `${b}pages/contact.html`,   key: "contact",  label: "Contact" },
   ];
 
   const navLinks = links.map(l => `
@@ -92,6 +91,7 @@ export function initNavbar() {
 
   // Initial count
   updateCartCount();
+  document.addEventListener("cart:changed", updateCartCount);
 }
 
 function updateCartCount() {
