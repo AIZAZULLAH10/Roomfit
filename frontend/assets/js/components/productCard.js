@@ -1,8 +1,11 @@
 import { cart } from "./cart.js";
 import { toastSuccess } from "./toast.js";
+import { initPageTransitions } from "../utils/pageTransition.js";
 
 export function productCard(p, opts = {}) {
   const depth  = opts.depth === "root" ? "" : "../";
+  // Where does the detail page live relative to the page this card is rendered on?
+  const detailHref = (opts.depth === "root" ? "pages/" : "") + `product-detail.html?id=${encodeURIComponent(p.id)}`;
   const price  = `Rs. ${Number(p.price).toLocaleString("en-PK")}`;
   const inCart = cart.has(p.id);
   const imgSrc = `${depth}${p.image_url.replace("./","")}`;
@@ -13,15 +16,19 @@ export function productCard(p, opts = {}) {
 
   return `
     <article class="product-card"${revealAttr} data-id="${e(p.id)}">
-      <div class="product-card__img-wrap">
-        <img src="${e(imgSrc)}" alt="${e(p.name)}" loading="lazy"
-             onerror="this.src='${fallback}'" />
-        ${opts.showBadge ? `<span class="product-card__badge">${e(p.category)}</span>` : ""}
-      </div>
-      <div class="product-card__body">
-        <p class="product-card__category">${e(p.category)}</p>
-        <h3 class="product-card__name">${e(p.name)}</h3>
-        <p class="product-card__price">${price}</p>
+      <a class="product-card__link" href="${e(detailHref)}" aria-label="View ${e(p.name)} details">
+        <div class="product-card__img-wrap">
+          <img src="${e(imgSrc)}" alt="${e(p.name)}" loading="lazy"
+               onerror="this.src='${fallback}'" />
+          ${opts.showBadge ? `<span class="product-card__badge">${e(p.category)}</span>` : ""}
+        </div>
+        <div class="product-card__body">
+          <p class="product-card__category">${e(p.category)}</p>
+          <h3 class="product-card__name">${e(p.name)}</h3>
+          <p class="product-card__price">${price}</p>
+        </div>
+      </a>
+      <div class="product-card__body product-card__body--action">
         <button class="btn btn--primary btn--sm add-to-cart ${inCart ? "in-cart" : ""}"
                 type="button" data-id="${e(p.id)}" data-product='${safeProduct}'>
           ${inCart
@@ -33,6 +40,7 @@ export function productCard(p, opts = {}) {
 }
 
 export function initCartButtons(root = document) {
+  initPageTransitions(root);
   root.querySelectorAll(".add-to-cart:not(.in-cart)").forEach(btn => {
     btn.addEventListener("click", () => {
       const raw = btn.dataset.product;

@@ -321,6 +321,14 @@ main,
 .skeleton--line { height: .85rem; margin-top: .5rem; border-radius: 4px; }
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
+/* ── Product card link wrapper (image + info click through to detail page) ── */
+.product-card__link {
+  display: block; color: inherit; text-decoration: none;
+}
+.product-card__link:hover { color: inherit; text-decoration: none; }
+.product-card__link .product-card__body { padding-bottom: 0; }
+.product-card__body--action { padding-top: .35rem; }
+
 /* ── UTILITY ───────────────────────────────────────── */
 .muted  { color: var(--neutral-400); font-size: .88rem; }
 .hidden { display: none !important; }
@@ -544,6 +552,15 @@ main,
   to   { opacity: 1; transform: translateY(0); }
 }
 body { animation: pageIn .5s ease both; }
+
+/* Fade-out applied just before navigating to another page (see pageTransition.js) */
+body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; pointer-events: none; }
+@keyframes pageOut {
+  to { opacity: 0; transform: translateY(-10px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  body.page-exit { animation: none; opacity: 1; }
+}
 
 /* ── SCROLL REVEAL (shared, IntersectionObserver-driven) ── */
 [data-reveal] {
