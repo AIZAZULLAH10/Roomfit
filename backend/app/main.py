@@ -21,9 +21,13 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.products import router as products_router
+from app.api.orders import router as orders_router
+from app.api.classify import router as classify_router, get_classifier_service
 from app.api.upload import router as upload_router, get_image_processor
 from app.config import get_settings
 from app.core.error_handlers import register_error_handlers
+from app.db.session import Base, engine
+from app.db import models  # noqa: F401 — registers models on Base.metadata
 from app.services.gemini_service import GeminiService
 from app.services.groq_service import GroqService
 from app.services.huggingface_service import HuggingFaceService
@@ -31,6 +35,11 @@ from app.services.scene_pipeline import ScenePipeline
 from app.services.image_processor import ImageProcessor
 from app.services.image_validator import ImageValidator
 from app.services.aruco_detector import ArucoDetector
+from app.services.clip_service import ClipService
+from app.services.recommendation_service import RecommendationService
+from app.services.furniture_classifier_service import FurnitureClassifierService
+from app.services.background_remover import BackgroundRemover
+from app.services.room_staging_service import RoomStagingService
 
 
 def _configure_logging(settings) -> None:
@@ -55,6 +64,13 @@ def create_app() -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # ── Database ────────────────────────────────────────────────
+        try:
+            Base.metadata.create_all(bind=engine)
+            logger.info("[OK] Database tables ready (products, orders)")
+        except Exception as exc:
+            logger.warning("[FAIL] Database init failed: %s", exc)
+
         # ── Build AI services (each one is optional / non-fatal) ──────
 
         # 1. Gemini
@@ -114,15 +130,50 @@ def create_app() -> FastAPI:
         else:
             logger.info("[SKIP] No AI services configured -- ScenePipeline disabled.")
 
+        # 5. Recommendation engine — CLIP visual similarity against the catalog
+        recommendation_service = None
+        try:
+            clip_service = ClipService()
+            recommendation_service = RecommendationService(clip_service)
+            recommendation_service.ensure_catalog_embeddings()
+            logger.info("[OK] RecommendationService ready (CLIP catalog embeddings loaded)")
+        except Exception as exc:
+            logger.warning("[FAIL] RecommendationService init failed -- running without it: %s", exc)
+
+        # 5b. Room staging — composites recommended furniture into the room photo
+        room_staging_service = None
+        try:
+            background_remover = BackgroundRemover()
+            room_staging_service = RoomStagingService(background_remover)
+            logger.info("[OK] RoomStagingService ready (background removal + compositing)")
+        except Exception as exc:
+            logger.warning("[FAIL] RoomStagingService init failed -- running without it: %s", exc)
+
         processor = ImageProcessor(
             settings=settings,
             validator=ImageValidator(settings),
             aruco_detector=ArucoDetector(),
             scene_pipeline=scene_pipeline,
+            recommendation_service=recommendation_service,
+            room_staging_service=room_staging_service,
         )
 
-        # Override the dependency so the route receives the real processor
+        # 6. Custom-trained furniture classifier (fine-tuned on Colab GPU)
+        classifier_service = None
+        try:
+            classifier_service = FurnitureClassifierService()
+            if classifier_service.is_available:
+                logger.info("[OK] FurnitureClassifierService ready (custom-trained ResNet18)")
+            else:
+                logger.info("[SKIP] Trained model files not found -- classify endpoint disabled.")
+                classifier_service = None
+        except Exception as exc:
+            logger.warning("[FAIL] FurnitureClassifierService init failed: %s", exc)
+            classifier_service = None
+
+        # Override the dependencies so the routes receive the real services
         app.dependency_overrides[get_image_processor] = lambda: processor
+        app.dependency_overrides[get_classifier_service] = lambda: classifier_service
         logger.info("%s ready", settings.APP_NAME)
         yield
         app.dependency_overrides.clear()
@@ -148,6 +199,8 @@ def create_app() -> FastAPI:
 
     # ── Routers ────────────────────────────────────────────────────────
     app.include_router(products_router)
+    app.include_router(orders_router)
+    app.include_router(classify_router)
     app.include_router(upload_router)
 
     # ── Static file serving for uploaded + processed images ─────────────

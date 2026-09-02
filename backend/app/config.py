@@ -24,6 +24,9 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: list[str] = ["http://localhost:5500", "http://127.0.0.1:5500"]
 
+    # ── Database (PostgreSQL) ───────────────────────────────────────────────
+    DATABASE_URL: str = "postgresql+psycopg2://smartroommatch_app:smartroommatch123@127.0.0.1:5432/smartroommatch"
+
     # ── File Storage ─────────────────────────────────────────────────────
     UPLOAD_DIR: str = "storage/uploads"
     PROCESSED_DIR: str = "storage/processed"

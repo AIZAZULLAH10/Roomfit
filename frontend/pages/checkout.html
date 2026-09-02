@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Checkout — SmartRoomMatch</title>
+    <link rel="stylesheet" href="../assets/css/main.css?v=2" />
+    <link rel="stylesheet" href="../assets/css/checkout.css?v=1" />
+  </head>
+  <body>
+    <div id="navbar-root"></div>
+
+    <section class="page-hero">
+      <div class="container">
+        <p class="page-hero__breadcrumb">
+          <a href="../index.html">Home</a> / Checkout
+        </p>
+        <h1>Checkout</h1>
+      </div>
+    </section>
+
+    <section class="container" style="padding: 2rem 0 4rem;">
+      <div id="checkout-root"></div>
+    </section>
+
+    <div id="footer-root"></div>
+
+    <script type="module">
+      import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+      import { renderFooter } from "../assets/js/components/footer.js";
+      import { cart } from "../assets/js/components/cart.js";
+      import { placeOrder } from "../assets/js/api/ordersApi.js";
+      import { toastSuccess, toastError } from "../assets/js/components/toast.js";
+
+      document.getElementById("navbar-root").innerHTML = renderNavbar("", "pages");
+      document.getElementById("footer-root").innerHTML = renderFooter("pages");
+      initNavbar();
+
+      const root = document.getElementById("checkout-root");
+      const items = cart.items;
+
+      function esc(s) {
+        const d = document.createElement("div");
+        d.textContent = String(s ?? "");
+        return d.innerHTML;
+      }
+
+      if (!items.length) {
+        root.innerHTML = `
+          <div class="checkout-empty">
+            <h2>Your cart is empty</h2>
+            <p>Add some products before checking out.</p>
+            <a href="./products.html" class="btn btn--primary" style="margin-top:1rem;">Browse Products</a>
+          </div>`;
+      } else {
+        const total = items.reduce((s, i) => s + Number(i.price), 0);
+
+        root.innerHTML = `
+          <div class="checkout-layout">
+            <div class="checkout-form">
+              <h2>Delivery Details</h2>
+              <form id="checkout-form" novalidate>
+                <div class="form-group" id="fg-name">
+                  <label for="cf-name">Full Name</label>
+                  <input id="cf-name" name="name" type="text" required />
+                  <div class="form-error">Please enter your name.</div>
+                </div>
+                <div class="form-group" id="fg-email">
+                  <label for="cf-email">Email</label>
+                  <input id="cf-email" name="email" type="email" required />
+                  <div class="form-error">Please enter a valid email.</div>
+                </div>
+                <div class="form-group" id="fg-phone">
+                  <label for="cf-phone">Phone Number</label>
+                  <input id="cf-phone" name="phone" type="tel" placeholder="03XXXXXXXXX" required />
+                  <div class="form-error">Enter a valid phone number (at least 10 digits) — you'll use this to track your order.</div>
+                </div>
+
+                <h2 style="margin-top:1.75rem;">Payment Method</h2>
+                <div class="payment-options">
+                  <label class="payment-option">
+                    <input type="radio" name="payment" value="cod" checked />
+                    <div>
+                      <div class="payment-option__label">Cash on Delivery</div>
+                      <div class="payment-option__desc">Pay when your order arrives</div>
+                    </div>
+                  </label>
+                  <label class="payment-option">
+                    <input type="radio" name="payment" value="easypaisa" />
+                    <div>
+                      <div class="payment-option__label">EasyPaisa</div>
+                      <div class="payment-option__desc">Pay via EasyPaisa mobile account</div>
+                    </div>
+                  </label>
+                </div>
+
+                <button type="submit" class="btn btn--primary btn--lg" id="place-order-btn" style="width:100%;">
+                  Place Order — Rs. ${total.toLocaleString("en-PK")}
+                </button>
+              </form>
+            </div>
+
+            <div class="checkout-summary">
+              <h2>Order Summary</h2>
+              <div class="checkout-summary__items">
+                ${items.map(i => `
+                  <div class="checkout-summary__item">
+                    <img src="${esc(i.image_url)}" alt="${esc(i.name)}" onerror="this.style.visibility='hidden'"/>
+                    <div>
+                      <div class="name">${esc(i.name)}</div>
+                      <div class="price">Rs. ${Number(i.price).toLocaleString("en-PK")}</div>
+                    </div>
+                  </div>`).join("")}
+              </div>
+              <div class="checkout-summary__total">
+                <span>Total</span><span>Rs. ${total.toLocaleString("en-PK")}</span>
+              </div>
+            </div>
+          </div>`;
+
+        const form = document.getElementById("checkout-form");
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+
+          const name  = form.name.value.trim();
+          const email = form.email.value.trim();
+          const phone = form.phone.value.trim();
+          const paymentMethod = form.payment.value;
+
+          let valid = true;
+          const setError = (id, bad) => {
+            document.getElementById(id).classList.toggle("invalid", bad);
+            if (bad) valid = false;
+          };
+          setError("fg-name", name.length < 2);
+          setError("fg-email", !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+          setError("fg-phone", phone.replace(/\D/g, "").length < 10);
+          if (!valid) return;
+
+          const btn = document.getElementById("place-order-btn");
+          btn.disabled = true;
+          btn.textContent = "Placing order…";
+
+          try {
+            const order = await placeOrder({ name, email, phone, paymentMethod, items });
+            cart.clear();
+            toastSuccess(`Order #${order.id} placed! Track it anytime with your phone number.`);
+            setTimeout(() => {
+              window.location.href = `./track-order.html?phone=${encodeURIComponent(phone)}`;
+            }, 900);
+          } catch (err) {
+            toastError(err?.message || "Could not place order. Please try again.");
+            btn.disabled = false;
+            btn.textContent = `Place Order — Rs. ${total.toLocaleString("en-PK")}`;
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

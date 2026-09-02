@@ -11,7 +11,7 @@ Full pipeline response including:
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Form, UploadFile
 from pydantic import BaseModel
 
 from app.services.image_processor import ImageProcessor, ProcessingResult
@@ -35,12 +35,24 @@ class SceneItemOut(BaseModel):
     color_hex: str | None = None
 
 
+class RecommendationOut(BaseModel):
+    id:          int
+    name:        str
+    category:    str
+    subcategory: str
+    price:       float
+    image_url:   str
+    similarity:  float
+    staged_image_url: str | None = None
+
+
 class SceneAnalysisOut(BaseModel):
     step1:   dict[str, Any]   # HuggingFace — detected entities (walls/doors/windows/objects/furniture/humans)
     step2:   dict[str, Any]   # Groq — blocked_zones / placeable_zones
     step3:   dict[str, Any]   # Gemini — reviewed/refined output
     items:   list[SceneItemOut]  # final merged items list (drawn on processed image)
     timings: dict[str, float]
+    recommendations: list[RecommendationOut] = []
 
 
 class UploadResponse(BaseModel):
@@ -66,6 +78,7 @@ def get_image_processor() -> ImageProcessor:
              summary="Upload room image — full AI analysis pipeline")
 async def upload_image(
     file: UploadFile = File(...),
+    category: str | None = Form(default=None, description="Furniture category the user wants recommendations for"),
     processor: ImageProcessor = Depends(get_image_processor),
 ) -> UploadResponse:
 
@@ -74,6 +87,7 @@ async def upload_image(
         filename     = file.filename or "upload.jpg",
         content_type = file.content_type or "image/jpeg",
         raw_bytes    = raw_bytes,
+        category     = category,
     )
 
     # ── Marker message ─────────────────────────────────────────────
@@ -102,6 +116,9 @@ async def upload_image(
             if isinstance(it, dict) and it.get("box")
         ],
         timings = sa.get("timings", {}) or {},
+        recommendations = [
+            RecommendationOut(**rec) for rec in sa.get("recommendations", []) or []
+        ],
     )
 
     return UploadResponse(

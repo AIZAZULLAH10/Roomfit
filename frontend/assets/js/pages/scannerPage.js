@@ -4,12 +4,13 @@
  */
 
 import { uploadImage } from "../api/uploadApi.js";
+import { fetchCategories } from "../api/productsApi.js";
 import { ApiError } from "../api/apiClient.js";
 import { toast, toastError, toastSuccess } from "../components/toast.js";
+import { productCard, initCartButtons } from "../components/productCard.js";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BYTES = 10 * 1024 * 1024;
-const API_BASE = "http://127.0.0.1:8000";
 
 export function initScannerPage() {
   // Inject upload area and preview
@@ -27,10 +28,24 @@ export function initScannerPage() {
   const placeholder = document.getElementById("preview-placeholder");
   const analyzeBtn = document.getElementById("analyze-btn");
   const rescanBtn = document.getElementById("rescan-btn");
+  const categorySelect = document.getElementById("furniture-category");
 
   if (!dropzone || !fileInput || !analyzeBtn) return;
 
   let selectedFile = null;
+
+  // ── Load furniture categories into the dropdown (selection required) ─────
+  if (categorySelect) {
+    fetchCategories()
+      .then((cats) => {
+        categorySelect.innerHTML =
+          `<option value="" disabled selected>Select a furniture category…</option>` +
+          cats.map((c) => `<option value="${_esc(c)}">${_esc(c)}</option>`).join("");
+      })
+      .catch(() => {
+        categorySelect.innerHTML = `<option value="" disabled selected>Could not load categories</option>`;
+      });
+  }
 
   // ── File selection ─────────────────────────────────
   fileInput.addEventListener("change", (e) => _selectFile(e.target.files[0]));
@@ -81,6 +96,12 @@ export function initScannerPage() {
 
   // ── Analyze ─────────────────────────────────────────
   analyzeBtn.addEventListener("click", async () => {
+    const category = categorySelect?.value || "";
+    if (!category) {
+      toastError("Please select a furniture category first.");
+      categorySelect?.focus();
+      return;
+    }
     if (!selectedFile) {
       toastError("Please select a room image first.");
       return;
@@ -90,8 +111,8 @@ export function initScannerPage() {
     _setLoading(true, analyzeBtn);
 
     try {
-      const result = await uploadImage(selectedFile);
-      _renderResults(result, preview.src);
+      const result = await uploadImage(selectedFile, category);
+      _renderResults(result, preview.src, category);
       toastSuccess("Room analysis complete!");
     } catch (err) {
       document.getElementById("results-section")?.classList.add("hidden");
@@ -108,22 +129,23 @@ export function initScannerPage() {
 }
 
 // ── Render results ─────────────────────────────────────────────────────────
-function _renderResults(r, previewSrc) {
+function _renderResults(r, previewSrc, category) {
   const section = document.getElementById("results-section");
   section.classList.remove("hidden");
 
-  // Images — side by side
+  // Show the user's own uploaded photo, unmodified — no AI overlay/annotations.
   document.getElementById("original-image").src = previewSrc;
-  const procEl = document.getElementById("processed-image");
-  if (r.processed_image_url) {
-    procEl.src = `${API_BASE}${r.processed_image_url}`;
-  } else {
-    procEl.src = previewSrc;
+
+  const titleEl = document.getElementById("recommendations-title");
+  if (titleEl) {
+    titleEl.textContent = category
+      ? `Recommended ${category} For This Room`
+      : "Recommended Furniture For This Room";
   }
 
-  const scene = r.scene_analysis || { step1: {}, step2: {}, step3: {}, items: [], timings: {} };
+  const scene = r.scene_analysis || { step1: {}, step2: {}, step3: {}, items: [], timings: {}, recommendations: [] };
 
-
+  _renderRecommendations(scene.recommendations || []);
 
   section.scrollIntoView({ behavior: "smooth" });
 
@@ -131,6 +153,24 @@ function _renderResults(r, previewSrc) {
   _initScrollAnimations(section);
 }
 
+
+// ── Recommended furniture (CLIP visual matching) ────────────────────────────
+function _renderRecommendations(recommendations) {
+  const section = document.getElementById("recommendations-section");
+  const grid = document.getElementById("recommendations-grid");
+  if (!section || !grid) return;
+
+  if (!recommendations.length) {
+    section.classList.add("hidden");
+    return;
+  }
+
+  section.classList.remove("hidden");
+  grid.innerHTML = recommendations
+    .map((p, i) => productCard(p, { showBadge: true, depth: "pages", revealDelay: i * 60 }))
+    .join("");
+  initCartButtons(grid);
+}
 
 // ── Scroll animations for result cards ─────────────────────────────────────
 function _initScrollAnimations(root) {

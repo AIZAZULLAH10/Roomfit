@@ -20,6 +20,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from app.config import Settings
 from app.core.exceptions import ImageProcessingError, StorageError
@@ -30,6 +31,8 @@ from app.services.object_detector import ObjectDetector
 from app.services.room_analyser import RoomAnalyser, RegionBox
 
 logger = logging.getLogger(__name__)
+
+_FRONTEND_ROOT = Path(__file__).resolve().parents[3] / "frontend"
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
@@ -70,12 +73,16 @@ class ImageProcessor:
         validator:      ImageValidator,
         aruco_detector: ArucoDetector,
         scene_pipeline: ScenePipeline = None,
+        recommendation_service = None,
+        room_staging_service = None,
     ) -> None:
         self._settings       = settings
         self._validator      = validator
         self._aruco_detector = aruco_detector
         self._scene_pipeline = scene_pipeline
-        self._object_detector = ObjectDetector(model_name="yolov8n.pt")
+        self._recommendation_service = recommendation_service
+        self._room_staging_service = room_staging_service
+        self._object_detector = ObjectDetector(model_name="yolov8n-seg.pt")
         self._room_analyser   = RoomAnalyser()
 
         self._upload_dir    = Path(settings.UPLOAD_DIR)
@@ -85,7 +92,7 @@ class ImageProcessor:
 
     # ── Main entry ────────────────────────────────────────────────────
 
-    def process(self, *, filename: str, content_type: str, raw_bytes: bytes) -> ProcessingResult:
+    def process(self, *, filename: str, content_type: str, raw_bytes: bytes, category: str | None = None) -> ProcessingResult:
         # 1. Validate
         self._validator.validate(
             filename=filename, content_type=content_type, raw_bytes=raw_bytes,
@@ -179,8 +186,42 @@ class ImageProcessor:
             except Exception as exc:
                 logger.warning("ScenePipeline failed (non-fatal): %s", exc)
 
+        # 10b. Furniture recommendations — CLIP visual similarity vs. catalog
+        recommendations: list[dict] = []
+        room_pil = Image.fromarray(cv2.cvtColor(clean_image, cv2.COLOR_BGR2RGB))
+        if self._recommendation_service is not None:
+            try:
+                recommendations = self._recommendation_service.recommend(room_pil, top_k=8, category=category)
+            except Exception as exc:
+                logger.warning("Recommendation lookup failed (non-fatal): %s", exc)
+
+        # 10c. Stage top-3 recommendations directly into the room photo
+        # (composited preview only — the user's own uploaded photo is never modified)
+        if self._room_staging_service is not None and recommendations and regions and regions.placeable_spaces:
+            zone_box = regions.placeable_spaces[0].to_dict()  # largest open floor area
+            for idx, rec in enumerate(recommendations[:3]):
+                try:
+                    product_image_path = _FRONTEND_ROOT / rec["image_url"].lstrip("./")
+                    staged = self._room_staging_service.stage_recommendation(
+                        room_image=room_pil,
+                        zone_box=zone_box,
+                        product_id=rec["id"],
+                        product_image_path=product_image_path,
+                    )
+                    staged_name = f"{upload_id}_staged_{idx}{ext}"
+                    staged_path = self._processed_dir / staged_name
+                    staged.save(staged_path)
+                    rec["staged_image_url"] = f"/processed/{staged_name}"
+                except Exception as exc:
+                    logger.warning("Room staging failed for product %s (non-fatal): %s", rec.get("id"), exc)
+                    rec["staged_image_url"] = None
+        else:
+            for rec in recommendations:
+                rec.setdefault("staged_image_url", None)
+
         # 11. Enrich response with YOLO + zone data
         scene_analysis["yolo_objects"] = [o.to_dict() for o in yolo_objects]
+        scene_analysis["recommendations"] = recommendations
         if regions:
             scene_analysis["zones"] = regions.summary()
 
@@ -210,27 +251,35 @@ class ImageProcessor:
 # ── YOLO box drawing (on top of zone overlays) ────────────────────────
 
 def _draw_yolo_boxes(image: np.ndarray, objects) -> np.ndarray:
-    """Draw YOLO object bounding boxes with labels."""
+    """Draw YOLO object outlines (real segmentation shape when available,
+    falling back to a bounding box) with labels."""
     h, w = image.shape[:2]
     for obj in objects:
-        x1, y1 = obj.x, obj.y
-        x2, y2 = obj.x + obj.w, obj.y + obj.h
         colour = _OBJ_CLR.get(obj.label, _DEFAULT_CLR)
+        polygon = getattr(obj, "polygon", None)
 
-        # Semi-transparent fill inside the box
-        overlay = image.copy()
-        cv2.rectangle(overlay, (x1, y1), (x2, y2), colour, -1)
-        cv2.addWeighted(overlay, 0.15, image, 0.85, 0, image)
-
-        # Solid border
-        cv2.rectangle(image, (x1, y1), (x2, y2), colour, 2, cv2.LINE_AA)
+        if polygon and len(polygon) >= 3:
+            pts = np.array(polygon, dtype=np.int32).reshape((-1, 1, 2))
+            overlay = image.copy()
+            cv2.fillPoly(overlay, [pts], colour)
+            cv2.addWeighted(overlay, 0.25, image, 0.75, 0, image)
+            cv2.polylines(image, [pts], True, colour, 2, cv2.LINE_AA)
+            lx0, ly0 = int(pts[:, 0, 0].min()), int(pts[:, 0, 1].min())
+        else:
+            x1, y1 = obj.x, obj.y
+            x2, y2 = obj.x + obj.w, obj.y + obj.h
+            overlay = image.copy()
+            cv2.rectangle(overlay, (x1, y1), (x2, y2), colour, -1)
+            cv2.addWeighted(overlay, 0.15, image, 0.85, 0, image)
+            cv2.rectangle(image, (x1, y1), (x2, y2), colour, 2, cv2.LINE_AA)
+            lx0, ly0 = x1, y1
 
         # Label
         label = f"{obj.label} {int(obj.confidence * 100)}%"
         scale = max(w / 1800, 0.44)
         (tw, th), bl = cv2.getTextSize(label, FONT, scale, 2)
-        lx = max(2, min(x1, w - tw - 12))
-        ly = y1 - 6 if y1 - th - 6 >= 0 else y1 + th + 8
+        lx = max(2, min(lx0, w - tw - 12))
+        ly = ly0 - 6 if ly0 - th - 6 >= 0 else ly0 + th + 8
         ly = max(th + 6, min(ly, h - bl - 2))
         cv2.rectangle(image, (lx - 4, ly - th - 5), (lx + tw + 4, ly + bl + 2), (20, 20, 20), -1)
         cv2.rectangle(image, (lx - 4, ly - th - 5), (lx, ly + bl + 2), colour, -1)

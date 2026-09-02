@@ -27,7 +27,7 @@ _VISION_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct"
 # Step 2 of the sequential scene pipeline (see scene_pipeline.py). Text-only
 # spatial-reasoning model — takes Step 1's detected-entities JSON and
 # computes blocked/placeable zones. Kept separate from GROQ_MODEL (vision).
-_ZONE_TEXT_MODEL = "llama-3.3-70b-versatile"
+_ZONE_TEXT_MODEL = "openai/gpt-oss-120b"
 
 _ZONE_PROMPT = """You are a spatial-reasoning engine for room-layout analysis. The image is {width}x{height} pixels.
 

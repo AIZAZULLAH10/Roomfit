@@ -40,6 +40,7 @@ export function renderFooter(depth = "root") {
             <ul>
               <li><a href="${b}pages/about.html">About the FYP</a></li>
               <li><a href="${b}pages/scanner.html">Try the Scanner</a></li>
+              <li><a href="${b}pages/track-order.html">Track Order</a></li>
             </ul>
           </div>
         </div>

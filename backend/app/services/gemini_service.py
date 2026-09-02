@@ -14,6 +14,7 @@ Gemini Flash is used — best multimodal vision quality.
 
 import json
 import logging
+import time
 
 from google import genai
 from google.genai import types
@@ -153,18 +154,31 @@ class GeminiService:
                 step2_json=json.dumps(step2, ensure_ascii=False),
             )
 
-            response = self._client.models.generate_content(
-                model=self._model,
-                contents=[
-                    types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
-                    prompt,
-                ],
-            )
-            text = (response.text or "").strip()
-            parsed = extract_json(text)
-            if not parsed:
-                logger.warning("Gemini refine_scene() — could not parse JSON from response")
-            return parsed
+            contents = [
+                types.Part.from_bytes(data=image_bytes, mime_type=mime_type),
+                prompt,
+            ]
+
+            # Gemini occasionally returns a transient 503 ("model overloaded")
+            # — retry a couple of times with backoff before giving up.
+            last_exc: Exception | None = None
+            for attempt in range(3):
+                try:
+                    response = self._client.models.generate_content(
+                        model=self._model, contents=contents,
+                    )
+                    text = (response.text or "").strip()
+                    parsed = extract_json(text)
+                    if not parsed:
+                        logger.warning("Gemini refine_scene() — could not parse JSON from response")
+                    return parsed
+                except Exception as exc:
+                    last_exc = exc
+                    if "503" not in str(exc) and "UNAVAILABLE" not in str(exc):
+                        raise
+                    if attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+            raise last_exc
         except Exception as exc:
             logger.warning("Gemini refine_scene() failed: %s", exc)
             return {}

@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Track Order — SmartRoomMatch</title>
+    <link rel="stylesheet" href="../assets/css/main.css?v=2" />
+    <link rel="stylesheet" href="../assets/css/checkout.css?v=1" />
+  </head>
+  <body>
+    <div id="navbar-root"></div>
+
+    <section class="page-hero">
+      <div class="container">
+        <p class="page-hero__breadcrumb">
+          <a href="../index.html">Home</a> / Track Order
+        </p>
+        <h1>Track Your Order</h1>
+        <p>Enter the phone number you used at checkout to see your order status.</p>
+      </div>
+    </section>
+
+    <section class="container" style="padding: 2rem 0 4rem;">
+      <div class="track-search">
+        <input id="track-phone" type="tel" placeholder="Enter your phone number (e.g. 03XXXXXXXXX)" />
+        <button id="track-btn" class="btn btn--primary" type="button">Track</button>
+      </div>
+      <div id="track-results"></div>
+    </section>
+
+    <div id="footer-root"></div>
+
+    <script type="module">
+      import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+      import { renderFooter } from "../assets/js/components/footer.js";
+      import { fetchOrdersByPhone } from "../assets/js/api/ordersApi.js";
+      import { toastError } from "../assets/js/components/toast.js";
+
+      document.getElementById("navbar-root").innerHTML = renderNavbar("", "pages");
+      document.getElementById("footer-root").innerHTML = renderFooter("pages");
+      initNavbar();
+
+      const phoneInput = document.getElementById("track-phone");
+      const trackBtn   = document.getElementById("track-btn");
+      const results    = document.getElementById("track-results");
+
+      function esc(s) {
+        const d = document.createElement("div");
+        d.textContent = String(s ?? "");
+        return d.innerHTML;
+      }
+
+      async function doTrack() {
+        const phone = phoneInput.value.trim();
+        if (phone.replace(/\D/g, "").length < 10) {
+          toastError("Enter a valid phone number.");
+          return;
+        }
+
+        trackBtn.disabled = true;
+        trackBtn.textContent = "Searching…";
+        results.innerHTML = "";
+
+        try {
+          const orders = await fetchOrdersByPhone(phone);
+          if (!orders.length) {
+            results.innerHTML = `<div class="checkout-empty"><h2>No orders found</h2><p>No orders are linked to this phone number.</p></div>`;
+          } else {
+            results.innerHTML = orders.map(o => `
+              <div class="order-card">
+                <div class="order-card__head">
+                  <strong>Order #${o.id}</strong>
+                  <span class="order-status order-status--${esc(o.status)}">${esc(o.status)}</span>
+                </div>
+                <div>Payment: ${o.payment_method === "cod" ? "Cash on Delivery" : "EasyPaisa"}</div>
+                ${o.items.map(it => `
+                  <div class="order-card__item">${esc(it.quantity)} × ${esc(it.name)} — Rs. ${Number(it.price).toLocaleString("en-PK")}</div>
+                `).join("")}
+                <div class="order-card__total">Total: Rs. ${Number(o.total_amount).toLocaleString("en-PK")}</div>
+              </div>`).join("");
+          }
+        } catch (err) {
+          toastError(err?.message || "Could not fetch orders.");
+        } finally {
+          trackBtn.disabled = false;
+          trackBtn.textContent = "Track";
+        }
+      }
+
+      trackBtn.addEventListener("click", doTrack);
+      phoneInput.addEventListener("keydown", (e) => { if (e.key === "Enter") doTrack(); });
+
+      // Pre-fill from ?phone= query param (e.g. right after placing an order)
+      const presetPhone = new URLSearchParams(location.search).get("phone");
+      if (presetPhone) {
+        phoneInput.value = presetPhone;
+        doTrack();
+      }
+    </script>
+  </body>
+</html>

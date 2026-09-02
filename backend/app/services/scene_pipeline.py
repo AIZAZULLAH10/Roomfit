@@ -47,6 +47,10 @@ class ScenePipeline:
     Steps 2 and 3 execute concurrently after Step 1 completes.
     """
 
+    # Max wall-clock time to wait for Step2/Step3 before falling back —
+    # Gemini's free tier can silently stall for minutes under rate limiting.
+    STEP_TIMEOUT_SECONDS = 20
+
     def __init__(self, huggingface_service=None, groq_service=None, gemini_service=None) -> None:
         self._hf    = huggingface_service
         self._groq  = groq_service
@@ -78,7 +82,7 @@ class ScenePipeline:
         timings["step2_groq_seconds"]   = t2
         timings["step3_gemini_seconds"] = t3
         logger.info(
-            "ScenePipeline Step2=%.2fs || Step3=%.2fs  (parallel wall-clock ≈ %.2fs)",
+            "ScenePipeline Step2=%.2fs || Step3=%.2fs  (parallel wall-clock ~%.2fs)",
             t2, t3, max(t2, t3),
         )
 
@@ -137,21 +141,34 @@ class ScenePipeline:
             # uses image pixels + Step1 entities for its primary reasoning.
             return self._run_step3(image_path, step1, {}, width, height), round(time.perf_counter() - ts, 3)
 
-        with ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai_step") as pool:
-            f2 = pool.submit(_timed_step2)
-            f3 = pool.submit(_timed_step3)
-            # Wait for both to finish (all futures, not just first)
-            futures_wait([f2, f3])
+        # Gemini occasionally stalls for minutes under free-tier rate limiting
+        # (invisible retries inside the SDK). Never let that block the user's
+        # response — give both steps a hard wall-clock budget, and if either
+        # hasn't finished in time, fall back and let it finish in the
+        # background unattended (results simply get discarded).
+        pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ai_step")
+        f2 = pool.submit(_timed_step2)
+        f3 = pool.submit(_timed_step3)
+        futures_wait([f2, f3], timeout=self.STEP_TIMEOUT_SECONDS)
+        pool.shutdown(wait=False)
 
-        try:
-            step2_out, t2 = f2.result()
-        except Exception as exc:
-            logger.warning("ScenePipeline Step2 thread raised (non-fatal): %s", exc)
+        if f2.done():
+            try:
+                step2_out, t2 = f2.result()
+            except Exception as exc:
+                logger.warning("ScenePipeline Step2 thread raised (non-fatal): %s", exc)
+        else:
+            t2 = self.STEP_TIMEOUT_SECONDS
+            logger.warning("ScenePipeline Step2 timed out after %ss — using empty result.", self.STEP_TIMEOUT_SECONDS)
 
-        try:
-            step3_out, t3 = f3.result()
-        except Exception as exc:
-            logger.warning("ScenePipeline Step3 thread raised (non-fatal): %s", exc)
+        if f3.done():
+            try:
+                step3_out, t3 = f3.result()
+            except Exception as exc:
+                logger.warning("ScenePipeline Step3 thread raised (non-fatal): %s", exc)
+        else:
+            t3 = self.STEP_TIMEOUT_SECONDS
+            logger.warning("ScenePipeline Step3 timed out after %ss — using empty result.", self.STEP_TIMEOUT_SECONDS)
 
         return step2_out, step3_out, t2, t3
 

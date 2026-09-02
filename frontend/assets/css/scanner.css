@@ -295,6 +295,30 @@
   margin-bottom: 2.25rem;
 }
 
+.result-images-grid--single {
+  grid-template-columns: minmax(0, 560px);
+  justify-content: center;
+}
+
+.category-select-card {
+  max-width: 480px;
+  margin: 0 auto 2rem;
+  text-align: center;
+}
+.category-select-card label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.6rem;
+}
+.category-select-card select {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--neutral-200, #ddd);
+  border-radius: 8px;
+  font-size: 0.95rem;
+  background: white;
+}
+
 @media (max-width: 750px) {
   .result-images-grid { grid-template-columns: 1fr; }
 }

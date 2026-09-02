@@ -293,7 +293,7 @@ function initActions(product) {
     setTimeout(() => buyBtn.classList.remove("pd-btn-pop"), 300);
     addToCart();
     toastSuccess("Redirecting to checkout…");
-    setTimeout(() => alert("Checkout coming in 60% milestone!"), 250);
+    setTimeout(() => { window.location.href = "./checkout.html"; }, 400);
   });
 
   if (cart.has(product.id)) {

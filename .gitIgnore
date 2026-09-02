@@ -43,4 +43,7 @@ backend/venv/
 __pycache__/
 backend/storage/processed/
 backend/storage/uploads/
+backend/storage/clip_cache.npz
+backend/storage/trained_model/*.pth
+backend/storage/cutouts/
 *.pt

@@ -138,12 +138,13 @@ function renderCart() {
     </div>`).join("");
 
   const total = cart.items.reduce((s, i) => s + i.price, 0);
+  const checkoutHref = location.pathname.includes("/pages/") ? "./checkout.html" : "./pages/checkout.html";
   foot.style.display = "block";
   foot.innerHTML = `
     <div class="cart-total"><span>Total</span><span>Rs. ${total.toLocaleString("en-PK")}</span></div>
-    <button class="btn btn--primary" type="button" onclick="alert('Checkout coming in 60% milestone!')">
+    <a class="btn btn--primary" href="${checkoutHref}" style="display:block;text-align:center;">
       Proceed to Checkout
-    </button>`;
+    </a>`;
 
   // Remove items
   body.querySelectorAll("[data-id]").forEach(btn => {

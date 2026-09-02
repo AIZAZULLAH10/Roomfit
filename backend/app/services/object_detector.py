@@ -80,6 +80,7 @@ class DetectedObject:
     y:          int
     w:          int
     h:          int
+    polygon:    list[list[int]] | None = None   # [[x,y], ...] outline of the actual object shape (from YOLO segmentation), None if unavailable
 
     def to_dict(self):
         return {
@@ -87,6 +88,7 @@ class DetectedObject:
             "confidence": round(self.confidence, 2),
             "x": self.x, "y": self.y,
             "w": self.w, "h": self.h,
+            "polygon":    self.polygon,
         }
 
 
@@ -116,7 +118,7 @@ class ObjectDetector:
     if ultralytics is freshly installed.
     """
 
-    def __init__(self, model_name: str = "yolov8m.pt") -> None:
+    def __init__(self, model_name: str = "yolov8n-seg.pt") -> None:
         self._model_name = model_name
         self._model = None   # loaded lazily on first detect() call
 
@@ -165,7 +167,9 @@ class ObjectDetector:
             if pred.boxes is None:
                 continue
 
-            for box in pred.boxes:
+            has_masks = pred.masks is not None
+
+            for idx, box in enumerate(pred.boxes):
                 cls_id = int(box.cls[0])
                 conf   = float(box.conf[0])
 
@@ -175,7 +179,7 @@ class ObjectDetector:
 
                 label_str, colour = ROOM_CLASSES[cls_id]
 
-                # Bounding box coordinates
+                # Bounding box coordinates (kept for zone-carving / API compatibility)
                 x1, y1, x2, y2 = map(int, box.xyxy[0])
                 bw, bh = x2 - x1, y2 - y1
 
@@ -184,16 +188,31 @@ class ObjectDetector:
                 if bw * bh < img_area * 0.001:
                     continue
 
-                # Draw box
-                cv2.rectangle(annotated, (x1, y1), (x2, y2), colour, BOX_THICKNESS, cv2.LINE_AA)
+                # Real object outline from the segmentation mask, when available
+                polygon = None
+                if has_masks:
+                    polygon = self._largest_polygon(pred.masks.xy[idx])
+
+                if polygon is not None and len(polygon) >= 3:
+                    pts = np.array(polygon, dtype=np.int32).reshape((-1, 1, 2))
+                    overlay = annotated.copy()
+                    cv2.fillPoly(overlay, [pts], colour)
+                    cv2.addWeighted(overlay, 0.30, annotated, 0.70, 0, annotated)
+                    cv2.polylines(annotated, [pts], True, colour, BOX_THICKNESS, cv2.LINE_AA)
+                    label_x, label_y = int(pts[:, 0, 0].min()), int(pts[:, 0, 1].min())
+                else:
+                    # No mask available for this detection — fall back to a box
+                    cv2.rectangle(annotated, (x1, y1), (x2, y2), colour, BOX_THICKNESS, cv2.LINE_AA)
+                    label_x, label_y = x1, y1
 
                 # Draw label with confidence
                 display = f"{label_str} {int(conf * 100)}%"
-                self._draw_label(annotated, display, x1, y1, colour, w, h)
+                self._draw_label(annotated, display, label_x, label_y, colour, w, h)
 
                 result.detected.append(DetectedObject(
                     label=label_str, confidence=conf,
                     x=x1, y=y1, w=bw, h=bh,
+                    polygon=[[int(px), int(py)] for px, py in polygon] if polygon is not None else None,
                 ))
 
         logger.info(
@@ -202,6 +221,19 @@ class ObjectDetector:
             [d.label for d in result.detected],
         )
         return annotated, result
+
+    def _largest_polygon(self, mask_xy: np.ndarray) -> np.ndarray | None:
+        """
+        YOLO-seg's mask.xy is already the polygon outline of the segment
+        in pixel coordinates. Simplify it slightly (cv2.approxPolyDP) so the
+        drawn outline is smooth rather than pixel-jagged.
+        """
+        if mask_xy is None or len(mask_xy) < 3:
+            return None
+        pts = np.array(mask_xy, dtype=np.float32).reshape((-1, 1, 2))
+        epsilon = 0.003 * cv2.arcLength(pts, True)
+        simplified = cv2.approxPolyDP(pts, epsilon, True)
+        return simplified.reshape((-1, 2))
 
     def _draw_label(self, image, text, x, y, colour, img_w, img_h):
         scale = max(img_w / 1800, 0.44)
