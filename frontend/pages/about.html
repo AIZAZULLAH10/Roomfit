@@ -4,9 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>About — SmartRoomMatch</title>
-    <link rel="stylesheet" href="../assets/css/main.css?v=2" />
-    <link rel="stylesheet" href="../assets/css/home.css?v=3" />
-    <link rel="stylesheet" href="../assets/css/about.css?v=3" />
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=20?v=2" />
+    <link rel="stylesheet" href="../assets/css/home.css?v=10" />
+    <link rel="stylesheet" href="../assets/css/about.css?v=5" />
   </head>
   <body>
     <div id="navbar-root"></div>
@@ -30,7 +34,6 @@
       <div class="container">
         <div class="about-mission__inner">
           <div class="about-mission__text" data-reveal="left">
-            <span class="eyebrow">Our Mission</span>
             <h2>Smarter Furniture Shopping Through AI</h2>
             <p>
               SmartRoomMatch solves a real problem: people struggle to choose
@@ -45,7 +48,7 @@
           </div>
           <div class="about-mission__img" data-reveal="right">
             <img
-              src="../assets/images/living_room/sofas/sofas_modern_01.jpg"
+              src="../assets/thumbnails/sofas/contemporary-beige-fabric-sofa.png"
               alt="SmartRoomMatch"
             />
           </div>
@@ -57,7 +60,6 @@
     <section class="featured-section" id="products">
       <div class="container">
         <div class="section-title" data-reveal>
-          <span class="eyebrow">Featured Products</span>
           <h2>Best Selling Furniture</h2>
           <p>Handpicked for quality, style and comfort</p>
         </div>
@@ -85,7 +87,6 @@
     <section class="team-section">
       <div class="container">
         <div class="section-title">
-          <span class="eyebrow">Our Team</span>
           <h2>Meet the Developers</h2>
         </div>
         <div class="team-grid">
@@ -176,10 +177,12 @@
         initNavbar,
       } from "../assets/js/components/navbar.js";
       import { renderFooter } from "../assets/js/components/footer.js";
+      import { initTheme } from "../assets/js/utils/theme.js";
       import { initScrollReveal } from "../assets/js/utils/scrollReveal.js";
       import { fetchProducts } from "../assets/js/api/productsApi.js";
       import { productCard, initCartButtons } from "../assets/js/components/productCard.js";
       import { initProductCarousel } from "../assets/js/components/productCarousel.js";
+      initTheme();
       document.getElementById("navbar-root").innerHTML = renderNavbar(
         "about",
         "pages",

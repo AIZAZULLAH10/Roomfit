@@ -22,6 +22,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.products import router as products_router
 from app.api.orders import router as orders_router
+from app.api.admin import router as admin_router
+from app.api.events import router as events_router
+from app.api.feedback import router as feedback_router
+from app.api.reviews import router as reviews_router, featured_router
 from app.api.classify import router as classify_router, get_classifier_service
 from app.api.upload import router as upload_router, get_image_processor
 from app.config import get_settings
@@ -38,8 +42,7 @@ from app.services.aruco_detector import ArucoDetector
 from app.services.clip_service import ClipService
 from app.services.recommendation_service import RecommendationService
 from app.services.furniture_classifier_service import FurnitureClassifierService
-from app.services.background_remover import BackgroundRemover
-from app.services.room_staging_service import RoomStagingService
+from app.cv.metrology import FloorMetrology
 
 
 def _configure_logging(settings) -> None:
@@ -67,6 +70,9 @@ def create_app() -> FastAPI:
         # ── Database ────────────────────────────────────────────────
         try:
             Base.metadata.create_all(bind=engine)
+            from app.db.seed import ensure_dimension_columns, ensure_order_columns
+            ensure_dimension_columns()
+            ensure_order_columns()
             logger.info("[OK] Database tables ready (products, orders)")
         except Exception as exc:
             logger.warning("[FAIL] Database init failed: %s", exc)
@@ -140,23 +146,15 @@ def create_app() -> FastAPI:
         except Exception as exc:
             logger.warning("[FAIL] RecommendationService init failed -- running without it: %s", exc)
 
-        # 5b. Room staging — composites recommended furniture into the room photo
-        room_staging_service = None
-        try:
-            background_remover = BackgroundRemover()
-            room_staging_service = RoomStagingService(background_remover)
-            logger.info("[OK] RoomStagingService ready (background removal + compositing)")
-        except Exception as exc:
-            logger.warning("[FAIL] RoomStagingService init failed -- running without it: %s", exc)
-
         processor = ImageProcessor(
             settings=settings,
             validator=ImageValidator(settings),
             aruco_detector=ArucoDetector(),
             scene_pipeline=scene_pipeline,
             recommendation_service=recommendation_service,
-            room_staging_service=room_staging_service,
+            floor_metrology=FloorMetrology(marker_size_cm=settings.MARKER_SIZE_CM),
         )
+        logger.info("[OK] FloorMetrology ready (marker_size_cm=%s)", settings.MARKER_SIZE_CM)
 
         # 6. Custom-trained furniture classifier (fine-tuned on Colab GPU)
         classifier_service = None
@@ -200,6 +198,11 @@ def create_app() -> FastAPI:
     # ── Routers ────────────────────────────────────────────────────────
     app.include_router(products_router)
     app.include_router(orders_router)
+    app.include_router(admin_router)
+    app.include_router(events_router)
+    app.include_router(feedback_router)
+    app.include_router(reviews_router)
+    app.include_router(featured_router)
     app.include_router(classify_router)
     app.include_router(upload_router)
 
@@ -208,6 +211,11 @@ def create_app() -> FastAPI:
     Path(settings.PROCESSED_DIR).mkdir(parents=True, exist_ok=True)
     app.mount("/uploads",   StaticFiles(directory=settings.UPLOAD_DIR),   name="uploads")
     app.mount("/processed", StaticFiles(directory=settings.PROCESSED_DIR), name="processed")
+    # Images for products added through the admin dashboard. Created on
+    # boot so the mount never fails on a fresh clone.
+    _products_dir = Path("storage/products")
+    _products_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/product-images", StaticFiles(directory=str(_products_dir)), name="product-images")
 
     # ── Health check ────────────────────────────────────────────────────
     @app.get("/", tags=["health"])

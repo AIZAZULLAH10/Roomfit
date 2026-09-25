@@ -222,6 +222,43 @@ class ObjectDetector:
         )
         return annotated, result
 
+    def detect_objects(
+        self,
+        image: np.ndarray,
+        *,
+        class_ids: set[int] | None = None,
+        min_area_frac: float = 0.008,
+    ) -> list[DetectedObject]:
+        """Boxes only — used to crop catalog photos. Does not draw or change room analysis."""
+        self._load_model()
+        h, w = image.shape[:2]
+        allowed = class_ids if class_ids is not None else set(ROOM_CLASSES)
+        found: list[DetectedObject] = []
+        try:
+            predictions = self._model(image, verbose=False, conf=CONF_THRESHOLD)
+        except Exception as exc:
+            logger.warning("YOLO object scan failed: %s", exc)
+            return found
+
+        for pred in predictions:
+            if pred.boxes is None:
+                continue
+            for box in pred.boxes:
+                cls_id = int(box.cls[0])
+                if cls_id not in allowed:
+                    continue
+                conf = float(box.conf[0])
+                x1, y1, x2, y2 = map(int, box.xyxy[0])
+                bw, bh = x2 - x1, y2 - y1
+                if bw * bh < h * w * min_area_frac:
+                    continue
+                label_str = ROOM_CLASSES[cls_id][0] if cls_id in ROOM_CLASSES else str(cls_id)
+                found.append(DetectedObject(
+                    label=label_str, confidence=conf,
+                    x=x1, y=y1, w=bw, h=bh,
+                ))
+        return found
+
     def _largest_polygon(self, mask_xy: np.ndarray) -> np.ndarray | None:
         """
         YOLO-seg's mask.xy is already the polygon outline of the segment

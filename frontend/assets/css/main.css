@@ -7,54 +7,121 @@
 /* ── Google Fonts ──────────────────────────────────── */
 @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Poppins:wght@300;400;500;600;700;800&display=swap');
 
-/* ── Design tokens — warm walnut / wood palette ────── */
-:root {
-  /* Brand palette (wood-toned, luxury furniture showroom) */
-  --walnut:         #6B4F3A;
-  --oak:             #8B6B4A;
-  --natural-wood:    #A67C52;
-  --beige:           #F3EBDD;
-  --cream:           #FFF8F0;
-  --sand:            #EADBC8;
-  --warm-white:      #FAF7F2;
-  --bronze:          #8C6239;
-  --muted-gold:      #B8935A;
-  --charcoal:        #3F3A36;
+/* ── Design tokens — dark showroom ──────────────────
+   Furniture is photographed against dark in showrooms for a reason: a lit
+   product separates from the ground instead of competing with it. The
+   catalog renders are transparent PNGs, so they sit on this ground directly
+   with no card-coloured box around them.
 
-  --primary:       var(--walnut);
-  --primary-dark:  #4A3826;
-  --primary-light: var(--beige);
-  --primary-50:    var(--warm-white);
-  --accent:        var(--muted-gold);
-  --accent-dark:   var(--bronze);
-  --accent-light:  var(--cream);
-  --danger:        #b3452f;
-  --success:       #5f7a4f;
-  --neutral-50:    #FAF7F2;
-  --neutral-100:   #F4EFE8;
-  --neutral-200:   #E7DDD0;
-  --neutral-300:   #CFC3B3;
-  --neutral-400:   #A89C8F;
-  --neutral-500:   #857A70;
-  --neutral-600:   #6B6058;
-  --neutral-700:   #56504A;
-  --neutral-900:   #3F3A36;
-  --radius-sm:     6px;
-  --radius-md:     10px;
-  --radius-lg:     16px;
-  --radius-xl:     24px;
-  --radius-2xl:    32px;
-  --shadow-xs:     0 1px 2px rgba(63,58,54,.06);
-  --shadow-sm:     0 1px 3px rgba(63,58,54,.08), 0 1px 2px rgba(63,58,54,.05);
-  --shadow-md:     0 4px 6px -1px rgba(63,58,54,.09), 0 2px 4px -2px rgba(63,58,54,.06);
-  --shadow-lg:     0 10px 25px -3px rgba(63,58,54,.10), 0 4px 6px -4px rgba(63,58,54,.05);
-  --shadow-xl:     0 20px 50px -5px rgba(63,58,54,.14), 0 8px 10px -6px rgba(63,58,54,.05);
-  --shadow-glow:   0 4px 16px rgba(107,79,58,.14);
-  --shadow-glow-lg: 0 10px 30px rgba(107,79,58,.20), 0 2px 8px rgba(140,98,57,.12);
-  --gradient-hero: linear-gradient(150deg, #FAF7F2 0%, #F3EBDD 32%, #FFF8F0 62%, #EADBC8 100%);
-  --gradient-brand: linear-gradient(135deg, var(--primary) 0%, #8B6B4A 55%, #A67C52 100%);
-  --gradient-dark: linear-gradient(150deg, var(--primary) 0%, var(--primary-dark) 55%, #2F2A26 100%);
-  --transition:    0.28s cubic-bezier(.4,0,.2,1);
+   The neutral scale runs dark-to-light, 50 being the page and 900 the
+   brightest text. That is inverted from the usual convention, but it keeps
+   every existing rule correct: low numbers were already backgrounds and high
+   numbers were already text.
+──────────────────────────────────────────────────── */
+:root {
+  /* Ground — espresso, warmed rather than pure grey so wood tones sit in it */
+  --espresso-950:  #100D0B;
+  --espresso-900:  #16120F;
+  --espresso-850:  #1C1713;
+  --espresso-800:  #231C17;
+  --espresso-700:  #2E251F;
+  --espresso-600:  #3B3028;
+
+  /* Brass — the single accent. Furniture supplies the other colour. */
+  --brass:         #C9A96E;
+  --brass-bright:  #E3C68F;
+  --brass-deep:    #9C7F4B;
+
+  /* Bone — text */
+  --bone:          #F0E9DE;
+  --bone-dim:      #B9AE9F;
+  --bone-faint:    #8A8073;
+
+  /* Channels, so the two idioms that assume a dark ground can be restated
+     per theme instead of being written as literals:
+       --tint-rgb   the text colour, for hairlines and top-edge highlights
+       --ground-rgb the page colour, for scrims behind floating chrome
+       --scrim-rgb  the panel colour, for translucent overlays
+     In light mode each flips to the opposite end, which is what turns a
+     "white line over espresso" into a "dark line over white". */
+  --tint-rgb:      240, 233, 222;
+  --ground-rgb:    16, 13, 11;
+  --scrim-rgb:     28, 23, 19;
+
+  /* Surfaces, darkest to lightest. A panel must never resolve to the same
+     tone as the section behind it or its border does all the work. */
+  --surface:        var(--espresso-800);   /* cards, sidebars, panels */
+  --surface-raised: var(--espresso-700);   /* raised above a panel */
+  --surface-sunken: var(--espresso-900);   /* inputs, wells, image beds */
+  --line:           rgba(var(--tint-rgb), .09);
+  --line-strong:    rgba(var(--tint-rgb), .16);
+
+  /* Legacy brand names, kept so existing rules keep meaning something */
+  --walnut:         var(--brass-deep);
+  --oak:            var(--brass-bright);
+  --natural-wood:   #C09468;
+  --beige:          var(--espresso-800);
+  --cream:          var(--espresso-850);
+  --sand:           var(--espresso-700);
+  --warm-white:     var(--espresso-900);
+  --bronze:         var(--brass-deep);
+  --muted-gold:     var(--brass);
+  --charcoal:       var(--bone);
+
+  --primary:       var(--brass);
+  /* Hover brightens on a dark ground, where it would darken on a light one. */
+  --primary-dark:  var(--brass-bright);
+  --primary-light: rgba(201, 169, 110, .14);
+  --primary-50:    rgba(201, 169, 110, .07);
+  --accent:        var(--brass);
+  --accent-dark:   var(--brass-deep);
+  --accent-light:  rgba(201, 169, 110, .12);
+  --danger:        #E0705A;
+  --success:       #86B073;
+
+  /* Dark-to-light: 50 is the page, 900 is the brightest text */
+  --neutral-50:    var(--espresso-950);
+  --neutral-100:   var(--espresso-900);
+  --neutral-200:   var(--espresso-700);
+  --neutral-300:   var(--espresso-600);
+  --neutral-400:   var(--bone-faint);
+  --neutral-500:   var(--bone-dim);
+  --neutral-600:   #C6BBAC;
+  --neutral-700:   #DCD3C6;
+  --neutral-900:   var(--bone);
+
+  --radius-sm:     8px;
+  --radius-md:     12px;
+  --radius-lg:     18px;
+  --radius-xl:     26px;
+  --radius-2xl:    34px;
+
+  /* Depth on a dark ground comes from light, not from drop shadows: a black
+     shadow on near-black is invisible. Each level pairs a real shadow with a
+     hairline highlight along the top edge. */
+  --shadow-xs:     0 1px 2px rgba(0,0,0,0.7);
+  --shadow-sm:     0 2px 6px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .04);
+  --shadow-md:     0 8px 20px -6px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .05);
+  --shadow-lg:     0 18px 40px -12px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .06);
+  --shadow-xl:     0 30px 70px -18px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .07);
+  --shadow-glow:   0 0 0 1px rgba(201,169,110,.22), 0 12px 30px -10px rgba(201,169,110,.20);
+  --shadow-glow-lg:0 0 0 1px rgba(201,169,110,.32), 0 22px 50px -14px rgba(201,169,110,.30);
+
+  /* One ground for every long section: flat espresso with a breath of brass
+     at the top, so sections stack without banding. */
+  --gradient-section: radial-gradient(90% 60% at 50% 0%, rgba(201,169,110,.05) 0%, transparent 62%),
+                      var(--espresso-950);
+  --gradient-hero:  radial-gradient(120% 90% at 78% 8%, rgba(201,169,110,.16) 0%, transparent 58%),
+                    linear-gradient(168deg, #17120F 0%, #100D0B 48%, #1A1410 100%);
+  --gradient-brand: linear-gradient(135deg, var(--brass-deep) 0%, var(--brass) 52%, var(--brass-bright) 100%);
+  --gradient-dark:  linear-gradient(150deg, var(--espresso-800) 0%, var(--espresso-950) 100%);
+  /* The footer's far edge — one step beyond the page, in whichever
+     direction the theme runs. */
+  --footer-floor:   #0B0908;
+  /* Far end of the shared page-hero band. */
+  --page-hero-end:  var(--espresso-800);
+
+  --transition:      0.28s cubic-bezier(.4,0,.2,1);
   --transition-fast: 0.15s cubic-bezier(.4,0,.2,1);
   --transition-slow: 0.45s cubic-bezier(.4,0,.2,1);
   --font-heading:  "Playfair Display", Georgia, "Times New Roman", serif;
@@ -62,11 +129,113 @@
   --nav-h:         72px;
 }
 
+/* The browser paints form controls and scrollbars from this. */
+:root { color-scheme: dark; }
+
+/* ── Light theme ────────────────────────────────────
+   Only tokens are restated here, never rules. Every page is built on the
+   semantic names above, so redefining them is what converts the whole site
+   — and it stays that way as long as new work keeps using the tokens.
+
+   The neutral scale still runs "50 is the page, 900 is the text"; in light
+   mode that simply means 50 is white and 900 is near-black, so no existing
+   rule has to know which theme is active.
+
+   Brass is unchanged. It is the brand, it reads on both grounds, and every
+   rgba(201,169,110,...) tint scattered through the stylesheets stays valid
+   because of that. What changes is everything the brass sits on.
+──────────────────────────────────────────────────── */
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* The espresso ramp becomes a warm paper ramp, keeping the same direction:
+     950 is still the page, 600 is still the strongest divider. */
+  --espresso-950:  #FBF9F6;
+  --espresso-900:  #F5F1EB;
+  --espresso-850:  #EFEAE2;
+  --espresso-800:  #FFFFFF;
+  --espresso-700:  #F7F3ED;
+  --espresso-600:  #E4DCD0;
+
+  /* Brass darkens slightly: the bright variant is unreadable on white, so
+     the roles of bright and deep swap for hover states below. */
+  --brass:         #A67C3D;
+  --brass-bright:  #8A6631;
+  --brass-deep:    #C9A96E;
+
+  /* Bone becomes ink, keeping the warm cast so it does not read blue. */
+  --bone:          #241D17;
+  --bone-dim:      #5C5147;
+  --bone-faint:    #857A6D;
+
+  --tint-rgb:      36, 29, 23;
+  --ground-rgb:    255, 255, 255;
+  --scrim-rgb:     255, 255, 255;
+
+  /* A white card on a white page needs a real border, not a tonal step,
+     so the lines carry more weight here than they do on espresso. */
+  --line:          rgba(36, 29, 23, .12);
+  --line-strong:   rgba(36, 29, 23, .20);
+
+  --surface:        var(--espresso-800);
+  --surface-raised: var(--espresso-700);
+  --surface-sunken: var(--espresso-900);
+
+  --natural-wood:   #A67C3D;
+  --charcoal:       var(--bone);
+
+  --primary:       var(--brass);
+  /* Hover darkens on a light ground, where it brightened on a dark one. */
+  --primary-dark:  var(--brass-bright);
+  --primary-light: rgba(166, 124, 61, .10);
+  --primary-50:    rgba(166, 124, 61, .05);
+  --accent:        var(--brass);
+  --accent-dark:   var(--brass-bright);
+  --accent-light:  rgba(166, 124, 61, .10);
+  --danger:        #C0452C;
+  --success:       #4F7A3C;
+
+  --neutral-50:    var(--espresso-950);
+  --neutral-100:   var(--espresso-900);
+  --neutral-200:   var(--espresso-600);
+  --neutral-300:   #CFC5B6;
+  --neutral-400:   var(--bone-faint);
+  --neutral-500:   var(--bone-dim);
+  --neutral-600:   #463C33;
+  --neutral-700:   #33291F;
+  --neutral-900:   var(--bone);
+
+  /* Shadows go from "near-black on near-black" to ordinary soft drops, and
+     the top-edge highlight that created depth on espresso is dropped: a
+     white highlight on white is nothing, and the shadow alone does the job. */
+  --shadow-xs:     0 1px 2px rgba(36,29,23,.06);
+  --shadow-sm:     0 2px 6px rgba(36,29,23,.07);
+  --shadow-md:     0 8px 20px -6px rgba(36,29,23,.11);
+  --shadow-lg:     0 18px 40px -12px rgba(36,29,23,.14);
+  --shadow-xl:     0 30px 70px -18px rgba(36,29,23,.17);
+  --shadow-glow:   0 0 0 1px rgba(166,124,61,.22), 0 12px 30px -10px rgba(166,124,61,.18);
+  --shadow-glow-lg:0 0 0 1px rgba(166,124,61,.30), 0 22px 50px -14px rgba(166,124,61,.24);
+
+  --gradient-section: radial-gradient(90% 60% at 50% 0%, rgba(166,124,61,.05) 0%, transparent 62%),
+                      var(--espresso-950);
+  --gradient-hero:  radial-gradient(120% 90% at 78% 8%, rgba(166,124,61,.12) 0%, transparent 58%),
+                    linear-gradient(168deg, #FFFFFF 0%, #F7F3ED 48%, #F1EBE1 100%);
+  --gradient-brand: linear-gradient(135deg, #8A6631 0%, #A67C3D 52%, #C9A96E 100%);
+  --gradient-dark:  linear-gradient(150deg, #FFFFFF 0%, #F2EDE5 100%);
+  --footer-floor:   #EFE8DC;
+  --page-hero-end:  #6E5225;
+}
+
 /* ── Reset ─────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { scroll-behavior: smooth; overflow-x: hidden; width: 100%; }
+/* `clip`, not `hidden`. `overflow-x: hidden` makes the element a scroll
+   container — the used value of overflow-y becomes auto — and a sticky
+   descendant then sticks to that box instead of the viewport, which is why
+   the navbar scrolled away instead of pinning. `clip` cuts the same
+   horizontal overflow without creating a scroll container. */
+html { scroll-behavior: smooth; overflow-x: clip; width: 100%; }
 body {
-  overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
   font-family: var(--font-body);
   background: var(--neutral-50);
@@ -117,7 +286,7 @@ main,
 .category-card:hover {
   transform: translateY(-6px);
   box-shadow: var(--shadow-lg);
-  border-color: rgba(107,79,58,.12);
+  border-color: rgba(201,169,110,0.192);
 }
 
 @keyframes pageFadeUp {
@@ -126,16 +295,7 @@ main,
 }
 
 /* ── Section title ─────────────────────────────────── */
-.section-title { text-align: center; margin-bottom: 4rem; }
-.section-title .eyebrow {
-  display: inline-flex; align-items: center; gap: .4rem;
-  font-size: .72rem; font-weight: 700; letter-spacing: .12em;
-  text-transform: uppercase; color: var(--primary);
-  background: linear-gradient(135deg, var(--primary-light), var(--primary-50));
-  padding: .4rem 1.1rem; border-radius: 999px;
-  margin-bottom: 1rem;
-  border: 1px solid rgba(107,79,58,.1);
-}
+.section-title { text-align: center; margin-bottom: 3.5rem; padding-top: .5rem; }
 .section-title h2 {
   font-size: clamp(1.85rem, 4vw, 2.75rem);
   font-weight: 800; color: var(--neutral-900);
@@ -148,16 +308,153 @@ main,
 }
 
 /* ── NAVBAR ────────────────────────────────────────── */
+/* ── Site header ────────────────────────────────────
+   Announcement bar and navbar as one fixed band, so the header is pinned
+   from the first pixel rather than only after the bar has scrolled past.
+
+   It is fixed rather than sticky because sticky depends on the ancestor
+   chain — it needs a parent taller than itself and no scroll container
+   above it, and this header has neither by default (#navbar-root is exactly
+   its own height). Fixed answers to nothing but the viewport.
+
+   Being out of flow, it needs the page moved down by its own height; that
+   height is measured at runtime and published as --header-h, because the
+   bar can be absent or dismissed and the navbar wraps when narrow. */
+#navbar-root { display: contents; }
+
+.site-header {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  z-index: 300;
+}
+body { padding-top: var(--header-h, 117px); }
+/* Anchor targets land below the header instead of under it. */
+html { scroll-padding-top: calc(var(--header-h, 117px) + 12px); }
+
+/* ── Announcement bar ───────────────────────────────
+   Not pinned: it sits above the sticky navbar in the document, scrolls
+   away, and the navbar then takes the top. A second fixed strip would cost
+   vertical space on every screen for a line that is read once. */
+.announce {
+  position: relative;
+  background: var(--gradient-brand);
+  color: var(--espresso-950);
+  /* Collapsed on dismissal rather than removed outright, so the page does
+     not jump by the bar's height the moment it is clicked. */
+  max-height: 120px;
+  overflow: hidden;
+  transition: max-height var(--transition), opacity var(--transition);
+}
+.announce.is-closing { max-height: 0; opacity: 0; }
+.announce__inner {
+  display: flex; align-items: center; gap: .85rem;
+  padding: .6rem 0;
+  font-size: .86rem;
+}
+.announce__badge {
+  display: inline-flex; align-items: center; gap: .35rem;
+  flex: none;
+  padding: .18rem .55rem;
+  font-size: .68rem; font-weight: 800;
+  letter-spacing: .09em; text-transform: uppercase;
+  color: var(--brass-bright);
+  background: rgba(16,13,11,.78);
+  border-radius: 999px;
+}
+.announce__badge svg { width: 12px; height: 12px; }
+.announce__text {
+  margin: 0; min-width: 0;
+  font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.announce__cta {
+  display: inline-flex; align-items: center; gap: .3rem;
+  flex: none;
+  margin-left: auto;
+  color: var(--espresso-950);
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 1.5px solid rgba(16,13,11,.45);
+  transition: border-color var(--transition-fast), gap var(--transition-fast);
+}
+.announce__cta:hover { color: var(--espresso-950); border-color: var(--espresso-950); gap: .5rem; }
+.announce__cta svg { width: 14px; height: 14px; }
+.announce__close {
+  display: grid; place-items: center;
+  flex: none;
+  width: 26px; height: 26px;
+  color: var(--espresso-950);
+  background: none; border: none; border-radius: 50%;
+  cursor: pointer; opacity: .6;
+  transition: opacity var(--transition-fast), background var(--transition-fast);
+}
+.announce__close svg { width: 15px; height: 15px; }
+.announce__close:hover { opacity: 1; background: rgba(16,13,11,.12); }
+@media (max-width: 720px) {
+  /* The sentence is the first thing to go: the badge and the link still
+     say what it is and where it goes. */
+  .announce__text { display: none; }
+  .announce__cta  { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .announce, .announce__cta { transition: none; }
+}
+
+/* ── Back to top ────────────────────────────────────
+   Hidden until there is enough page behind you to be worth skipping. */
+.to-top {
+  position: fixed;
+  right: 1.25rem;
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  z-index: 400;
+  display: grid; place-items: center;
+  width: 46px; height: 46px;
+  color: var(--espresso-950);
+  background: var(--gradient-brand);
+  border: none; border-radius: 50%;
+  box-shadow: 0 10px 26px -8px rgba(0,0,0,.6), 0 0 0 1px rgba(201,169,110,.35);
+  cursor: pointer;
+  opacity: 0; visibility: hidden;
+  transform: translateY(14px) scale(.9);
+  transition: opacity var(--transition), transform var(--transition),
+              visibility var(--transition), box-shadow var(--transition);
+}
+.to-top.is-visible { opacity: 1; visibility: visible; transform: none; }
+.to-top svg { width: 20px; height: 20px; }
+.to-top:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 16px 34px -10px rgba(0,0,0,.65), 0 0 0 1px rgba(201,169,110,.55);
+}
+.to-top:focus-visible {
+  outline: none;
+  box-shadow: 0 10px 26px -8px rgba(0,0,0,.6), 0 0 0 4px rgba(201,169,110,.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .to-top { transition: opacity var(--transition), visibility var(--transition); transform: none; }
+  .to-top.is-visible, .to-top:hover { transform: none; }
+}
+@media (max-width: 560px) {
+  .to-top { width: 42px; height: 42px; right: 1rem; }
+}
+
 .navbar {
-  position: sticky; top: 0; z-index: 200;
-  background: rgba(255,255,255,.82);
+  position: relative; z-index: 200;
+  background: rgba(var(--scrim-rgb), .82);
   backdrop-filter: blur(20px) saturate(180%);
   -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid rgba(226,232,240,.6);
-  transition: box-shadow var(--transition);
+  border-bottom: 1px solid var(--line);
+  transition: box-shadow var(--transition), background var(--transition);
+}
+/* A hairline of brass along the bottom edge, brightest under the centre —
+   it reads as light catching an edge rather than as a drawn border. */
+.navbar::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(201,169,110,.38), transparent);
+  pointer-events: none;
 }
 .navbar:hover {
-  box-shadow: 0 1px 12px rgba(0,0,0,.06);
+  background: rgba(var(--scrim-rgb), .92);
+  box-shadow: 0 10px 30px -12px rgba(0,0,0,.7);
 }
 
 .navbar__inner {
@@ -166,16 +463,42 @@ main,
   height: var(--nav-h); gap: 1.5rem;
 }
 
-.navbar__logo {
-  font-family: var(--font-heading);
-  font-size: 1.4rem; font-weight: 800;
-  color: var(--neutral-900); letter-spacing: -.03em;
+/* ── Brand mark ─────────────────────────────────────
+   Mark + wordmark as one link. The brackets are brass (what the software
+   contributes) and the furniture is the text colour (the real object), so
+   the mark inverts with the theme without a second asset. */
+.brandmark {
+  display: inline-flex; align-items: center; gap: .6rem;
   flex-shrink: 0;
+  color: var(--neutral-900);
+  text-decoration: none;
   transition: transform var(--transition-fast);
 }
-.navbar__logo:hover { transform: scale(1.02); }
+.brandmark:hover { transform: scale(1.02); color: var(--neutral-900); }
+.brandmark__glyph { flex: none; overflow: visible; }
+/* The scan brackets are the accent; the piece inside inherits the text
+   colour from .brandmark, which is what `currentColor` resolves to. */
+.brandmark__scan { color: var(--primary); }
+.brandmark__word {
+  font-family: var(--font-heading);
+  font-size: 1.4rem; font-weight: 800;
+  letter-spacing: -.03em;
+  white-space: nowrap;
+}
+/* The brackets ease outward on hover — the frame "finding" the piece. */
+.brandmark__scan path {
+  transition: transform var(--transition);
+  transform-origin: 16px 16px;
+}
+.brandmark:hover .brandmark__scan path { transform: scale(1.07); }
+@media (prefers-reduced-motion: reduce) {
+  .brandmark, .brandmark__scan path { transition: none; }
+  .brandmark:hover { transform: none; }
+  .brandmark:hover .brandmark__scan path { transform: none; }
+}
+
 .logo-accent {
-  background: linear-gradient(135deg, var(--primary), #8B6B4A);
+  background: linear-gradient(135deg, var(--primary), var(--brass-deep));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -190,7 +513,7 @@ main,
 }
 .nav-link::after {
   content: ''; position: absolute; bottom: -6px; left: 0; right: 0;
-  height: 2.5px; background: linear-gradient(90deg, var(--primary), #A67C52);
+  height: 2.5px; background: linear-gradient(90deg, var(--primary), var(--brass-bright));
   transform: scaleX(0); transition: transform var(--transition);
   transform-origin: center; border-radius: 2px;
 }
@@ -200,19 +523,59 @@ main,
 /* Cart icon */
 .navbar__actions { display: flex; align-items: center; gap: .85rem; }
 
+/* ── Theme toggle ───────────────────────────────────
+   Shaped like the cart button so the two read as one control group. Both
+   icons are in the DOM; only the one describing the *other* theme shows,
+   because that is the state the button takes you to. */
+.theme-btn {
+  position: relative;
+  display: flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px;
+  border: 1.5px solid var(--neutral-200);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  cursor: pointer; transition: var(--transition);
+  flex-shrink: 0;
+}
+.theme-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-light);
+  box-shadow: 0 0 0 3px rgba(201,169,110,0.128);
+  transform: translateY(-1px);
+}
+.theme-btn svg {
+  width: 19px; height: 19px;
+  color: var(--neutral-600);
+  transition: color var(--transition), transform var(--transition);
+}
+.theme-btn:hover svg { color: var(--primary); transform: rotate(18deg); }
+.theme-btn:focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(201,169,110,.30);
+}
+/* Dark is showing -> offer the sun. Light is showing -> offer the moon. */
+.theme-btn__moon { display: none; }
+[data-theme="light"] .theme-btn__sun  { display: none; }
+[data-theme="light"] .theme-btn__moon { display: block; }
+@media (prefers-reduced-motion: reduce) {
+  .theme-btn, .theme-btn svg { transition: none; }
+  .theme-btn:hover svg { transform: none; }
+}
+
 .cart-btn {
   position: relative;
   display: flex; align-items: center; justify-content: center;
   width: 44px; height: 44px;
   border: 1.5px solid var(--neutral-200);
-  border-radius: var(--radius-md); background: white;
+  border-radius: var(--radius-md); background: var(--surface);
   cursor: pointer; transition: var(--transition);
   flex-shrink: 0;
 }
 .cart-btn:hover {
   border-color: var(--primary);
   background: var(--primary-light);
-  box-shadow: 0 0 0 3px rgba(107,79,58,.08);
+  box-shadow: 0 0 0 3px rgba(201,169,110,0.128);
   transform: translateY(-1px);
 }
 .cart-btn svg { width: 20px; height: 20px; color: var(--neutral-600); transition: color var(--transition); }
@@ -220,14 +583,14 @@ main,
 
 .cart-count {
   position: absolute; top: -6px; right: -6px;
-  background: linear-gradient(135deg, var(--primary), #A67C52);
-  color: white;
+  background: var(--gradient-brand);
+  color: var(--espresso-950);
   font-size: .62rem; font-weight: 700;
   width: 20px; height: 20px;
   border-radius: 50%; display: flex; align-items: center; justify-content: center;
   border: 2.5px solid white;
   transition: transform var(--transition);
-  box-shadow: 0 2px 4px rgba(107,79,58,.3);
+  box-shadow: 0 2px 4px rgba(201,169,110,0.48);
 }
 .cart-count.bump { animation: cartBump .35s cubic-bezier(.4,0,.2,1); }
 @keyframes cartBump {
@@ -257,46 +620,63 @@ main,
   letter-spacing: -.01em;
   position: relative; overflow: hidden;
 }
+/* A soft sheen sweeps across on hover — one pass, no loop, so it reads as
+   material catching light rather than as an animation demanding attention. */
 .btn::before {
   content: ''; position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(255,255,255,.12) 0%, transparent 100%);
-  opacity: 0; transition: opacity var(--transition-fast);
+  background: linear-gradient(115deg, transparent 20%, rgba(255,255,255,.22) 50%, transparent 80%);
+  transform: translateX(-120%);
+  transition: transform .6s cubic-bezier(.4,0,.2,1);
 }
-.btn:hover::before { opacity: 1; }
+.btn:hover:not(:disabled)::before { transform: translateX(120%); }
+
 .btn--primary {
-  background: linear-gradient(160deg, var(--primary), #8B6B4A);
-  color: var(--cream);
-  box-shadow: 0 2px 8px rgba(107,79,58,.2);
+  background: var(--gradient-brand);
+  /* Dark text on brass: the accent is light, so ink must be the ground. */
+  color: var(--espresso-950);
+  box-shadow: 0 2px 10px rgba(201,169,110,.28);
 }
 .btn--primary:hover:not(:disabled) {
-  background: linear-gradient(160deg, var(--primary-dark), #6B4F3A);
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(107,79,58,.3);
+  box-shadow: 0 10px 28px -6px rgba(201,169,110,.55);
+  filter: brightness(1.06);
 }
+
 .btn--outline {
-  background: transparent; border-color: var(--primary); color: var(--primary);
+  background: transparent;
+  border-color: var(--line-strong);
+  color: var(--bone);
 }
-.btn--outline:hover {
-  background: var(--primary); color: var(--cream);
+.btn--outline:hover:not(:disabled) {
+  border-color: var(--brass);
+  color: var(--brass-bright);
+  background: rgba(201,169,110,.10);
   transform: translateY(-2px);
-  box-shadow: 0 4px 16px rgba(107,79,58,.2);
 }
+
 .btn--accent {
-  background: linear-gradient(160deg, var(--accent), var(--accent-dark));
-  color: white; border-color: transparent;
-  box-shadow: 0 2px 8px rgba(184,147,90,.25);
+  background: transparent;
+  color: var(--brass-bright);
+  border-color: var(--brass);
 }
-.btn--accent:hover {
-  background: linear-gradient(160deg, var(--accent-dark), #9a7050);
+.btn--accent:hover:not(:disabled) {
+  background: var(--gradient-brand);
+  color: var(--espresso-950);
   transform: translateY(-2px);
-  box-shadow: 0 6px 20px rgba(184,147,90,.3);
+  box-shadow: 0 10px 28px -6px rgba(201,169,110,.45);
 }
+
+.btn:focus-visible {
+  outline: 2px solid var(--brass-bright);
+  outline-offset: 3px;
+}
+
 .btn--lg { padding: 1rem 2.4rem; font-size: 1rem; border-radius: var(--radius-lg); }
 .btn--sm { padding: .5rem 1rem; font-size: .82rem; border-radius: var(--radius-sm); }
 .btn:disabled { opacity: .45; cursor: not-allowed; transform: none !important; box-shadow: none; }
 .btn__spinner {
   display: inline-block; width: 16px; height: 16px;
-  border: 2.5px solid rgba(255,255,255,.3); border-top-color: #fff;
+  border: 2.5px solid rgba(255,255,255,.3); border-top-color: var(--bone);
   border-radius: 50%; animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -308,7 +688,7 @@ main,
   font-size: .72rem; font-weight: 700; letter-spacing: .02em;
   border: 1px solid transparent;
 }
-.badge--success { background: #dcfce7; color: var(--success); border-color: #bbf7d0; }
+.badge--success { background: rgba(134,176,115,.16); color: var(--success); border-color: rgba(134,176,115,.22); }
 .badge--neutral { background: var(--neutral-100); color: var(--neutral-500); border-color: var(--neutral-200); }
 
 /* ── SKELETON ──────────────────────────────────────── */
@@ -340,8 +720,13 @@ main,
 
 /* ── FOOTER ────────────────────────────────────────── */
 .footer {
-  background: linear-gradient(180deg, var(--charcoal) 0%, #2C2824 100%);
-  color: #C9BEB2;
+  /* Deeper than the page, so the footer reads as the bottom of the room
+     rather than another section. */
+  background:
+    radial-gradient(90% 120% at 50% 0%, rgba(201,169,110,.06) 0%, transparent 60%),
+    linear-gradient(180deg, var(--espresso-900) 0%, var(--footer-floor) 100%);
+  color: var(--bone-dim);
+  border-top: 1px solid var(--line);
   padding: 5.5rem 0 0;
   margin-top: 0;
   position: relative;
@@ -357,31 +742,31 @@ main,
   grid-template-columns: 2fr 1fr 1fr 1fr;
   gap: 3.5rem;
   padding-bottom: 4rem;
-  border-bottom: 1px solid rgba(255,255,255,.08);
+  border-bottom: 1px solid rgba(var(--tint-rgb),.10);
 }
 
-.footer__brand .navbar__logo {
-  color: var(--cream); font-size: 1.5rem; margin-bottom: 1.1rem;
-  display: inline-block;
+.footer__brand .brandmark {
+  color: var(--bone); margin-bottom: 1.1rem;
 }
-.footer__brand .navbar__logo .logo-accent {
+.footer__brand .brandmark__word { font-size: 1.5rem; }
+.footer__brand .brandmark .logo-accent {
   background: linear-gradient(135deg, var(--muted-gold), var(--natural-wood));
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
-.footer__brand p { font-size: .88rem; line-height: 1.8; max-width: 280px; color: #A79A8C; }
+.footer__brand p { font-size: .88rem; line-height: 1.8; max-width: 280px; color: var(--bone-dim); }
 
 .footer__col h4 {
   font-family: var(--font-heading);
-  color: var(--cream); font-size: .85rem; font-weight: 700;
+  color: var(--bone); font-size: .85rem; font-weight: 700;
   margin-bottom: 1.4rem; letter-spacing: .06em;
   text-transform: uppercase;
 }
 
 .footer__col ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .8rem; }
 .footer__col a {
-  color: #A79A8C; font-size: .88rem; transition: color var(--transition), transform var(--transition-fast);
+  color: var(--bone-dim); font-size: .88rem; transition: color var(--transition), transform var(--transition-fast);
   display: inline-block;
 }
 .footer__col a:hover { color: var(--muted-gold); text-decoration: none; transform: translateX(3px); }
@@ -392,12 +777,12 @@ main,
   font-size: .82rem; flex-wrap: wrap; gap: .5rem;
   color: #8A7C6E;
 }
-.footer__bottom a { color: #A79A8C; }
+.footer__bottom a { color: var(--bone-dim); }
 .footer__bottom a:hover { color: var(--muted-gold); }
 
 /* ── CART DRAWER ───────────────────────────────────── */
 .cart-overlay {
-  position: fixed; inset: 0; background: rgba(15,23,42,.55);
+  position: fixed; inset: 0; background: rgba(16, 13, 11, .55);
   backdrop-filter: blur(4px);
   z-index: 500; opacity: 0; visibility: hidden;
   transition: opacity var(--transition-slow), visibility var(--transition-slow);
@@ -407,9 +792,9 @@ main,
 .cart-drawer {
   position: fixed; top: 0; right: -440px; bottom: 0;
   width: 420px; max-width: 100vw;
-  background: white; z-index: 501;
+  background: var(--surface); z-index: 501;
   display: flex; flex-direction: column;
-  box-shadow: -8px 0 50px rgba(0,0,0,.12);
+  box-shadow: -8px 0 50px rgba(0,0,0,0.312);
   transition: right .4s cubic-bezier(.32,.72,.32,1);
 }
 .cart-drawer.open { right: 0; }
@@ -467,7 +852,7 @@ main,
   border-radius: var(--radius-sm); display: flex; align-items: center;
   transition: all var(--transition-fast);
 }
-.cart-item__remove:hover { color: var(--danger); background: #fef2f2; }
+.cart-item__remove:hover { color: var(--danger); background: rgba(224,112,90,.12); }
 .cart-item__remove svg { width: 16px; height: 16px; }
 
 .cart-drawer__foot {
@@ -489,7 +874,7 @@ main,
   .navbar__links {
     display: none; position: absolute;
     top: var(--nav-h); left: 0; right: 0;
-    background: rgba(255,255,255,.96);
+    background: rgba(var(--scrim-rgb), .92);
     backdrop-filter: blur(20px);
     flex-direction: column;
     padding: 1.5rem 2rem; gap: 1.25rem;
@@ -509,7 +894,10 @@ main,
 
 @media (max-width: 550px) {
   .navbar__inner { gap: 0.4rem; }
-  .navbar__logo { font-size: 1.15rem; }
+  /* The mark holds its size; the words give way first, because the mark is
+     what has to survive down to a phone. */
+  .brandmark__word { font-size: 1.15rem; }
+  .brandmark { gap: .5rem; }
   .cart-btn { width: 38px; height: 38px; }
   .cart-btn svg { width: 18px; height: 18px; }
   .menu-toggle { padding: 0.25rem; }
@@ -518,9 +906,14 @@ main,
 }
 
 /* ── PAGE HERO (shared across Products, About) ── */
+/* The brass band is kept exactly as it was in dark mode. Only its far end
+   is a token now: it used to be --espresso-800, which is white in light
+   mode, so the band faded to white under its own white text and the heading
+   disappeared. In light the band ends on a deeper brass instead, which the
+   white text still reads against. */
 .page-hero {
-  background: linear-gradient(145deg, var(--primary) 0%, var(--primary-dark) 60%, #2F2A26 100%);
-  color: white; padding: 4.5rem 0 4rem;
+  background: linear-gradient(145deg, var(--primary) 0%, var(--primary-dark) 60%, var(--page-hero-end) 100%);
+  color: #fff; padding: 4.5rem 0 4rem;
   position: relative; overflow: hidden;
 }
 .page-hero::before {
@@ -531,15 +924,19 @@ main,
 .page-hero::after {
   content: ''; position: absolute; bottom: 0; left: 0; right: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.1), transparent);
+  background: linear-gradient(90deg, transparent, rgba(var(--tint-rgb),.12), transparent);
 }
 .page-hero__breadcrumb {
   font-size: .82rem; opacity: .6; margin-bottom: .85rem;
   font-weight: 500;
 }
-.page-hero__breadcrumb a { color: white; text-decoration: none; opacity: .85; }
+.page-hero__breadcrumb a { color: #fff; text-decoration: none; opacity: .85; }
 .page-hero__breadcrumb a:hover { opacity: 1; text-decoration: underline; }
 .page-hero h1 {
+  /* The global `h1 { color: var(--neutral-900) }` beats inheritance, and in
+     light mode that is ink — which put a dark heading above a white subtitle
+     on the same brass band. The band decides the colour of its own text. */
+  color: inherit;
   font-size: clamp(1.85rem, 4vw, 2.75rem); font-weight: 800;
   margin-bottom: .6rem; letter-spacing: -.03em;
   line-height: 1.15;
@@ -551,7 +948,14 @@ main,
   from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-body { animation: pageIn .5s ease both; }
+/* `backwards`, never `both`. `both` holds the final keyframe forever, and
+   that keyframe's `transform: translateY(0)` is still a transform — which
+   makes <body> the containing block for every position:fixed descendant.
+   The cart drawer's top:0/bottom:0 then resolved against the full page
+   height instead of the viewport, so it grew to 17,500px and pushed its
+   checkout button far below the screen. `backwards` gives the same entrance
+   and leaves no transform behind once the animation ends. */
+body { animation: pageIn .5s ease backwards; }
 
 /* Fade-out applied just before navigating to another page (see pageTransition.js) */
 body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; pointer-events: none; }
@@ -589,7 +993,7 @@ body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; point
 .carousel-arrow {
   display: flex; align-items: center; justify-content: center;
   width: 44px; height: 44px; border-radius: 50%;
-  background: white; border: 1.5px solid var(--neutral-200);
+  background: var(--surface); border: 1.5px solid var(--neutral-200);
   color: var(--neutral-600); cursor: pointer;
   transition: all var(--transition-fast);
   box-shadow: var(--shadow-sm);
@@ -597,7 +1001,7 @@ body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; point
 }
 .carousel-arrow:hover {
   background: var(--primary); border-color: var(--primary);
-  color: #fff; transform: scale(1.08);
+  color: var(--bone); transform: scale(1.08);
   box-shadow: var(--shadow-glow);
 }
 .carousel-arrow svg { width: 20px; height: 20px; }
@@ -623,5 +1027,411 @@ body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; point
 .carousel-dot.active {
   background: var(--gradient-brand);
   width: 26px; border-radius: 999px;
-  box-shadow: 0 0 0 3px rgba(107,79,58,.12);
+  box-shadow: 0 0 0 3px rgba(201,169,110,0.192);
 }
+
+/* =====================================================
+   INTERACTION — hover, focus and motion
+   Restrained on purpose: movement draws the eye, so it is spent on the
+   thing being pointed at and on nothing else. Nothing here reflows the
+   page or delays reading.
+===================================================== */
+
+/* ── Section rhythm ────────────────────────────────── */
+/* Alternating grounds give a long page structure without drawing lines
+   across it. */
+.steps-section,
+.featured-section,
+.cats-section,
+.results-section { position: relative; }
+
+.steps-section::before,
+.cats-section::before {
+  content: ''; position: absolute; inset: 0;
+  background: radial-gradient(60% 50% at 50% 0%, rgba(201,169,110,.07) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+/* ── Headings ──────────────────────────────────────── */
+/* A brass rule under each section heading, drawn from the centre. */
+.section-title h2 { position: relative; display: inline-block; }
+.section-title h2::after {
+  content: ''; position: absolute; left: 50%; bottom: -.6rem;
+  width: 52px; height: 2px; transform: translateX(-50%);
+  background: linear-gradient(90deg, transparent, var(--brass), transparent);
+}
+
+
+/* ── Card lift ─────────────────────────────────────── */
+.contact-card:hover,
+.about-card:hover,
+.team-card:hover,
+.feature-card:hover,
+.category-card:hover,
+.step-card:hover {
+  transform: translateY(-6px);
+  box-shadow: var(--shadow-lg), 0 0 34px -14px rgba(201,169,110,.34);
+  border-color: rgba(201,169,110,.26);
+}
+
+/* ── Links ─────────────────────────────────────────── */
+/* Underline grows from the left rather than appearing, so the eye follows
+   it to the end of the word. */
+.footer__col a,
+.list-item a {
+  position: relative;
+  transition: color var(--transition-fast);
+}
+.footer__col a::after,
+.list-item a::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 1px;
+  background: var(--brass);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform var(--transition);
+}
+.footer__col a:hover::after,
+.list-item a:hover::after { transform: scaleX(1); }
+.footer__col a:hover { color: var(--brass-bright); }
+
+/* ── Images ────────────────────────────────────────── */
+.cat-card__img { overflow: hidden; }
+.cat-card__img img {
+  transition: transform .6s cubic-bezier(.22,.8,.3,1), filter var(--transition);
+}
+.cat-card:hover .cat-card__img img {
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+/* ── Focus ─────────────────────────────────────────── */
+/* Visible on a dark ground, and only for keyboard users. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--brass-bright);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* ── Form controls ─────────────────────────────────── */
+input, select, textarea {
+  background: var(--espresso-900);
+  color: var(--bone);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+input:hover, select:hover, textarea:hover { border-color: rgba(201,169,110,.34); }
+input:focus, select:focus, textarea:focus {
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgba(201,169,110,.16);
+  outline: none;
+}
+::placeholder { color: var(--bone-faint); }
+
+/* ── Selection & scrollbar ─────────────────────────── */
+::selection { background: rgba(201,169,110,.32); color: var(--bone); }
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track { background: var(--espresso-950); }
+::-webkit-scrollbar-thumb {
+  background: var(--espresso-700);
+  border-radius: 999px;
+  border: 3px solid var(--espresso-950);
+}
+::-webkit-scrollbar-thumb:hover { background: var(--brass-deep); }
+
+/* ── Respect the system setting ────────────────────── */
+/* Someone who has asked for less motion gets colour and shadow only. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+  .btn:hover::before { transform: none; }
+}
+
+/* =====================================================
+   VIEW IN 3D — card control and dialog
+===================================================== */
+
+/* ── Card control ──────────────────────────────────── */
+/* Always present rather than hover-only: on a touch screen there is no
+   hover, and a control nobody can find is not a feature. */
+.product-card__3d {
+  position: absolute; top: .8rem; right: .8rem; z-index: 2;
+  display: inline-flex; align-items: center; gap: .3rem;
+  padding: .34rem .62rem;
+  font: inherit; font-size: .68rem; font-weight: 700; letter-spacing: .04em;
+  color: var(--brass-bright);
+  background: rgba(var(--ground-rgb), .74);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(201,169,110,.32);
+  border-radius: 999px;
+  cursor: pointer;
+  opacity: .85;
+  transition: opacity var(--transition-fast), background var(--transition-fast),
+              border-color var(--transition-fast), transform var(--transition-fast);
+}
+.product-card__3d svg { width: 13px; height: 13px; }
+.product-card__3d:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  background: rgba(201,169,110,.20);
+  border-color: var(--brass);
+}
+.product-card:hover .product-card__3d { opacity: 1; }
+
+.pd-view-3d { width: 100%; justify-content: center; margin-top: .85rem; }
+
+/* ── Dialog ────────────────────────────────────────── */
+.model3d-modal {
+  position: fixed; inset: 0; z-index: 400;
+  display: flex; align-items: center; justify-content: center;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.model3d-modal[hidden] { display: none; }
+
+.model3d-modal__backdrop {
+  position: absolute; inset: 0;
+  background: rgba(8,6,5,.82);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  animation: model3dFade .22s ease-out both;
+}
+
+.model3d-modal__panel {
+  position: relative;
+  width: min(100%, 900px);
+  height: min(84vh, 720px);
+  display: flex; flex-direction: column;
+  background: linear-gradient(165deg, var(--espresso-800) 0%, var(--espresso-900) 100%);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl), 0 0 80px -30px rgba(201,169,110,.4);
+  overflow: hidden;
+  animation: model3dRise .28s cubic-bezier(.22,.8,.3,1) both;
+}
+
+.model3d-modal__head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 1rem; padding: 1.1rem 1.35rem;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.model3d-modal__title {
+  font-family: var(--font-heading);
+  font-size: 1.05rem; font-weight: 700; color: var(--bone);
+  letter-spacing: -.01em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.model3d-modal__close {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; flex-shrink: 0;
+  background: transparent; border: 1px solid var(--line-strong);
+  border-radius: 50%; color: var(--bone-dim); cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+              background var(--transition-fast);
+}
+.model3d-modal__close svg { width: 17px; height: 17px; }
+.model3d-modal__close:hover {
+  color: var(--brass-bright);
+  border-color: var(--brass);
+  background: rgba(201,169,110,.12);
+}
+
+.model3d-modal__stage {
+  position: relative; flex: 1; min-height: 0;
+  /* The same pool of light the cards use, so the piece is lit rather than
+     floating in a void. */
+  background: radial-gradient(60% 55% at 50% 60%, rgba(201,169,110,.13) 0%, transparent 72%);
+}
+.model3d-modal__viewer {
+  width: 100%; height: 100%;
+  background-color: transparent;
+  --poster-color: transparent;
+}
+.model3d-modal__status {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: .9rem; color: var(--bone-dim);
+  pointer-events: none;
+}
+.model3d-modal__status[hidden] { display: none; }
+
+.model3d-modal__hint {
+  padding: .7rem 1.35rem 1rem;
+  font-size: .78rem; color: var(--bone-faint);
+  text-align: center; flex-shrink: 0;
+}
+
+@keyframes model3dFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes model3dRise {
+  from { opacity: 0; transform: translateY(14px) scale(.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 640px) {
+  .model3d-modal { padding: 0; }
+  .model3d-modal__panel { width: 100%; height: 100%; border-radius: 0; border: none; }
+}
+
+/* =====================================================
+   SEARCH — navbar and sidebar
+===================================================== */
+
+.nav-search {
+  position: relative;
+  flex: 0 1 260px;
+  min-width: 0;
+  margin-left: auto;
+  margin-right: .25rem;
+}
+.nav-search__icon {
+  position: absolute; left: .8rem; top: 50%; transform: translateY(-50%);
+  width: 16px; height: 16px; color: var(--bone-faint);
+  pointer-events: none;
+  transition: color var(--transition-fast);
+}
+.nav-search__input {
+  width: 100%;
+  padding: .52rem .9rem .52rem 2.35rem;
+  font-family: inherit; font-size: .85rem;
+  color: var(--bone);
+  background: rgba(var(--ground-rgb), .55);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  transition: border-color var(--transition), background var(--transition),
+              box-shadow var(--transition);
+}
+.nav-search__input::placeholder { color: var(--bone-faint); }
+.nav-search:focus-within .nav-search__icon { color: var(--brass); }
+.nav-search__input:hover { border-color: rgba(201,169,110,.30); }
+.nav-search__input:focus {
+  outline: none;
+  border-color: var(--brass);
+  background: rgba(var(--ground-rgb), .80);
+  box-shadow: 0 0 0 3px rgba(201,169,110,.14);
+}
+/* The browser's own clear affordance is a light glyph on a dark field. */
+.nav-search__input::-webkit-search-cancel-button { filter: invert(1) opacity(.45); }
+
+/* ── Search suggestion drawer ───────────────────────
+   Hangs off the field rather than the navbar so it stays aligned to the
+   input at every width. Width is set from the panel, not the field, because
+   a 260px column cannot hold a thumbnail, a name and a price. */
+.nav-search__drawer {
+  position: absolute;
+  top: calc(100% + .5rem);
+  right: 0;
+  width: min(360px, calc(100vw - 2rem));
+  max-height: 68vh;
+  overflow-y: auto;
+  padding: .35rem;
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md, 12px);
+  box-shadow: 0 20px 44px rgba(0,0,0,.48);
+  z-index: 1200;
+  animation: navSearchIn .16s ease-out;
+}
+@keyframes navSearchIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to   { opacity: 1; transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-search__drawer { animation: none; }
+}
+.nav-search__item {
+  display: flex; align-items: center; gap: .7rem;
+  padding: .5rem .55rem;
+  border-radius: 9px;
+  color: var(--bone);
+  text-decoration: none;
+  transition: background var(--transition-fast);
+}
+.nav-search__item:hover,
+.nav-search__item:focus-visible { background: rgba(201,169,110,.12); outline: none; }
+.nav-search__thumb {
+  width: 46px; height: 46px; flex: none;
+  object-fit: contain;
+  background: var(--surface-sunken);
+  border-radius: 8px;
+}
+.nav-search__text { display: flex; flex-direction: column; gap: .12rem; min-width: 0; }
+.nav-search__name {
+  font-size: .85rem; font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-search__meta { font-size: .74rem; color: var(--bone-dim); }
+.nav-search__note {
+  margin: 0; padding: .85rem .6rem;
+  font-size: .82rem; color: var(--bone-dim); text-align: center;
+}
+.nav-search__all {
+  display: block; width: 100%;
+  margin-top: .3rem; padding: .55rem;
+  font-family: inherit; font-size: .78rem; font-weight: 600;
+  color: var(--brass);
+  background: none;
+  border: none; border-top: 1px solid var(--line);
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+.nav-search__all:hover { color: var(--brass-bright); }
+
+/* The navbar has four links, a cart, a button and now a search field; below
+   this the search is the first thing that has to give. */
+@media (max-width: 1080px) {
+  .nav-search { flex-basis: 190px; }
+}
+@media (max-width: 900px) {
+  .nav-search { display: none; }
+}
+
+/* ── Sidebar search ────────────────────────────────── */
+.filter-search { position: relative; }
+.filter-search > svg {
+  position: absolute; left: .75rem; top: 50%; transform: translateY(-50%);
+  width: 16px; height: 16px; color: var(--bone-faint);
+  pointer-events: none;
+  transition: color var(--transition-fast);
+}
+.filter-search:focus-within > svg { color: var(--brass); }
+.filter-search__input {
+  width: 100%;
+  padding: .62rem 2.2rem .62rem 2.25rem;
+  font-family: inherit; font-size: .88rem;
+  color: var(--bone);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+.filter-search__input::placeholder { color: var(--bone-faint); }
+.filter-search__input:hover { border-color: rgba(201,169,110,.30); }
+.filter-search__input:focus {
+  outline: none;
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgba(201,169,110,.14);
+}
+.filter-search__input::-webkit-search-cancel-button { display: none; }
+
+.filter-search__clear {
+  position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px;
+  background: transparent; border: none; border-radius: 50%;
+  color: var(--bone-faint); cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+}
+.filter-search__clear svg { width: 14px; height: 14px; }
+.filter-search__clear:hover {
+  color: var(--brass-bright);
+  background: rgba(201,169,110,.14);
+}
+.filter-search__clear[hidden] { display: none; }

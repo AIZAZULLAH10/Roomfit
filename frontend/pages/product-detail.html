@@ -4,9 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Product Details — SmartRoomMatch</title>
-  <link rel="stylesheet" href="../assets/css/main.css" />
-  <link rel="stylesheet" href="../assets/css/products.css" />
-  <link rel="stylesheet" href="../assets/css/product-detail.css" />
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+  <link rel="stylesheet" href="../assets/css/main.css?v=20" />
+  <link rel="stylesheet" href="../assets/css/products.css?v=5" />
+  <link rel="stylesheet" href="../assets/css/product-detail.css?v=7" />
 </head>
 <body>
 
@@ -39,7 +43,6 @@
   <section class="pd-related" id="pd-related-section" style="display:none">
     <div class="container">
       <div class="section-title">
-        <span class="eyebrow">You Might Also Like</span>
         <h2>Related Pieces</h2>
         <p>Complete the look with more handpicked furniture from the same collection.</p>
       </div>
@@ -51,9 +54,11 @@
 
   <script type="module">
     import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+    import { initTheme }              from "../assets/js/utils/theme.js";
     import { renderFooter }             from "../assets/js/components/footer.js";
-    import { initProductDetailPage }    from "../assets/js/pages/productDetailPage.js";
+    import { initProductDetailPage }    from "../assets/js/pages/productDetailPage.js?v=2";
 
+    initTheme();
     document.getElementById("navbar-root").innerHTML = renderNavbar("products", "pages");
     document.getElementById("footer-root").innerHTML = renderFooter("pages");
     initNavbar();

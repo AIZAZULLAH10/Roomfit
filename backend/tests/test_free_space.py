@@ -1,0 +1,231 @@
+"""
+Free-space placement tests.
+
+Each builds a synthetic room with a known pose, so the answer is known in
+metres and can be asserted rather than eyeballed.
+"""
+
+import numpy as np
+import pytest
+
+from app.cv import free_space
+from app.cv.camera_pose import CameraPose
+
+
+IMAGE_SHAPE = (720, 1280)
+
+
+def _pose(camera_height_m: float = 1.5, fov_deg: float = 90.0) -> CameraPose:
+    """A downward-looking camera with an exact floor homography.
+
+    Built from the same closed form the markerless path uses, so the tests
+    exercise the mapping the pipeline actually relies on.
+
+    The wide angle and high horizon are deliberate. Nearby floor projects
+    below the frame, so a narrow lens with a centred horizon sees nothing
+    closer than 4.6 m — no floor to test on. These values put the visible
+    floor at roughly 1.7 m and beyond, as a real room photo does.
+    """
+    height, width = IMAGE_SHAPE
+    focal = (width / 2) / np.tan(np.radians(fov_deg / 2))
+    horizon = height * 0.2
+    homography = np.array([
+        [focal, width / 2, 0.0],
+        [0.0, horizon, focal * camera_height_m],
+        [0.0, 1.0, 0.0],
+    ])
+    return CameraPose(
+        position=(0.0, camera_height_m, -3.0),
+        target=(0.0, 0.0, 0.0),
+        orbit_theta_deg=180.0,
+        orbit_phi_deg=60.0,
+        orbit_radius_m=3.0,
+        fov_deg=fov_deg,
+        camera_height_m=camera_height_m,
+        reprojection_error_px=0.0,
+        source="assumed",
+        floor_homography=homography,
+    )
+
+
+def _mask_of_whole_floor() -> np.ndarray:
+    """Everything below the horizon is free floor."""
+    mask = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+    mask[int(IMAGE_SHAPE[0] * 0.2) + 20:, :] = 255
+    return mask
+
+
+def _block(mask: np.ndarray, pose: CameraPose, x_m: float, z_m: float, size_m: float) -> None:
+    """Paint an obstacle onto the mask by its floor footprint."""
+    half = size_m / 2
+    corners = np.array([
+        [x_m - half, z_m - half], [x_m + half, z_m - half],
+        [x_m + half, z_m + half], [x_m - half, z_m + half],
+    ])
+    pixels = pose.floor_to_pixels(corners)
+    import cv2
+    cv2.fillPoly(mask, [pixels.astype(np.int32)], 0)
+
+
+class TestOccupancyGrid:
+    def test_open_floor_fills_the_visible_grid(self):
+        pose = _pose()
+        built = free_space.build_occupancy_grid(_mask_of_whole_floor(), pose, IMAGE_SHAPE)
+        assert built is not None
+        grid, xs, zs = built
+        assert grid.shape == (len(zs), len(xs))
+        assert (grid > 0).any()
+
+    def test_floor_outside_the_photo_is_not_free(self):
+        """Unseen floor is not known to be empty and must not be placed on."""
+        pose = _pose()
+        grid, xs, zs = free_space.build_occupancy_grid(
+            _mask_of_whole_floor(), pose, IMAGE_SHAPE
+        )
+        # The near corners sit 4 m to the side at 0.5 m depth — far outside
+        # the frame, and below it.
+        assert grid[0, 0] == 0
+        assert grid[0, -1] == 0
+
+    def test_returns_none_without_a_homography(self):
+        pose = _pose()
+        pose.floor_homography = None
+        assert free_space.build_occupancy_grid(_mask_of_whole_floor(), pose, IMAGE_SHAPE) is None
+
+
+class TestPlacement:
+    def test_places_away_from_an_obstacle(self):
+        """The chosen point must not be the obstacle we carved out."""
+        pose = _pose()
+        mask = _mask_of_whole_floor()
+        _block(mask, pose, x_m=0.0, z_m=2.5, size_m=1.2)
+
+        space = free_space.analyse(mask, pose, IMAGE_SHAPE)
+        assert space is not None
+        distance = np.hypot(space.point_xz[0] - 0.0, space.point_xz[1] - 2.5)
+        assert distance > 0.6, f"placed on top of the obstacle at {space.point_xz}"
+
+    def test_clearance_is_real_metres(self):
+        """Clearance must match the distance to the obstacle we placed."""
+        pose = _pose()
+        mask = _mask_of_whole_floor()
+        _block(mask, pose, x_m=1.5, z_m=3.0, size_m=1.0)
+
+        space = free_space.analyse(mask, pose, IMAGE_SHAPE)
+        assert space is not None
+        assert space.clearance_m >= free_space.MIN_CLEARANCE_M
+        # Nothing can be clearer than the grid's own half-width.
+        assert space.clearance_m <= free_space.GRID_HALF_WIDTH_M
+
+    def test_point_lies_inside_the_free_mask(self):
+        """The bug this module exists to fix: a point outside its own region."""
+        pose = _pose()
+        mask = _mask_of_whole_floor()
+        # An L-shaped free area, whose bounding-box centre is blocked.
+        _block(mask, pose, x_m=0.0, z_m=3.0, size_m=1.6)
+
+        space = free_space.analyse(mask, pose, IMAGE_SHAPE)
+        assert space is not None
+        px, py = int(space.point_px[0]), int(space.point_px[1])
+        assert mask[py, px] > 127, "placement landed on a blocked pixel"
+
+    def test_a_fully_blocked_floor_yields_nothing(self):
+        pose = _pose()
+        mask = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+        assert free_space.analyse(mask, pose, IMAGE_SHAPE) is None
+
+    def test_a_narrow_gap_is_rejected(self):
+        """A slot too tight to stand anything in is not a placement."""
+        pose = _pose()
+        mask = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+        strip = pose.floor_to_pixels(
+            np.array([[-0.08, 2.0], [0.08, 2.0], [0.08, 3.0], [-0.08, 3.0]])
+        )
+        import cv2
+        cv2.fillPoly(mask, [strip.astype(np.int32)], 255)
+        assert free_space.analyse(mask, pose, IMAGE_SHAPE) is None
+
+
+class TestMeasurement:
+    def test_area_is_metric_not_pixels(self):
+        """Perspective must not inflate near floor: this is the ranking bug.
+
+        The same patch of floor placed near and far covers wildly different
+        pixel counts but identical square metres.
+        """
+        pose = _pose()
+        near = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+        far = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+        import cv2
+        for mask, z in ((near, 2.5), (far, 6.0)):
+            quad = pose.floor_to_pixels(np.array([
+                [-0.75, z - 0.75], [0.75, z - 0.75], [0.75, z + 0.75], [-0.75, z + 0.75],
+            ]))
+            cv2.fillPoly(mask, [quad.astype(np.int32)], 255)
+
+        near_px = int((near > 0).sum())
+        far_px = int((far > 0).sum())
+        assert near_px > far_px * 2, "test scene is not perspective-distorted enough"
+
+        near_space = free_space.analyse(near, pose, IMAGE_SHAPE)
+        far_space = free_space.analyse(far, pose, IMAGE_SHAPE)
+        assert near_space is not None and far_space is not None
+        assert near_space.total_area_m2 == pytest.approx(far_space.total_area_m2, rel=0.2)
+
+    def test_rectangle_matches_the_free_patch(self):
+        """A 1.5 m square of free floor should measure about 1.5 m."""
+        pose = _pose()
+        mask = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
+        quad = pose.floor_to_pixels(np.array([
+            [-0.75, 2.25], [0.75, 2.25], [0.75, 3.75], [-0.75, 3.75],
+        ]))
+        import cv2
+        cv2.fillPoly(mask, [quad.astype(np.int32)], 255)
+
+        space = free_space.analyse(mask, pose, IMAGE_SHAPE)
+        assert space is not None
+        assert space.width_m == pytest.approx(1.5, abs=0.25)
+        assert space.depth_m == pytest.approx(1.5, abs=0.25)
+
+
+class TestFits:
+    def _space(self, width_m: float, depth_m: float) -> free_space.FreeSpace:
+        return free_space.FreeSpace(
+            point_xz=(0.0, 3.0), point_px=(640.0, 500.0), clearance_m=0.8,
+            width_m=width_m, depth_m=depth_m, total_area_m2=10.0,
+        )
+
+    def test_accepts_a_piece_that_fits(self):
+        assert free_space.fits(self._space(2.2, 1.2), width_cm=200, depth_cm=90)
+
+    def test_rejects_a_piece_that_does_not(self):
+        assert not free_space.fits(self._space(1.0, 1.0), width_cm=200, depth_cm=90)
+
+    def test_accepts_a_piece_that_fits_sideways(self):
+        """Furniture need not face the camera, so either orientation counts."""
+        assert free_space.fits(self._space(1.0, 2.2), width_cm=200, depth_cm=90)
+
+
+
+class TestPlacementAlwaysOnFreeFloor:
+    """The grid and the image must not disagree about where the floor is."""
+
+    def test_point_is_free_even_when_the_round_trip_drifts(self):
+        """A projected point landing on an obstacle is corrected, not returned.
+
+        The metric grid and the pixel mask are different representations, and
+        rounding between them can put the placement just outside the region
+        the chosen cell stood for.
+        """
+        pose = _pose()
+        mask = _mask_of_whole_floor()
+        _block(mask, pose, x_m=0.0, z_m=3.0, size_m=1.4)
+
+        space = free_space.analyse(mask, pose, IMAGE_SHAPE)
+        assert space is not None
+        px, py = int(space.point_px[0]), int(space.point_px[1])
+        assert mask[py, px] > 127
+
+    def test_no_free_pixels_yields_nothing(self):
+        pose = _pose()
+        assert free_space.analyse(np.zeros(IMAGE_SHAPE, np.uint8), pose, IMAGE_SHAPE) is None

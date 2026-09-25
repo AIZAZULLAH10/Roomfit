@@ -69,6 +69,9 @@ class RoomRegions:
     doors:            list[RegionBox]  = field(default_factory=list)
     placeable_spaces: list[RegionBox]  = field(default_factory=list)
     blocked_zones:    list[RegionBox]  = field(default_factory=list)
+    # Pixel masks (not serialised in summary()) — used by FloorMetrology.
+    floor_mask:       object | None    = None
+    placeable_masks:  list             = field(default_factory=list)
 
     def summary(self):
         return {
@@ -93,7 +96,20 @@ class RoomAnalyser:
     Single responsibility: detection + drawing only.
     """
 
-    def analyse(self, image: np.ndarray, object_boxes: list[RegionBox] | None = None) -> tuple[np.ndarray, RoomRegions]:
+    def analyse(
+        self,
+        image: np.ndarray,
+        object_boxes: list[RegionBox] | None = None,
+        object_polygons: list | None = None,
+    ) -> tuple[np.ndarray, RoomRegions]:
+        """Detect room regions.
+
+        `object_polygons` are YOLO segmentation outlines, one per detection
+        where available. They are strictly better than the boxes for deciding
+        what floor is occupied: a box around an armchair claims the floor at
+        its corners too, which is exactly the floor something else could
+        stand on.
+        """
         h, w    = image.shape[:2]
         annotated = image.copy()
         regions   = RoomRegions()
@@ -110,7 +126,8 @@ class RoomAnalyser:
         )
         block_masks, block_boxes   = self._detect_blocked(h, w, window_boxes, door_boxes, object_boxes, floor_box)
         place_masks, place_boxes   = self._detect_placeable(
-            image, h, w, floor_mask, block_boxes, object_boxes=object_boxes
+            image, h, w, floor_mask, block_boxes, object_boxes=object_boxes,
+            object_polygons=object_polygons,
         )
 
         # Paint overlays bottom-up
@@ -162,6 +179,8 @@ class RoomAnalyser:
         regions.doors            = door_boxes
         regions.placeable_spaces = place_boxes
         regions.blocked_zones    = block_boxes
+        regions.floor_mask       = floor_mask
+        regions.placeable_masks  = place_masks
 
         logger.info(
             "Room analysis: floor=%s walls=%d windows=%d doors=%d placeable=%d blocked=%d",
@@ -505,7 +524,8 @@ class RoomAnalyser:
     #  where a person/large object is sitting on the floor, then
     #  excludes those cells from placeable zones.
     # ══════════════════════════════════════════════════════════════════
-    def _detect_placeable(self, image, h, w, floor_mask, blocked_boxes, object_boxes=None):
+    def _detect_placeable(self, image, h, w, floor_mask, blocked_boxes,
+                          object_boxes=None, object_polygons=None):
         if floor_mask is None:
             return [], []
 
@@ -514,7 +534,10 @@ class RoomAnalyser:
         edges = cv2.Canny(gray, 40, 130)
 
         # ── Detect occupied regions (person / large objects) ──────────
-        occupancy = self._build_occupancy_mask(image, h, w, edges)
+        occupancy = self._occupancy_from_objects(h, w, object_polygons, object_boxes)
+        if occupancy is None:
+            # Nothing was detected, so fall back to guessing from the photo.
+            occupancy = self._build_occupancy_mask(image, h, w, edges)
         blocked_mask = np.zeros((h, w), dtype=np.uint8)
         for box in blocked_boxes:
             x0 = max(box.x, 0)
@@ -523,15 +546,12 @@ class RoomAnalyser:
             y1 = min(box.y + box.h, h)
             blocked_mask[y0:y1, x0:x1] = 255
 
-        # Always carve YOLO footprints out of placeable space — even small
-        # objects that failed the blocked-zone minimum-area filter.
-        for box in object_boxes:
-            x0 = max(box.x, 0)
-            y0 = max(box.y, 0)
-            x1 = min(box.x + box.w, w)
-            y1 = min(box.y + box.h, h)
-            if x1 > x0 and y1 > y0:
-                blocked_mask[y0:y1, x0:x1] = 255
+        # Always carve detected objects out of placeable space — even small
+        # ones that failed the blocked-zone minimum-area filter. Outlines are
+        # used where YOLO produced them; a box is the fallback.
+        footprints = self._occupancy_from_objects(h, w, object_polygons, object_boxes)
+        if footprints is not None:
+            blocked_mask[footprints > 0] = 255
 
         # ── Sliding window over floor area ────────────────────────────
         cell_h = max(h // 16, 12)
@@ -577,7 +597,18 @@ class RoomAnalyser:
         n, labels, stats, _ = cv2.connectedComponentsWithStats(open_mask, connectivity=8)
 
         # Minimum zone: 2% of image
-        min_zone_area = int(h * w * 0.02)
+        # A real but small patch of clear floor beats the fallback below,
+        # which returns bare floor minus the boxes YOLO could name. COCO has
+        # no class for a coffee table, an ottoman or a rug, so that fallback
+        # calls a living room's busiest floor its most placeable: measured on
+        # one photo, the strict mask here had an edge density of 0.070 while
+        # the fallback's was 0.245, against 0.132 for the whole image.
+        #
+        # 2% of the frame discarded strict results routinely — a furnished
+        # room rarely has that much clear floor in view, and perspective
+        # shrinks whatever is far away. The metre-based minimum in
+        # cv.free_space is the meaningful gate; this one only rejects noise.
+        min_zone_area = int(h * w * 0.004)
 
         masks, boxes = [], []
         for lbl in range(1, n):
@@ -620,6 +651,43 @@ class RoomAnalyser:
             boxes = list(b)[:4]
 
         return masks, boxes
+
+    def _occupancy_from_objects(self, h, w, polygons, boxes):
+        """Occupied floor, taken from what was actually detected.
+
+        This replaces a guess that could not work. The previous mask called a
+        pixel occupied when it was darker than the 85th percentile of
+        luminance or lay near any edge — so in a room with bright walls and a
+        dark wood floor, the floor itself came back as furniture. Measured on
+        one photo it claimed 89.2% of the frame, leaving 14 of 1056 candidate
+        cells and forcing the fallback path every time.
+
+        Segmentation outlines say where objects are instead of inferring it
+        from brightness. They are also tighter than bounding boxes: the floor
+        at the corners of a box around an armchair is free floor, and used to
+        be discarded.
+
+        Returns None when nothing was detected, so the caller can decide
+        whether guessing is better than assuming an empty room.
+        """
+        drawn = 0
+        mask = np.zeros((h, w), dtype=np.uint8)
+        for polygon in polygons or ():
+            if polygon is None or len(polygon) < 3:
+                continue
+            cv2.fillPoly(mask, [np.array(polygon, dtype=np.int32)], 255)
+            drawn += 1
+        if drawn == 0:
+            # No outlines available — box footprints are coarse but honest.
+            for box in boxes or ():
+                x0, y0 = max(box.x, 0), max(box.y, 0)
+                x1, y1 = min(box.x + box.w, w), min(box.y + box.h, h)
+                if x1 > x0 and y1 > y0:
+                    mask[y0:y1, x0:x1] = 255
+                    drawn += 1
+        if drawn == 0:
+            return None
+        return mask
 
     def _build_occupancy_mask(self, image, h, w, edges):
         """

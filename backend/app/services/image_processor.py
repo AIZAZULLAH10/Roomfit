@@ -29,6 +29,13 @@ from app.services.aruco_detector import ArucoDetector, MarkerResult
 from app.services.scene_pipeline import ScenePipeline
 from app.services.object_detector import ObjectDetector
 from app.services.room_analyser import RoomAnalyser, RegionBox
+from app.services.room_style import analyze_room_style
+from app.cv import depth as depth_cv
+from app.cv import scene_parse
+from app.cv import free_space
+from app.cv.camera_pose import CameraPoseEstimator, estimate_horizon_row
+from app.cv.floor_debug import draw_floor_grid
+from app.cv.metrology import FloorMetrology
 
 logger = logging.getLogger(__name__)
 
@@ -74,16 +81,27 @@ class ImageProcessor:
         aruco_detector: ArucoDetector,
         scene_pipeline: ScenePipeline = None,
         recommendation_service = None,
-        room_staging_service = None,
+        floor_metrology: FloorMetrology | None = None,
+        camera_pose_estimator: CameraPoseEstimator | None = None,
     ) -> None:
         self._settings       = settings
         self._validator      = validator
         self._aruco_detector = aruco_detector
         self._scene_pipeline = scene_pipeline
         self._recommendation_service = recommendation_service
-        self._room_staging_service = room_staging_service
+        marker_size_cm = getattr(settings, "MARKER_SIZE_CM", 20.0)
+        self._floor_metrology = floor_metrology or FloorMetrology(
+            marker_size_cm=marker_size_cm,
+        )
+        self._camera_pose_estimator = camera_pose_estimator or CameraPoseEstimator(
+            marker_size_cm=marker_size_cm,
+        )
         self._object_detector = ObjectDetector(model_name="yolov8n-seg.pt")
         self._room_analyser   = RoomAnalyser()
+        # Loads on first use, not here: the weights are a large download and
+        # most of the pipeline runs fine without them.
+        self._depth_estimator = depth_cv.DepthEstimator()
+        self._scene_parser = scene_parse.SceneParser()
 
         self._upload_dir    = Path(settings.UPLOAD_DIR)
         self._processed_dir = Path(settings.PROCESSED_DIR)
@@ -92,7 +110,13 @@ class ImageProcessor:
 
     # ── Main entry ────────────────────────────────────────────────────
 
-    def process(self, *, filename: str, content_type: str, raw_bytes: bytes, category: str | None = None) -> ProcessingResult:
+    def process(
+        self, *, filename: str, content_type: str, raw_bytes: bytes,
+        category: str | None = None,
+        subcategory: str | None = None,
+        max_price: float | None = None,
+        color: str | None = None,
+    ) -> ProcessingResult:
         # 1. Validate
         self._validator.validate(
             filename=filename, content_type=content_type, raw_bytes=raw_bytes,
@@ -140,12 +164,16 @@ class ImageProcessor:
         # 5. YOLO object detection on CLEAN image
         yolo_objects = []
         object_boxes = []
+        object_polygons: list = []
         try:
             _, yolo_result = self._object_detector.detect(clean_image)
             yolo_objects = yolo_result.detected
             object_boxes = [
                 RegionBox(x=o.x, y=o.y, w=o.w, h=o.h) for o in yolo_objects
             ]
+            # Segmentation outlines, where YOLO produced them. The analyser
+            # uses these instead of boxes to decide what floor is occupied.
+            object_polygons = [o.polygon for o in yolo_objects]
             logger.info("YOLO: %d objects %s", len(yolo_objects), [o.label for o in yolo_objects])
         except Exception as exc:
             logger.warning("YOLO failed (continuing): %s", exc)
@@ -153,7 +181,9 @@ class ImageProcessor:
         # 6. RoomAnalyser — floor/walls/placeable(GREEN)/blocked overlays
         regions = None
         try:
-            annotated, regions = self._room_analyser.analyse(clean_image, object_boxes)
+            annotated, regions = self._room_analyser.analyse(
+                clean_image, object_boxes, object_polygons=object_polygons,
+            )
         except Exception as exc:
             logger.warning("RoomAnalyser failed (continuing): %s", exc)
             annotated = clean_image.copy()
@@ -186,42 +216,321 @@ class ImageProcessor:
             except Exception as exc:
                 logger.warning("ScenePipeline failed (non-fatal): %s", exc)
 
-        # 10b. Furniture recommendations — CLIP visual similarity vs. catalog
+        # 10b. Floor metrology first — fit checks need zone centimetres
+        placeable_mask = None
+        floor_mask = None
+        marker_corners = None
+        if regions is not None:
+            masks = getattr(regions, "placeable_masks", None) or []
+            placeable_mask = masks[0] if masks else None
+            floor_mask = getattr(regions, "floor_mask", None)
+        if marker_result.corners:
+            marker_corners = marker_result.corners[0]
+
+        # 10b-bis. Semantic scene parsing, which answers "is this floor?"
+        # directly instead of inferring it from brightness or texture. The
+        # classical masks above stay as the fallback: they are what runs if
+        # the model is unavailable, and they are what this replaces when it
+        # is not.
+        segmentation = self._scene_parser.parse(clean_image)
+        contact_mask = None
+        if segmentation is not None:
+            contact_mask = self._scene_parser.contact_mask(segmentation)
+            if contact_mask is None:
+                # The parse succeeded and found no furniture touching the
+                # floor. That is a finding (nothing occupies it), not a
+                # missing measurement, so it must not read as "unknown".
+                contact_mask = np.zeros(segmentation.shape[:2], dtype=np.uint8)
+            standable = self._scene_parser.standable_mask(segmentation)
+            if standable is not None and standable.any():
+                logger.info(
+                    "Scene parse: %s",
+                    ", ".join(
+                        f"{name} {pct * 100:.0f}%"
+                        for name, pct in self._scene_parser.summary(segmentation)
+                    ),
+                )
+                logger.info(
+                    "Scene parse: standable floor %.1f%% of frame (was %.1f%% from CV).",
+                    float((standable > 0).mean()) * 100.0,
+                    float((placeable_mask > 0).mean()) * 100.0
+                    if placeable_mask is not None else 0.0,
+                )
+                placeable_mask = standable
+                floor_mask = standable
+
+        room_space = None
+        if self._floor_metrology is not None:
+            try:
+                reference_objects = [o.to_dict() for o in yolo_objects]
+                if regions is not None:
+                    for door in regions.doors:
+                        reference_objects.append({
+                            "label": "Door",
+                            "confidence": 0.5,
+                            **door.to_dict(),
+                        })
+                room_space = self._floor_metrology.analyze_room_space(
+                    room_image=clean_image,
+                    placeable_mask=placeable_mask if placeable_mask is not None
+                    else np.zeros(clean_image.shape[:2], dtype=np.uint8),
+                    detected_objects=reference_objects,
+                    marker_corners=marker_corners,
+                    floor_mask=floor_mask,
+                )
+            except Exception as exc:
+                logger.warning("FloorMetrology failed (non-fatal): %s", exc)
+                room_space = None
+
+        # 10d. Placement zone — where furniture stands on the floor. Used to
+        # aim the camera pose; the 3D viewer renders the model there.
+        ih, iw = clean_image.shape[:2]
+        zone_box = None
+        if regions is not None and regions.placeable_spaces:
+            zone_box = regions.placeable_spaces[0].to_dict()
+            if regions.floor is not None:
+                floor = regions.floor.to_dict()
+                zone_box = {
+                    "x": int(zone_box["x"]),
+                    "y": int(floor["y"]),
+                    "w": int(zone_box["w"]),
+                    "h": int(floor["h"]),
+                }
+        if zone_box is None:
+            zone_box = {
+                "x": int(iw * 0.14),
+                "y": int(ih * 0.42),
+                "w": int(iw * 0.72),
+                "h": int(ih * 0.50),
+            }
+        # Placement box is for compositing only — analysis zones are unchanged.
+        min_w = int(iw * 0.42)
+        if zone_box["w"] < min_w:
+            cx = zone_box["x"] + zone_box["w"] // 2
+            zone_box["w"] = min_w
+            zone_box["x"] = max(0, min(cx - min_w // 2, iw - min_w))
+        min_h = int(ih * 0.36)
+        if zone_box["h"] < min_h:
+            zone_box["h"] = min_h
+            zone_box["y"] = max(0, min(zone_box["y"], ih - min_h))
+        zone_box["x"] = max(0, min(int(zone_box["x"]), iw - 1))
+        zone_box["y"] = max(0, min(int(zone_box["y"]), ih - 1))
+        zone_box["w"] = max(1, min(int(zone_box["w"]), iw - zone_box["x"]))
+        zone_box["h"] = max(1, min(int(zone_box["h"]), ih - zone_box["y"]))
+
+        # 10c-bis. Camera pose for 3D placement. A marker gives measured
+        # geometry; without one an assumed standing-height camera is used so
+        # the model still renders, flagged so it is not presented as metric.
+        # Furniture stands inside the free area, not on its far edge: the
+        # zone's bottom boundary is often the bottom of the frame, which would
+        # put the model half out of shot. Three-quarters down reads as standing
+        # in the space while staying clear of the horizon.
+        target_point = (
+            zone_box["x"] + zone_box["w"] / 2.0,
+            zone_box["y"] + zone_box["h"] * 0.75,
+        )
+        # Reading the horizon off objects standing on the floor beats assuming
+        # a fixed tilt by a wide margin, and tilt decides how far away each
+        # patch of floor is. Computed once: both pose passes below reuse it.
+        horizon_row = estimate_horizon_row([o.to_dict() for o in yolo_objects], (ih, iw))
+
+        pose = None
+        if marker_corners is not None:
+            pose = self._camera_pose_estimator.estimate(
+                marker_corners, (ih, iw), target_image_point=target_point,
+            )
+        if pose is None:
+            # 3D is the only in-room preview now, so a photo without a usable
+            # marker still needs a pose — an assumed one, flagged as such.
+            pose = self._camera_pose_estimator.estimate_assumed(
+                (ih, iw), target_point, horizon_y=horizon_row,
+            )
+        # 10c-ter. Refine the placement point on the floor plane.
+        #
+        # The zone box above is an image-space heuristic: a blob's bounding box
+        # is not the blob, and blobs were ranked by pixel area, which
+        # perspective biases hard toward the foreground. Now that a pose exists
+        # the same free mask can be measured in metres instead, which is the
+        # only frame in which "most open spot" means anything.
+        #
+        # This needs the pose, and the pose needed a target, hence two passes.
+        # The second is nearly free: the floor homography depends on the
+        # camera's geometry, not on where the furniture stands, so only the
+        # target-dependent orbit terms are recomputed.
+        free_area = None
+        if pose is not None and placeable_mask is not None:
+            free_area = free_space.analyse(
+                placeable_mask, pose, (ih, iw),
+                floor_mask=floor_mask, contact_mask=contact_mask,
+            )
+        if free_area is not None:
+            refined_point = free_area.point_px
+            if marker_corners is not None:
+                refined = self._camera_pose_estimator.estimate(
+                    marker_corners, (ih, iw), target_image_point=refined_point,
+                )
+            else:
+                refined = self._camera_pose_estimator.estimate_assumed(
+                    (ih, iw), refined_point, horizon_y=horizon_row,
+                )
+            if refined is not None:
+                pose = refined
+
+        # 10c. CLIP ranking, then keep items that physically fit the empty floor
+        # Colour and lighting of the surfaces the furniture will sit against.
+        room_style = analyze_room_style(
+            clean_image,
+            floor_mask=floor_mask,
+            wall_boxes=regions.walls if regions is not None else (),
+        )
+        zone_area_cm2 = ((room_space or {}).get("dimensions") or {}).get("area_cm2")
+        # Shape of the free area, used to judge fit when scale is unknown.
+        zone_aspect = ((room_space or {}).get("relative") or {}).get("aspect_ratio")
+        if free_area is not None:
+            # Prefer the rectangle measured on the floor plane. Metrology infers
+            # scale from object sizes and only reports an area at all when it
+            # finds a reference; this is derived from the solved pose and is the
+            # footprint the furniture would actually stand in.
+            zone_area_cm2 = free_area.area_m2 * 10_000.0
+            zone_aspect = free_area.width_m / max(free_area.depth_m, 1e-6)
+
         recommendations: list[dict] = []
-        room_pil = Image.fromarray(cv2.cvtColor(clean_image, cv2.COLOR_BGR2RGB))
+        rec_report: dict = {}
         if self._recommendation_service is not None:
             try:
-                recommendations = self._recommendation_service.recommend(room_pil, top_k=8, category=category)
+                recommendations = self._recommendation_service.recommend(
+                    Image.fromarray(cv2.cvtColor(clean_image, cv2.COLOR_BGR2RGB)),
+                    top_k=32, category=category, diverse=False,
+                    subcategory=subcategory, max_price=max_price,
+                    color=color,
+                    room_style=room_style,
+                    zone_area_cm2=zone_area_cm2,
+                    zone_aspect=zone_aspect,
+                    report=rec_report,
+                    upload_id=upload_id,
+                )
             except Exception as exc:
                 logger.warning("Recommendation lookup failed (non-fatal): %s", exc)
 
-        # 10c. Stage top-3 recommendations directly into the room photo
-        # (composited preview only — the user's own uploaded photo is never modified)
-        if self._room_staging_service is not None and recommendations and regions and regions.placeable_spaces:
-            zone_box = regions.placeable_spaces[0].to_dict()  # largest open floor area
-            for idx, rec in enumerate(recommendations[:3]):
-                try:
-                    product_image_path = _FRONTEND_ROOT / rec["image_url"].lstrip("./")
-                    staged = self._room_staging_service.stage_recommendation(
-                        room_image=room_pil,
-                        zone_box=zone_box,
-                        product_id=rec["id"],
-                        product_image_path=product_image_path,
-                    )
-                    staged_name = f"{upload_id}_staged_{idx}{ext}"
-                    staged_path = self._processed_dir / staged_name
-                    staged.save(staged_path)
-                    rec["staged_image_url"] = f"/processed/{staged_name}"
-                except Exception as exc:
-                    logger.warning("Room staging failed for product %s (non-fatal): %s", rec.get("id"), exc)
-                    rec["staged_image_url"] = None
-        else:
+        if self._floor_metrology is not None and recommendations:
+            try:
+                h, w = clean_image.shape[:2]
+                recommendations = self._floor_metrology.annotate_fit(
+                    room_space or {},
+                    recommendations,
+                    placeable_mask=placeable_mask,
+                    marker_corners=marker_corners,
+                    image_shape=(h, w),
+                )
+            except Exception as exc:
+                logger.warning("Fit annotation failed (non-fatal): %s", exc)
+
+        # A measured rectangle settles fit outright: a 200 cm sofa either fits
+        # the space or it does not. Metrology's answer is an inference from
+        # apparent object sizes, so it is overridden wherever we have metres.
+        if free_area is not None:
             for rec in recommendations:
-                rec.setdefault("staged_image_url", None)
+                width_cm, depth_cm = rec.get("width_cm"), rec.get("depth_cm")
+                if width_cm and depth_cm:
+                    rec["fits"] = free_space.fits(free_area, width_cm, depth_cm)
+
+        fitting = [r for r in recommendations if r.get("fits") is True]
+        rest = [r for r in recommendations if r.get("fits") is not True]
+        # Only a marker yields surveyed metres. Without one the pose is an
+        # assumed camera height and field of view, so the free rectangle is a
+        # plausible guess — and a guess must not delete a product. Measured on
+        # real photos it routinely lands near a metre across, which is narrower
+        # than every sofa and bed in the catalogue, so the guess alone emptied
+        # the page. Guessed scale therefore ranks; only measured scale removes.
+        measured = free_area is not None and free_area.scale_source == "marker"
+        for rec in rest:
+            # Too large for the space we believe is free. The 3D layer must not
+            # stand it in the room — that is the overlap a shopper reads as
+            # broken — but the catalogue card is still worth showing.
+            #
+            # Only flagged when the floor was actually measured. An assumed
+            # scale puts the free rectangle near a metre across on most photos,
+            # which is narrower than nearly every piece in the catalogue, so
+            # flagging on a guess would hide the 3D preview almost always —
+            # trading an empty page for an empty room, which is no better.
+            rec["oversized"] = measured
+        if measured:
+            rec_report["removed_size"] = len(rest)
+            recommendations = _diversify_recommendations(fitting, limit=6)
+            if not recommendations:
+                # Every piece was ruled out by measurement. An empty page reads
+                # as a failed scan, so the closest pieces are shown instead,
+                # flagged oversized so nothing is staged or claimed to fit.
+                # An int, not a bool: the response schema types this map as
+                # dict[str, int] and a bool would fail validation.
+                rec_report["size_fallback"] = 1
+                recommendations = _diversify_recommendations(rest, limit=6)
+        else:
+            if free_area is not None:
+                # Reported so the UI can explain the ordering, but nothing was
+                # removed — this must not read as a reason the page is empty.
+                rec_report["oversized_estimated"] = len(rest)
+            recommendations = _diversify_recommendations(fitting + rest, limit=6)
+
+        # 10c-quater. Occlusion — what stands between the camera and the
+        # furniture. The 3D viewer composites over the photo, so without this
+        # the model is painted on top of everything, including a sofa two
+        # metres nearer than the spot it is standing on.
+        occlusion_path = None
+        if free_area is not None:
+            disparity = self._depth_estimator.disparity(clean_image)
+            mask = depth_cv.occlusion_mask(
+                disparity, free_area.point_px, floor_mask=floor_mask,
+            )
+            layer = depth_cv.occlusion_layer(clean_image, mask) if mask is not None else None
+            if layer is not None:
+                # PNG regardless of the upload's format: the layer is mostly
+                # transparent and JPEG has no alpha to carry that.
+                name = f"{upload_id}_occlusion.png"
+                try:
+                    cv2.imwrite(str(self._processed_dir / name), layer)
+                    occlusion_path = f"/processed/{name}"
+                    logger.info(
+                        "Occlusion layer: %.1f%% of frame draws over the furniture.",
+                        float((mask > 0).mean()) * 100.0,
+                    )
+                except Exception as exc:
+                    logger.warning("Occlusion layer not saved (non-fatal): %s", exc)
+
+        camera_pose = pose.to_dict() if pose is not None else None
+
+        # Debug overlay: the solved floor as a 1 m grid. Without a marker the
+        # pose rests on assumptions, and a wrong floor plane is invisible in
+        # the final render — this makes it checkable at a glance.
+        debug_name = f"{upload_id}_floor{ext}"
+        try:
+            cv2.imwrite(
+                str(self._processed_dir / debug_name),
+                draw_floor_grid(clean_image, pose, free_area=free_area),
+            )
+            debug_path = f"/processed/{debug_name}"
+        except Exception as exc:
+            logger.warning("Floor debug image failed (non-fatal): %s", exc)
+            debug_path = None
+        if pose is not None:
+            logger.info(
+                "Camera pose (%s) — height=%.2fm radius=%.2fm reproj=%.2fpx",
+                pose.source, pose.camera_height_m, pose.orbit_radius_m,
+                pose.reprojection_error_px,
+            )
+        else:
+            logger.info("No camera pose available — 3D placement disabled for this photo.")
 
         # 11. Enrich response with YOLO + zone data
         scene_analysis["yolo_objects"] = [o.to_dict() for o in yolo_objects]
         scene_analysis["recommendations"] = recommendations
+        scene_analysis["room_space"] = room_space
+        scene_analysis["camera_pose"] = camera_pose
+        scene_analysis["room_style"] = room_style.to_dict()
+        scene_analysis["free_space"] = free_area.to_dict() if free_area else None
+        scene_analysis["recommendation_filter"] = rec_report
+        scene_analysis["occlusion_url"] = occlusion_path
+        scene_analysis["floor_debug_url"] = debug_path
         if regions:
             scene_analysis["zones"] = regions.summary()
 
@@ -232,9 +541,10 @@ class ImageProcessor:
             pass
 
         logger.info(
-            "Pipeline done — id=%s markers=%s yolo=%d ai_items=%d",
+            "Pipeline done — id=%s markers=%s yolo=%d ai_items=%d recs=%d pose=%s",
             upload_id, marker_result.ids,
             len(yolo_objects), len(scene_analysis.get("items", [])),
+            len(recommendations), pose.source if pose is not None else "none",
         )
 
         return ProcessingResult(
@@ -246,6 +556,33 @@ class ImageProcessor:
             scene_analysis=scene_analysis,
             file_size_bytes=len(raw_bytes),
         )
+
+
+def _diversify_recommendations(items: list[dict], limit: int = 6) -> list[dict]:
+    """Prefer one product per subcategory, then fill remaining slots."""
+    picked: list[dict] = []
+    seen_sub: set[str] = set()
+    seen_ids: set[int] = set()
+    for rec in items:
+        sub = str(rec.get("subcategory") or "")
+        pid = rec.get("id")
+        if pid in seen_ids or sub in seen_sub:
+            continue
+        picked.append(rec)
+        seen_ids.add(pid)
+        if sub:
+            seen_sub.add(sub)
+        if len(picked) >= limit:
+            return picked
+    for rec in items:
+        pid = rec.get("id")
+        if pid in seen_ids:
+            continue
+        picked.append(rec)
+        seen_ids.add(pid)
+        if len(picked) >= limit:
+            break
+    return picked
 
 
 # ── YOLO box drawing (on top of zone overlays) ────────────────────────

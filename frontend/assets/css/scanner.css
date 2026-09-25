@@ -6,7 +6,7 @@
 /* ── Scanner hero ──────────────────────────────────── */
 
 .scanner-hero {
-  background: linear-gradient(165deg, #ffffff 0%, #f0f7f4 50%, #fdf9f4 100%);
+  background: var(--gradient-dark);
   padding: 5.5rem 0 4.5rem;
   text-align: center;
   border-bottom: 1px solid var(--neutral-200);
@@ -15,7 +15,7 @@
 }
 .scanner-hero::before {
   content: ''; position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 50% 80%, rgba(107,79,58,.04) 0%, transparent 60%);
+  background: radial-gradient(ellipse at 50% 80%, rgba(201,169,110,0.064) 0%, transparent 60%);
   pointer-events: none;
 }
 
@@ -39,7 +39,7 @@
 /* ── Scanner section ───────────────────────────────── */
 
 .scanner-section {
-  background: linear-gradient(180deg, var(--neutral-50) 0%, white 100%);
+  background: var(--gradient-section);
 }
 
 /* ── Dropzone ──────────────────────────────────────── */
@@ -47,7 +47,7 @@
 .dropzone {
   border: 2.5px dashed var(--neutral-200);
   border-radius: var(--radius-xl);
-  background: white;
+  background: var(--surface);
   padding: 3.5rem 2rem;
   text-align: center;
   cursor: pointer;
@@ -66,8 +66,8 @@
 .dropzone:hover,
 .dropzone--over {
   border-color: var(--primary);
-  background: rgba(107, 79, 58, .02);
-  box-shadow: 0 0 0 5px rgba(107, 79, 58, .06);
+  background: rgba(201,169,110,0.032);
+  box-shadow: 0 0 0 5px rgba(201,169,110,0.096);
   transform: translateY(-2px);
 }
 
@@ -108,7 +108,7 @@
 /* ── Pipeline info (visible before scan) ───────────── */
 
 .pipeline-info {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--neutral-200);
   border-radius: var(--radius-xl);
   padding: 1.65rem 2rem;
@@ -142,6 +142,8 @@
   display: flex;
   justify-content: center;
   margin-bottom: 2.75rem;
+  position: relative;
+  z-index: 6;
 }
 
 .scanner-action .btn {
@@ -167,7 +169,7 @@
 .preview-card {
   border: 2px dashed var(--neutral-200);
   border-radius: var(--radius-xl);
-  background: white;
+  background: var(--surface);
   min-height: 250px;
   display: flex;
   align-items: center;
@@ -199,7 +201,7 @@
 /* ── Tips card ─────────────────────────────────────── */
 
 .tips-card {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--neutral-200);
   border-radius: var(--radius-xl);
   padding: 1.35rem 1.65rem;
@@ -218,7 +220,7 @@
 /* ── Pipeline progress card ────────────────────────── */
 
 .pipeline-card {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--neutral-200);
   border-radius: var(--radius-xl);
   padding: 2rem 2.25rem;
@@ -252,7 +254,7 @@
 }
 .pipeline-progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--primary), #A67C52);
+  background: linear-gradient(90deg, var(--primary), var(--brass-bright));
   border-radius: 999px;
   transition: width .5s cubic-bezier(.4,0,.2,1);
 }
@@ -261,7 +263,7 @@
 /* ── Results section ───────────────────────────────── */
 
 .results-section {
-  background: linear-gradient(180deg, var(--neutral-50) 0%, white 100%);
+  background: var(--gradient-section);
   padding: 3.5rem 0 6rem;
 }
 
@@ -272,16 +274,6 @@
   gap: 1rem;
   margin-bottom: 2.25rem;
   flex-wrap: wrap;
-}
-.results-header__text .eyebrow {
-  display: inline-flex; align-items: center; gap: .35rem;
-  font-size: .72rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .1em;
-  color: var(--primary);
-  background: linear-gradient(135deg, var(--primary-light), rgba(107,79,58,.06));
-  padding: .3rem .85rem; border-radius: 999px;
-  margin-bottom: .6rem;
-  border: 1px solid rgba(107,79,58,.1);
 }
 .results-header__text h2 { font-size: 1.85rem; font-weight: 800; margin-bottom: .3rem; letter-spacing: -.03em; }
 .results-header__text p  { color: var(--neutral-500); font-size: .95rem; }
@@ -300,31 +292,13 @@
   justify-content: center;
 }
 
-.category-select-card {
-  max-width: 480px;
-  margin: 0 auto 2rem;
-  text-align: center;
-}
-.category-select-card label {
-  display: block;
-  font-weight: 600;
-  margin-bottom: 0.6rem;
-}
-.category-select-card select {
-  width: 100%;
-  padding: 0.75rem 1rem;
-  border: 1px solid var(--neutral-200, #ddd);
-  border-radius: 8px;
-  font-size: 0.95rem;
-  background: white;
-}
 
 @media (max-width: 750px) {
   .result-images-grid { grid-template-columns: 1fr; }
 }
 
 .result-card {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--neutral-200);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-sm);
@@ -469,7 +443,7 @@
 .status-dot {
   width: 24px; height: 24px;
   border-radius: 50%;
-  background: #dcfce7;
+  background: rgba(134,176,115,.16);
   display: flex; align-items: center; justify-content: center;
   flex-shrink: 0;
   color: var(--success);
@@ -516,7 +490,7 @@
   width: 14px; height: 14px;
   border-radius: 4px;
   vertical-align: middle;
-  border: 1px solid rgba(0,0,0,.1);
+  border: 1px solid rgba(0,0,0,0.26);
 }
 .swatch--green  { background: rgba( 60,200, 60,.55); }
 .swatch--red    { background: rgba(220, 60, 60,.55); }
@@ -552,17 +526,17 @@
 }
 
 /* colour variants */
-.region-card--green   { background: #f0fdf4; border-color: #bbf7d0; }
-.region-card--blue    { background: #eff6ff; border-color: #bfdbfe; }
-.region-card--yellow  { background: #fefce8; border-color: #fde68a; }
-.region-card--emerald { background: #ecfdf5; border-color: #6ee7b7; }
-.region-card--red     { background: #fff1f2; border-color: #fecdd3; }
+.region-card--green   { background: rgba(134,176,115,.12); border-color: rgba(134,176,115,.22); }
+.region-card--blue    { background: rgba(201,169,110,.10); border-color: #bfdbfe; }
+.region-card--yellow  { background: rgba(201,169,110,.12); border-color: rgba(201,169,110,.30); }
+.region-card--emerald { background: rgba(134,176,115,.12); border-color: #6ee7b7; }
+.region-card--red     { background: rgba(224,112,90,.12); border-color: rgba(224,112,90,.32); }
 
 .region-card__icon {
   font-size: 1.1rem;
   width: 36px; height: 36px;
   border-radius: var(--radius-sm);
-  background: rgba(255,255,255,.8);
+  background: rgba(var(--scrim-rgb), .82);
   display: flex; align-items: center; justify-content: center;
   box-shadow: var(--shadow-xs);
   flex-shrink: 0;
@@ -627,8 +601,8 @@
 }
 
 .obj-tag:hover {
-  border-color: #8C6239;
-  background: #fff7ed;
+  border-color: var(--brass-deep);
+  background: rgba(201,169,110,.10);
   transform: translateY(-2px) scale(1.03);
   box-shadow: 0 3px 10px rgba(140,98,57,.1);
 }
@@ -637,7 +611,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #8C6239;
+  background: var(--brass-deep);
   flex-shrink: 0;
 }
 
@@ -665,10 +639,10 @@
   font-size: .72rem; font-weight: 700;
   text-transform: uppercase; letter-spacing: .1em;
   color: var(--primary);
-  background: linear-gradient(135deg, var(--primary-light), rgba(107,79,58,.06));
+  background: linear-gradient(135deg, var(--primary-light), rgba(201,169,110,0.096));
   padding: .35rem 1rem; border-radius: 999px;
   margin-bottom: .85rem;
-  border: 1px solid rgba(107,79,58,.1);
+  border: 1px solid rgba(201,169,110,0.16);
 }
 
 /* ── Validation messages ────────────────────────────── */
@@ -681,14 +655,14 @@
   animation: fadeUp .35s ease both;
 }
 .validation-message.success {
-  background: #f0fdf4;
+  background: rgba(134,176,115,.12);
   color: #166534;
-  border: 1px solid #bbf7d0;
+  border: 1px solid rgba(134,176,115,.22);
 }
 .validation-message.error {
-  background: #fef2f2;
+  background: rgba(224,112,90,.12);
   color: var(--danger);
-  border: 1px solid #fecaca;
+  border: 1px solid rgba(224,112,90,.32);
 }
 
 @keyframes fadeUp {
@@ -740,9 +714,9 @@
   animation: dropPulse 0.7s ease;
 }
 @keyframes dropPulse {
-  0%   { box-shadow: 0 0 0 0 rgba(107,79,58,.15); }
-  70%  { box-shadow: 0 0 0 14px rgba(107,79,58,0); }
-  100% { box-shadow: 0 0 0 0 rgba(107,79,58,0); }
+  0%   { box-shadow: 0 0 0 0 rgba(201,169,110,0.24); }
+  70%  { box-shadow: 0 0 0 14px rgba(201,169,110,0); }
+  100% { box-shadow: 0 0 0 0 rgba(201,169,110,0); }
 }
 
 /* Preview card hover */
@@ -761,12 +735,12 @@
 .tips-card:hover {
   box-shadow: var(--shadow-md);
   transform: translateY(-3px);
-  border-color: rgba(107,79,58,.08);
+  border-color: rgba(201,169,110,0.128);
 }
 
 /* Analyze button glow */
 #analyze-btn:not(:disabled):hover {
-  box-shadow: 0 0 0 5px rgba(107,79,58,.12), 0 6px 20px rgba(107,79,58,.2);
+  box-shadow: 0 0 0 5px rgba(201,169,110,0.192), 0 6px 20px rgba(201,169,110,0.32);
 }
 
 /* Result cards hover lift */
@@ -775,8 +749,8 @@
 }
 .result-card:hover {
   transform: translateY(-5px);
-  box-shadow: 0 14px 35px rgba(0,0,0,.07);
-  border-color: rgba(107,79,58,.08);
+  box-shadow: 0 14px 35px rgba(0,0,0,0.182);
+  border-color: rgba(201,169,110,0.128);
 }
 
 /* Result image zoom on hover */
@@ -805,5 +779,394 @@
 
 /* Rescan button hover glow */
 #rescan-btn:hover {
-  box-shadow: 0 0 0 4px rgba(107,79,58,.1);
+  box-shadow: 0 0 0 4px rgba(201,169,110,0.16);
 }
+
+/* ── Open-floor space analysis card ────────────────── */
+.space-analysis-card {
+  margin: 1.5rem 0 0.5rem;
+  padding: 1.15rem 1.35rem;
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--radius-md, 12px);
+  background: var(--surface);
+}
+.space-analysis-card__badge {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: #8a5a2b;
+  background: var(--espresso-800);
+  border-radius: 999px;
+  padding: .22rem .7rem;
+  margin-bottom: .55rem;
+}
+.space-analysis-card__badge--ok {
+  color: var(--success);
+  background: rgba(134,176,115,.12);
+}
+.space-analysis-card__dims {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--neutral-900);
+  margin: 0 0 .4rem;
+}
+.space-analysis-card__err {
+  font-weight: 500;
+  font-size: .9rem;
+  color: var(--neutral-500);
+}
+.space-analysis-card__msg {
+  margin: 0;
+  font-size: .95rem;
+  line-height: 1.55;
+  color: var(--neutral-500);
+}
+
+/* ── Staged furniture in the user's room ───────────── */
+.staged-section {
+  margin: 2.25rem 0 0.5rem;
+}
+.staged-hero {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--neutral-200);
+  border-radius: var(--radius-md, 12px);
+  overflow: visible;
+}
+.staged-hero.hidden {
+  display: none;
+}
+.staged-stage-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  background: var(--espresso-800);
+}
+.staged-stage {
+  position: relative;
+  overflow: hidden;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
+  line-height: 0;
+  background: var(--espresso-800);
+  touch-action: none;
+}
+.staged-stage__room {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: min(72vh, 740px);
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+/* 3D layer — covers the room photo exactly so the solved camera lines the
+   model up with the floor. Transparent, so the photo shows through. */
+.staged-model3d {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  background-color: transparent;
+  --poster-color: transparent;
+  touch-action: none;
+}
+.staged-model3d[hidden] {
+  display: none !important;
+}
+/* Sits above the 3D layer: these are the photo's own pixels, reinstated over
+   the model wherever the room stands in front of it. Pointer events pass
+   through so the viewer below stays interactive. */
+.staged-stage__occlusion {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  pointer-events: none;
+}
+.staged-stage__occlusion[hidden] {
+  display: none !important;
+}
+.staged-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem 0;
+  position: relative;
+  z-index: 20;
+}
+.staged-toolbar .btn {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.staged-hero__meta {
+  padding: 0.95rem 1.15rem 1.1rem;
+}
+.staged-hero__row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.staged-hero__meta h3 {
+  font-size: 1.05rem;
+  margin: 0 0 .25rem;
+  color: var(--neutral-900);
+}
+.staged-hero__meta p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--neutral-500);
+}
+.staged-hero__price {
+  margin-top: .35rem !important;
+  font-size: 1.05rem !important;
+  font-weight: 800;
+  color: var(--primary) !important;
+}
+#staged-add-cart {
+  flex-shrink: 0;
+  pointer-events: auto;
+  cursor: pointer;
+}
+#staged-add-cart.in-cart {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--bone);
+}
+.staged-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+}
+.staged-thumb {
+  width: 118px;
+  height: 88px;
+  padding: 0;
+  border: 2px solid var(--neutral-200);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  cursor: pointer;
+}
+.staged-thumb.is-active {
+  border-color: var(--success);
+}
+.staged-thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--espresso-800);
+}
+.staged-card__badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--success);
+  background: rgba(134,176,115,.12);
+  border-radius: 999px;
+  padding: .18rem .55rem;
+  margin-bottom: .4rem;
+}
+
+/* =====================================================
+   SCAN FILTERS — room, furniture type, budget
+   All three are required, so they are grouped into one panel with a single
+   status line rather than three separate validation messages.
+===================================================== */
+
+.scan-filters {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
+  padding: 1.6rem 1.75rem 1.4rem;
+  margin-bottom: 1.75rem;
+  box-shadow: var(--shadow-md);
+}
+
+.scan-filters__head { margin-bottom: 1.2rem; }
+.scan-filters__head h3 {
+  font-size: 1.05rem; font-weight: 750; letter-spacing: -.01em;
+  color: var(--neutral-900); margin-bottom: .25rem;
+}
+.scan-filters__head p { font-size: .86rem; color: var(--neutral-500); }
+
+.scan-filters__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+@media (max-width: 760px) {
+  .scan-filters__grid { grid-template-columns: 1fr; }
+}
+
+.scan-field { display: flex; flex-direction: column; gap: .45rem; }
+.scan-field label {
+  font-size: .74rem; font-weight: 700; letter-spacing: .07em;
+  text-transform: uppercase; color: var(--brass);
+}
+.scan-field select {
+  width: 100%;
+  padding: .7rem .9rem;
+  font-family: inherit; font-size: .9rem;
+  color: var(--bone);
+  background: var(--surface-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: border-color var(--transition), box-shadow var(--transition),
+              opacity var(--transition);
+}
+.scan-field select:hover:not(:disabled) { border-color: rgba(201,169,110,.34); }
+.scan-field select:focus {
+  outline: none;
+  border-color: var(--brass);
+  box-shadow: 0 0 0 3px rgba(201,169,110,.16);
+}
+/* A dependent control reads as waiting rather than broken. */
+.scan-field select:disabled { opacity: .5; cursor: not-allowed; }
+/* Filled fields are marked, so three greens say "ready" at a glance. */
+.scan-field select:valid:not([value=""]) { border-color: rgba(201,169,110,.28); }
+
+/* ── Colour swatches ────────────────────────────────
+   Built from colours the chosen furniture type actually comes in, so the
+   row appears only once a type is picked and never offers a dead end. */
+.scan-colors {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--line);
+}
+.scan-colors[hidden] { display: none !important; }
+.scan-colors > label {
+  display: block;
+  margin-bottom: .6rem;
+  font-size: .78rem; font-weight: 600; letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--bone-dim);
+}
+.scan-colors > label span {
+  text-transform: none; letter-spacing: 0;
+  font-weight: 500; color: var(--bone-faint);
+}
+.scan-colors__row { display: flex; flex-wrap: wrap; gap: .45rem; }
+.scan-color {
+  display: inline-flex; align-items: center; gap: .45rem;
+  padding: .4rem .8rem;
+  font-family: inherit; font-size: .8rem; font-weight: 500;
+  color: var(--bone-dim);
+  background: var(--espresso-900);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast),
+              background var(--transition-fast);
+}
+.scan-color:hover:not(.is-active) {
+  color: var(--bone);
+  border-color: rgba(201,169,110,.35);
+}
+.scan-color.is-active {
+  color: var(--bone);
+  background: var(--espresso-700);
+  border-color: var(--brass);
+}
+/* Ringed, because several swatches are near-white and would otherwise
+   vanish into the chip's own background. */
+.scan-color__chip {
+  width: 15px; height: 15px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.35), 0 0 0 1px rgba(var(--tint-rgb), .18);
+}
+.scan-color__count { color: var(--bone-faint); font-size: .72rem; }
+
+/* ── Room readout: what the scan measured ───────────── */
+.room-readout { margin: 0 0 2rem; }
+.room-readout__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: .75rem;
+}
+.room-readout__tile {
+  display: flex; flex-direction: column; gap: .2rem;
+  padding: .9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md, 12px);
+}
+.room-readout__label { font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--bone-faint); }
+.room-readout__value { font-size: 1.15rem; font-weight: 600; color: var(--bone); }
+.room-readout__note  { font-size: .76rem; color: var(--bone-faint); }
+.room-readout__swatches { display: flex; gap: .35rem; margin: .15rem 0; }
+.room-readout__swatch {
+  width: 26px; height: 26px; border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,.35), 0 0 0 1px rgba(var(--tint-rgb), .18);
+}
+.room-readout__scale { margin: .75rem 0 0; font-size: .8rem; color: var(--bone-faint); }
+
+/* ── No recommendations matched ─────────────────────── */
+.recs-empty {
+  grid-column: 1 / -1;
+  display: flex; flex-direction: column; align-items: center;
+  gap: .5rem;
+  padding: 3rem 1.5rem;
+  text-align: center;
+  background: var(--surface);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-lg, 16px);
+}
+.recs-empty svg { width: 34px; height: 34px; color: var(--brass); opacity: .75; }
+.recs-empty__title { margin: 0; font-size: 1rem; font-weight: 600; color: var(--bone); }
+.recs-empty__hint  { margin: 0; font-size: .84rem; color: var(--bone-faint); }
+
+.scan-filters__status {
+  margin-top: 1.1rem;
+  font-size: .84rem;
+  color: var(--neutral-500);
+  display: flex; align-items: center; gap: .45rem;
+}
+.scan-filters__status::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--bone-faint);
+  transition: background var(--transition), box-shadow var(--transition);
+}
+.scan-filters__status.is-ready { color: var(--success); }
+.scan-filters__status.is-ready::before {
+  background: var(--success);
+  box-shadow: 0 0 0 3px rgba(134,176,115,.20);
+}
+
+/* ── Good / bad feedback on a recommendation ─────────── */
+.fb {
+  display: flex; align-items: center; gap: .5rem; flex-wrap: wrap;
+  padding: .6rem 1rem .9rem;
+}
+.fb__label { font-size: .74rem; color: var(--bone-faint); margin-right: auto; }
+.fb__btn {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .35rem .7rem;
+  font: inherit; font-size: .78rem; font-weight: 600;
+  color: var(--bone-soft, var(--bone));
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.fb__btn:hover { border-color: var(--brass); color: var(--bone); }
+.fb__btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.fb__btn--up.is-active   { background: rgba(72,160,96,.18); border-color: #48a060; color: #48a060; }
+.fb__btn--down.is-active { background: rgba(200,80,70,.18); border-color: #c85046; color: #c85046; }
+.fb-slot .fb { padding: 0; margin-bottom: .6rem; justify-content: flex-end; }
+.fb-slot .fb__label { display: none; }

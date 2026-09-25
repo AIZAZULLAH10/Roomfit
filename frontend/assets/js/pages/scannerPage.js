@@ -4,13 +4,19 @@
  */
 
 import { uploadImage } from "../api/uploadApi.js";
-import { fetchCategories } from "../api/productsApi.js";
+import { fetchCategories, fetchSubcategories, fetchColors } from "../api/productsApi.js";
 import { ApiError } from "../api/apiClient.js";
 import { toast, toastError, toastSuccess } from "../components/toast.js";
 import { productCard, initCartButtons } from "../components/productCard.js";
+import { bindModel3dStage, fitStageToImage, isPoseUsable } from "../components/model3dStage.js?v=6";
+import { cart } from "../components/cart.js";
+import { feedbackBarHTML, setFeedbackContext, syncFeedbackBars } from "../components/feedbackBar.js?v=1";
+import { API_BASE } from "../../../config.js";
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_BYTES = 10 * 1024 * 1024;
+const CART_ADD_HTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 01-8 0"/></svg> Add to Cart`;
+const CART_ADDED_HTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg> Added`;
 
 export function initScannerPage() {
   // Inject upload area and preview
@@ -29,23 +35,144 @@ export function initScannerPage() {
   const analyzeBtn = document.getElementById("analyze-btn");
   const rescanBtn = document.getElementById("rescan-btn");
   const categorySelect = document.getElementById("furniture-category");
+  const typeSelect     = document.getElementById("furniture-type");
+  const budgetSelect   = document.getElementById("budget-select");
+  const filtersStatus  = document.getElementById("scan-filters-status");
 
   if (!dropzone || !fileInput || !analyzeBtn) return;
 
   let selectedFile = null;
 
-  // ── Load furniture categories into the dropdown (selection required) ─────
+  // ── Filters ─────────────────────────────────────────
+  //
+  // Room, furniture type and budget are all required. The analysis is shaped
+  // by them — the recommender filters on type and price rather than scoring
+  // them — so a scan without one would return pieces the shopper then has to
+  // sift through by hand.
+
+  /** Is everything needed to run a scan present? */
+  function _readyToScan() {
+    return Boolean(
+      selectedFile && categorySelect?.value && typeSelect?.value && budgetSelect?.value,
+    );
+  }
+
+  /** Enable the button only when it would work, and say what is missing. */
+  function _refreshScanState() {
+    const missing = [];
+    if (!categorySelect?.value) missing.push("a room type");
+    if (!typeSelect?.value) missing.push("a furniture type");
+    if (!budgetSelect?.value) missing.push("a budget");
+    if (!selectedFile) missing.push("a room photo");
+
+    analyzeBtn.disabled = missing.length > 0;
+    if (filtersStatus) {
+      filtersStatus.textContent = missing.length
+        ? `Still needed: ${missing.join(", ")}.`
+        : "Ready to scan.";
+      filtersStatus.classList.toggle("is-ready", missing.length === 0);
+    }
+  }
+
   if (categorySelect) {
     fetchCategories()
       .then((cats) => {
         categorySelect.innerHTML =
-          `<option value="" disabled selected>Select a furniture category…</option>` +
+          `<option value="" disabled selected>Select a room…</option>` +
           cats.map((c) => `<option value="${_esc(c)}">${_esc(c)}</option>`).join("");
       })
       .catch(() => {
-        categorySelect.innerHTML = `<option value="" disabled selected>Could not load categories</option>`;
-      });
+        categorySelect.innerHTML = `<option value="" disabled selected>Could not load rooms</option>`;
+      })
+      .finally(_refreshScanState);
   }
+
+  /**
+   * Furniture types depend on the room, so the list is fetched per room
+   * rather than being a fixed set. Offering "Coffee Table" inside Bedroom
+   * would be a choice that returns nothing.
+   */
+  async function _loadTypes(category) {
+    if (!typeSelect) return;
+    typeSelect.disabled = true;
+    typeSelect.innerHTML = `<option value="">Loading…</option>`;
+    try {
+      const types = await fetchSubcategories(category);
+      if (!types.length) {
+        typeSelect.innerHTML = `<option value="">Nothing available in this room</option>`;
+        return;
+      }
+      typeSelect.innerHTML =
+        `<option value="" disabled selected>Select a furniture type…</option>` +
+        types.map((t) =>
+          `<option value="${_esc(t.value)}">${_esc(t.label)} (${t.count})</option>`).join("");
+      typeSelect.disabled = false;
+    } catch {
+      typeSelect.innerHTML = `<option value="">Could not load types</option>`;
+    } finally {
+      _refreshScanState();
+    }
+  }
+
+  // ── Colour ──────────────────────────────────────────
+  //
+  // Optional, and built from colours the chosen furniture type actually
+  // comes in. A fixed palette would offer blue over a catalogue with no
+  // blue furniture, so every swatch here returns something.
+  const colorsWrap = document.getElementById("scan-colors");
+  const colorsRow  = document.getElementById("scan-colors-row");
+  let selectedColor = "";
+
+  async function _loadColors(category, subcategory) {
+    selectedColor = "";
+    if (!colorsWrap || !colorsRow) return;
+    if (!category || !subcategory) {
+      colorsWrap.hidden = true;
+      colorsRow.innerHTML = "";
+      return;
+    }
+    const colors = await fetchColors(category, subcategory);
+    // One colour is not a choice — showing a single swatch that changes
+    // nothing would just be another thing to click.
+    if (colors.length < 2) {
+      colorsWrap.hidden = true;
+      colorsRow.innerHTML = "";
+      return;
+    }
+    colorsRow.innerHTML =
+      `<button type="button" class="scan-color is-active" data-color=""
+               role="radio" aria-checked="true">Any colour</button>` +
+      colors.map((c) => `
+        <button type="button" class="scan-color" data-color="${_esc(c.value)}"
+                role="radio" aria-checked="false"
+                title="${_esc(c.label)} — ${c.count} available">
+          <span class="scan-color__chip" style="background:${_esc(c.hex)}"></span>
+          ${_esc(c.label)} <span class="scan-color__count">${c.count}</span>
+        </button>`).join("");
+    colorsWrap.hidden = false;
+
+    colorsRow.querySelectorAll(".scan-color").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedColor = btn.dataset.color || "";
+        colorsRow.querySelectorAll(".scan-color").forEach((b) => {
+          const on = b === btn;
+          b.classList.toggle("is-active", on);
+          b.setAttribute("aria-checked", String(on));
+        });
+      });
+    });
+  }
+
+  categorySelect?.addEventListener("change", () => {
+    _loadTypes(categorySelect.value);
+    _loadColors(categorySelect.value, "");
+    _refreshScanState();
+  });
+  typeSelect?.addEventListener("change", () => {
+    _loadColors(categorySelect?.value, typeSelect.value);
+    _refreshScanState();
+  });
+  budgetSelect?.addEventListener("change", _refreshScanState);
 
   // ── File selection ─────────────────────────────────
   fileInput.addEventListener("change", (e) => _selectFile(e.target.files[0]));
@@ -74,7 +201,7 @@ export function initScannerPage() {
       return;
     }
     selectedFile = file;
-    analyzeBtn.disabled = false;
+    _refreshScanState();
     const reader = new FileReader();
     reader.onload = (ev) => {
       preview.src = ev.target.result;
@@ -96,31 +223,45 @@ export function initScannerPage() {
 
   // ── Analyze ─────────────────────────────────────────
   analyzeBtn.addEventListener("click", async () => {
-    const category = categorySelect?.value || "";
-    if (!category) {
-      toastError("Please select a furniture category first.");
-      categorySelect?.focus();
+    if (!_readyToScan()) {
+      // The button is disabled in this state, so this only runs if something
+      // re-enabled it; the message still has to say what is wrong.
+      toastError("Choose a room, a furniture type and a budget first.");
+      (!categorySelect?.value ? categorySelect
+        : !typeSelect?.value ? typeSelect
+        : budgetSelect)?.focus();
       return;
     }
-    if (!selectedFile) {
-      toastError("Please select a room image first.");
-      return;
-    }
+    const category = categorySelect.value;
+    const subcategory = typeSelect.value;
+    const maxPrice = Number(budgetSelect.value);
 
     document.getElementById("results-section")?.classList.add("hidden");
+    _showMsg("Analysing your room photo — this can take about 30 seconds…", "success");
     _setLoading(true, analyzeBtn);
 
     try {
-      const result = await uploadImage(selectedFile, category);
-      _renderResults(result, preview.src, category);
-      toastSuccess("Room analysis complete!");
+      const color = selectedColor;
+      const result = await uploadImage(selectedFile, category, { subcategory, maxPrice, color });
+      _renderResults(result, preview.src, category, { subcategory, color, maxPrice });
+      const found = (result.scene_analysis?.recommendations || []).length;
+      if (found) {
+        toastSuccess("Room analysis complete!");
+      } else {
+        // The analysis itself succeeded; it is the shopper's constraints that
+        // matched nothing, and saying so is more use than "complete".
+        toastError(_emptyReason(
+          { subcategory, color, maxPrice }, result.scene_analysis?.recommendation_filter || {},
+        ));
+      }
     } catch (err) {
       document.getElementById("results-section")?.classList.add("hidden");
-      toastError(
+      const msg =
         err instanceof ApiError
           ? err.message
-          : "Unexpected error — check console.",
-      );
+          : "Unexpected error — check console.";
+      _showMsg(msg, "error");
+      toastError(msg);
       console.error(err);
     } finally {
       _setLoading(false, analyzeBtn);
@@ -128,13 +269,58 @@ export function initScannerPage() {
   });
 }
 
+/**
+ * Why a scan returned nothing, in the shopper's own terms.
+ *
+ * Colour is named first when one was picked, because the colour swatches
+ * only ever offer colours that exist in that furniture type — so a colour
+ * that comes back empty means it was the budget that ruled the rest out,
+ * and saying both is what makes the result actionable.
+ */
+/**
+ * The real reason a scan came back empty, for the toast and the results panel.
+ * Budget advice is only right when nothing was removed for the room itself:
+ * telling someone with "Any budget" to raise it is wrong when every piece was
+ * too big for the floor or clashed with the light.
+ */
+function _emptyReason(filters, f = {}) {
+  const clashed = (f.removed_lighting || 0) + (f.removed_colour || 0);
+  // Stock and size are checked before the colour clash. The colour gate removes
+  // a few pieces in almost every room, so testing it first made it the stated
+  // reason even when the page was really emptied by stock or by the floor —
+  // sending the shopper to change a colour that was never the problem.
+  if (f.out_of_stock) {
+    const type = (filters.subcategory || "furniture").replace(/_/g, " ");
+    return `${type.replace(/^./, (c) => c.toUpperCase())} matching your choices ${f.out_of_stock === 1 ? "is" : "are"} out of stock right now.`;
+  }
+  if (f.removed_size) {
+    const type = (filters.subcategory || "furniture").replace(/_/g, " ");
+    return `No ${type} fits the empty floor in this photo.`;
+  }
+  if (clashed) return "Nothing in stock suits this room's colours and lighting.";
+  return _noMatchMessage(filters);
+}
+
+function _noMatchMessage({ subcategory, color, maxPrice }) {
+  const type = (subcategory || "furniture").replace(/_/g, " ");
+  const budget = maxPrice && maxPrice < 99999999
+    ? ` under Rs. ${Number(maxPrice).toLocaleString("en-PK")}`
+    : "";
+  if (color) {
+    return `No ${color.toLowerCase()} ${type} available${budget}. ` +
+           `Try another colour or raise the budget.`;
+  }
+  return `No ${type} available${budget}. Try raising the budget.`;
+}
+
 // ── Render results ─────────────────────────────────────────────────────────
-function _renderResults(r, previewSrc, category) {
+function _renderResults(r, previewSrc, category, filters = {}) {
+  setFeedbackContext(r.upload_id);
   const section = document.getElementById("results-section");
   section.classList.remove("hidden");
 
-  // Show the user's own uploaded photo, unmodified — no AI overlay/annotations.
-  document.getElementById("original-image").src = previewSrc;
+  const originalImg = document.getElementById("original-image");
+  if (originalImg) originalImg.src = previewSrc;
 
   const titleEl = document.getElementById("recommendations-title");
   if (titleEl) {
@@ -143,9 +329,20 @@ function _renderResults(r, previewSrc, category) {
       : "Recommended Furniture For This Room";
   }
 
+  const subtitle = document.getElementById("results-subtitle");
+  if (subtitle) {
+    subtitle.textContent = "Catalog products placed on your uploaded photo.";
+  }
+
   const scene = r.scene_analysis || { step1: {}, step2: {}, step3: {}, items: [], timings: {}, recommendations: [] };
 
-  _renderRecommendations(scene.recommendations || []);
+  _renderRoomReadout(scene);
+  _renderStagedPreviews(
+    scene.recommendations || [], r.original_image_url, previewSrc, scene.camera_pose,
+  );
+  _bindFloorDebugToggle(scene.floor_debug_url);
+  _applyOcclusionLayer(scene.occlusion_url);
+  _renderRecommendations(scene.recommendations || [], filters, scene.recommendation_filter || {});
 
   section.scrollIntoView({ behavior: "smooth" });
 
@@ -154,22 +351,433 @@ function _renderResults(r, previewSrc, category) {
 }
 
 
+// ── Furniture composited into a copy of the room photo ────────────────────
+const IMG_PLACEHOLDER = "data:image/svg+xml," + encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="240" height="180" viewBox="0 0 24 24" fill="#f4f4f4" stroke="#c4b8ae" stroke-width="1.15">
+    <rect x="3" y="3" width="18" height="18" rx="2" fill="#f4f4f4"/>
+    <circle cx="8.5" cy="8.5" r="1.5"/>
+    <polyline points="21 15 16 10 5 21"/>
+  </svg>`
+);
+
+function _processedUrl(path) {
+  if (!path) return "";
+  if (path.startsWith("http") || path.startsWith("data:") || path.startsWith("blob:")) return path;
+  return `${API_BASE}${path}`;
+}
+
+function _catalogUrl(p) {
+  const rel = String(p?.image_url || "").replace(/^\.\//, "");
+  if (!rel) return "";
+  if (/^https?:/i.test(rel) || rel.startsWith("data:")) return rel;
+  if (rel.startsWith("/")) return _processedUrl(rel);
+  return `../${rel}`;
+}
+
+function _setImg(img, urls) {
+  if (!img) return;
+  const queue = [...new Set((urls || []).filter(Boolean))];
+  const next = () => {
+    const url = queue.shift();
+    if (!url) {
+      img.onerror = null;
+      img.src = IMG_PLACEHOLDER;
+      return;
+    }
+    img.onerror = next;
+    img.src = url;
+  };
+  next();
+}
+
+function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cameraPose) {
+  const section = document.getElementById("staged-section");
+  const hero = document.getElementById("staged-hero");
+  const roomImg = document.getElementById("staged-room-img");
+  const heroTitle = document.getElementById("staged-hero-title");
+  const heroDims = document.getElementById("staged-hero-dims");
+  const heroPrice = document.getElementById("staged-hero-price");
+  const thumbs = document.getElementById("staged-thumbs");
+  const caption = document.getElementById("staged-caption");
+  if (!section || !hero || !roomImg || !thumbs) return;
+
+  const staged = (recommendations || []).filter((p) => p.image_url);
+  if (!staged.length) {
+    section.classList.add("hidden");
+    hero.classList.add("hidden");
+    thumbs.innerHTML = "";
+    return;
+  }
+
+  section.classList.remove("hidden");
+  hero.classList.remove("hidden");
+
+  const model3d = _rebuildModel3dStage(cameraPose);
+  const roomFallbacks = [previewSrc, _processedUrl(originalRoomUrl)];
+  if (caption) {
+    caption.textContent = model3d
+      ? (cameraPose?.source === "marker"
+          ? "Marker detected — placed in 3D at measured scale. Use the buttons to rotate."
+          : "Placed in 3D on your floor (estimated scale). Use the buttons to rotate.")
+      : "Showing catalog images — no floor area could be measured in this photo.";
+  }
+
+  const show = (p) => {
+    if (heroTitle) heroTitle.textContent = p.name;
+    if (heroDims) {
+      heroDims.textContent = (p.width_cm && p.depth_cm)
+        ? `${p.width_cm} × ${p.depth_cm} cm`
+        : "";
+    }
+    if (heroPrice) {
+      heroPrice.textContent = p.price != null
+        ? `Rs. ${Number(p.price).toLocaleString("en-PK")}`
+        : "";
+    }
+    _syncStagedCartButton(p);
+    const fbSlot = document.getElementById("staged-feedback");
+    if (fbSlot) { fbSlot.innerHTML = feedbackBarHTML(p.id); syncFeedbackBars(fbSlot); }
+    thumbs.querySelectorAll(".staged-thumb").forEach((btn) => {
+      btn.classList.toggle("is-active", btn.dataset.id === String(p.id));
+    });
+
+    // The room photo is the backdrop; the mesh is rendered over it in 3D.
+    const fit = () => fitStageToImage(document.getElementById("staged-stage"), roomImg);
+    roomImg.onload = fit;
+    roomImg.alt = "Your room";
+    roomImg.dataset.roomSrc = roomFallbacks.find(Boolean) || '';
+    _setImg(roomImg, roomFallbacks);
+    if (roomImg.complete && roomImg.naturalWidth) fit();
+
+    if (!model3d || !p.model_url || p.oversized) {
+      // No pose, or no mesh for this product — show the catalog image alone
+      // rather than compositing something that cannot be placed correctly.
+      // Oversized takes the same path: it is larger than the floor we believe
+      // is free, so standing it in the room would draw it over the furniture
+      // already there, which is exactly what reads as broken.
+      model3d?.hide();
+      return;
+    }
+    model3d.load(p).then((ok) => {
+      if (!ok) model3d.hide();
+    });
+  };
+
+  thumbs.innerHTML = staged.map((p, i) => `
+    <button type="button" class="staged-thumb${i === 0 ? " is-active" : ""}" data-id="${p.id}" aria-label="${_esc(p.name)}">
+      <img alt="${_esc(p.name)}" />
+    </button>`).join("");
+
+  thumbs.querySelectorAll(".staged-thumb").forEach((btn, i) => {
+    const p = staged[i];
+    _setImg(btn.querySelector("img"), [_catalogUrl(p)]);
+    btn.addEventListener("click", () => show(p));
+  });
+  show(staged[0]);
+  _bindToolbarButtons();
+  _bindStagedCartButton();
+  _bindStageResize();
+}
+
+let _model3dCtl = null;
+let _floorDebugUrl = null;
+
+/**
+ * Diagnostic view: the 1m grid the backend drew on the solved floor.
+ * Without a marker the camera pose rests on assumptions, and a wrong floor
+ * plane looks much like a right one in the final render — this shows it.
+ */
+function _bindFloorDebugToggle(url) {
+  const btn = document.getElementById('staged-floor-debug');
+  const roomImg = document.getElementById('staged-room-img');
+  if (!btn || !roomImg) return;
+  _floorDebugUrl = url || null;
+  btn.hidden = !_floorDebugUrl;
+  if (!_floorDebugUrl) return;
+  if (btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  btn.addEventListener('click', () => {
+    const showing = btn.dataset.showing === '1';
+    const viewer = document.querySelector('.staged-model3d');
+    const occl = document.getElementById('staged-occlusion');
+    if (showing) {
+      btn.dataset.showing = '0';
+      btn.textContent = 'Show floor grid';
+      if (viewer) viewer.hidden = false;
+      if (occl && occl.dataset.available === '1') occl.hidden = false;
+      _setImg(roomImg, [roomImg.dataset.roomSrc].filter(Boolean));
+    } else {
+      btn.dataset.showing = '1';
+      btn.textContent = 'Hide floor grid';
+      // The model would sit on top of the grid it is meant to be checked
+      // against, so it is hidden while the diagnostic is up.
+      if (viewer) viewer.hidden = true;
+      if (occl) occl.hidden = true;
+      _setImg(roomImg, [_processedUrl(_floorDebugUrl)]);
+    }
+  });
+}
+/**
+ * Reinstate the parts of the photo that stand in front of the furniture.
+ *
+ * The 3D viewer composites over the room photo, so without this the model is
+ * drawn on top of everything — including furniture nearer the camera than the
+ * spot it is standing on. The backend cuts those pixels out of the photo by
+ * depth; putting them back above the viewer restores the ordering.
+ *
+ * Null url means depth was unavailable, and the model renders in front as it
+ * did before — wrong, but no worse than it was.
+ */
+function _applyOcclusionLayer(url) {
+  const layer = document.getElementById('staged-occlusion');
+  if (!layer) return;
+  if (!url) {
+    layer.hidden = true;
+    layer.removeAttribute('src');
+    layer.dataset.available = '0';
+    return;
+  }
+  layer.dataset.available = '1';
+  layer.src = _processedUrl(url);
+  layer.hidden = false;
+}
+
+let _stageResizeBound = false;
+
+/** The pose is per-photo, so the 3D stage is rebuilt on every analysis. */
+function _rebuildModel3dStage(cameraPose) {
+  _model3dCtl?.destroy();
+  _model3dCtl = null;
+  if (!isPoseUsable(cameraPose)) return null;
+  try {
+    _model3dCtl = bindModel3dStage({
+      stageEl: document.getElementById("staged-stage"),
+      pose: cameraPose,
+    });
+  } catch (err) {
+    console.error("3D stage init failed", err);
+    _model3dCtl = null;
+  }
+  return _model3dCtl;
+}
+
+/** The stage currently showing the product, if any. */
+function _activeStage() {
+  const viewer = document.querySelector(".staged-model3d");
+  return _model3dCtl && viewer && !viewer.hidden ? _model3dCtl : null;
+}
+
+function _bindStageResize() {
+  if (_stageResizeBound) return;
+  _stageResizeBound = true;
+  window.addEventListener("resize", () => {
+    const roomImg = document.getElementById("staged-room-img");
+    const stageEl = document.getElementById("staged-stage");
+    fitStageToImage(stageEl, roomImg);
+    _model3dCtl?.relayout?.();
+  });
+}
+
+function _bindToolbarButtons() {
+  // Resolved per click, not captured: the same toolbar drives the 2D sprite
+  // or the 3D model depending on which one is on screen for this product.
+  const actions = [
+    ["staged-rot-left", (s) => s?.rotate(-30)],
+    ["staged-rot-right", (s) => s?.rotate(30)],
+    ["staged-reset", (s) => s?.reset()],
+  ];
+  for (const [id, run] of actions) {
+    const btn = document.getElementById(id);
+    if (!btn || btn.dataset.bound) continue;
+    btn.dataset.bound = "1";
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      run(_activeStage());
+    });
+  }
+}
+
+function _cartProduct(p) {
+  return {
+    id: p.id,
+    name: p.name,
+    category: p.category,
+    subcategory: p.subcategory,
+    price: p.price,
+    image_url: _catalogUrl(p),
+    width_cm: p.width_cm,
+    depth_cm: p.depth_cm,
+    height_cm: p.height_cm,
+  };
+}
+
+function _syncStagedCartButton(p) {
+  const btn = document.getElementById("staged-add-cart");
+  if (!btn || !p) return;
+  const inCart = cart.has(p.id);
+  btn.dataset.id = String(p.id);
+  btn.dataset.product = encodeURIComponent(JSON.stringify(_cartProduct(p)));
+  btn.classList.toggle("in-cart", inCart);
+  btn.innerHTML = inCart ? CART_ADDED_HTML : CART_ADD_HTML;
+}
+
+function _bindStagedCartButton() {
+  const btn = document.getElementById("staged-add-cart");
+  if (!btn || btn.dataset.bound) return;
+  btn.dataset.bound = "1";
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const raw = btn.dataset.product;
+    if (!raw) return;
+    try {
+      const product = JSON.parse(decodeURIComponent(raw));
+      if (cart.has(product.id)) return;
+      cart.add(product);
+      btn.classList.add("in-cart");
+      btn.innerHTML = CART_ADDED_HTML;
+      toastSuccess(`${product.name ?? "Product"} added to cart!`);
+    } catch (err) {
+      console.error("Cart error", err);
+    }
+  });
+}
+
+// ── What the scan measured ─────────────────────────────────────────────────
+/**
+ * Floor, free space, light and palette, in one strip above the results.
+ *
+ * The area figures come from the solved floor plane, so they are only as
+ * exact as the scale. With an ArUco marker that scale is measured; without
+ * one it rests on an assumed camera height, and the readout says so instead
+ * of showing a bare number that looks surveyed.
+ */
+function _renderRoomReadout(scene) {
+  const el = document.getElementById("room-readout");
+  if (!el) return;
+  const fs = scene.free_space;
+  const rs = scene.room_style;
+  if (!fs && !rs) { el.classList.add("hidden"); return; }
+
+  const m2 = (v) => `${Number(v).toFixed(1)} m²`;
+  const tiles = [];
+
+  if (fs) {
+    if (fs.floor_area_m2 > 0) {
+      tiles.push(["Floor visible", m2(fs.floor_area_m2), "at least, floor under furniture is hidden"]);
+      tiles.push(["Free", m2(fs.total_area_m2), `${Math.round(fs.free_pct)}% of the floor`]);
+      tiles.push(["Occupied", m2(fs.occupied_area_m2), "furniture and walkways"]);
+    } else {
+      tiles.push(["Free floor", m2(fs.total_area_m2), "open floor you can place on"]);
+    }
+    tiles.push([
+      "Largest piece that fits",
+      `${(fs.max_width_m * 100).toFixed(0)} × ${(fs.max_depth_m * 100).toFixed(0)} cm`,
+      "biggest clear rectangle",
+    ]);
+  }
+
+  if (rs) {
+    const lum = rs.luminance;
+    const light = lum < 0.40 ? "Dim" : lum > 0.68 ? "Bright" : "Balanced";
+    const tone = rs.warmth > 0.08 ? "warm" : rs.warmth < -0.08 ? "cool" : "neutral";
+    tiles.push(["Room light", `${light}, ${tone}`, `${Math.round(lum * 100)}% brightness`]);
+  }
+
+  const swatches = (rs?.palette || [])
+    .map((c) => `<span class="room-readout__swatch" style="background:rgb(${c.join(",")})" title="rgb(${c.join(", ")})"></span>`)
+    .join("");
+
+  const scale = fs
+    ? (fs.scale_source === "marker"
+        ? "Measured from your ArUco marker."
+        : "Estimated without a marker: place one in the photo for exact measurements.")
+    : "";
+
+  el.innerHTML = `
+    <div class="room-readout__grid">
+      ${tiles.map(([label, value, note]) => `
+        <div class="room-readout__tile">
+          <span class="room-readout__label">${_esc(label)}</span>
+          <strong class="room-readout__value">${_esc(value)}</strong>
+          <span class="room-readout__note">${_esc(note)}</span>
+        </div>`).join("")}
+      ${swatches ? `
+        <div class="room-readout__tile">
+          <span class="room-readout__label">Room colours</span>
+          <span class="room-readout__swatches">${swatches}</span>
+          <span class="room-readout__note">furniture is matched to these</span>
+        </div>` : ""}
+    </div>
+    ${scale ? `<p class="room-readout__scale">${_esc(scale)}</p>` : ""}`;
+  el.classList.remove("hidden");
+}
+
 // ── Recommended furniture (CLIP visual matching) ────────────────────────────
-function _renderRecommendations(recommendations) {
+function _renderRecommendations(recommendations, filters = {}, styleFilter = {}) {
   const section = document.getElementById("recommendations-section");
   const grid = document.getElementById("recommendations-grid");
   if (!section || !grid) return;
 
   if (!recommendations.length) {
-    section.classList.add("hidden");
+    // Shown rather than hidden: the shopper asked for something specific and
+    // an empty page leaves them wondering whether the scan failed. Naming
+    // the constraint that ruled everything out is the answer to that.
+    //
+    // Two different reasons look identical from here. If pieces were removed
+    // for clashing with the room, the catalogue has stock and the room is
+    // what ruled it out, which is a different message from "nothing exists".
+    const clashed = (styleFilter.removed_lighting || 0) + (styleFilter.removed_colour || 0);
+    const tooBig = styleFilter.removed_size || 0;
+    const noStock = styleFilter.out_of_stock || 0;
+    if (!clashed && !tooBig && noStock) {
+      section.classList.remove("hidden");
+      grid.innerHTML = `
+        <div class="recs-empty">
+          <p class="recs-empty__title">${_esc(_emptyReason(filters, styleFilter))}</p>
+          <p class="recs-empty__hint">Your room was analysed successfully. These pieces exist in the catalogue but have no units available, so they cannot be recommended. Try another furniture type or check back soon.</p>
+        </div>`;
+      return;
+    }
+    if (!clashed && tooBig) {
+      section.classList.remove("hidden");
+      grid.innerHTML = `
+        <div class="recs-empty">
+          <p class="recs-empty__title">Nothing in stock fits the empty floor in this photo.</p>
+          <p class="recs-empty__hint">${tooBig} piece${tooBig === 1 ? " was" : "s were"} too large for the free space, which would have covered furniture already in the room. Try another furniture type or a photo showing more open floor.</p>
+        </div>`;
+      return;
+    }
+    const title = clashed
+      ? "Nothing in stock suits this room's colours and lighting."
+      : _noMatchMessage(filters);
+    const hint = clashed
+      ? `${clashed} piece${clashed === 1 ? " was" : "s were"} left out because ${
+          styleFilter.removed_lighting ? "dark furniture would disappear in this light" : "their colours clash with the room"
+        }. Try a brighter photo, or pick a specific colour.`
+      : "Your room was analysed successfully — only the catalogue came up short.";
+    section.classList.remove("hidden");
+    grid.innerHTML = `
+      <div class="recs-empty">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+        </svg>
+        <p class="recs-empty__title">${_esc(title)}</p>
+        <p class="recs-empty__hint">${_esc(hint)}</p>
+      </div>`;
     return;
   }
 
   section.classList.remove("hidden");
   grid.innerHTML = recommendations
-    .map((p, i) => productCard(p, { showBadge: true, depth: "pages", revealDelay: i * 60 }))
+    .map((p, i) => productCard(p, { showBadge: true, depth: "pages", reveal: false, revealDelay: i * 60 }))
     .join("");
   initCartButtons(grid);
+  grid.querySelectorAll(".product-card[data-id]").forEach((card) => {
+    card.insertAdjacentHTML("beforeend", feedbackBarHTML(card.dataset.id));
+  });
+  syncFeedbackBars(grid);
 }
 
 // ── Scroll animations for result cards ─────────────────────────────────────
@@ -234,7 +842,7 @@ function _tipsHTML() {
     "Use bright, even lighting",
     "Keep the camera steady",
     "Use high-resolution photos",
-    "Remove people for better zone detection",
+    "Remove people for a clearer floor area",
   ];
   return `
     <div class="tips-card">

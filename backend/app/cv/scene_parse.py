@@ -1,0 +1,244 @@
+"""
+Semantic scene parsing — which pixels are floor, and which are things on it.
+
+Everything about placement depends on knowing what floor is free, and every
+attempt to infer that from the photo's appearance failed on real rooms:
+
+  * Brightness. The previous occupancy mask called a pixel occupied when it
+    was darker than the 85th percentile of luminance. In a room with pale
+    walls and a dark wood floor that marks the floor itself as furniture — it
+    claimed 89% of one frame, leaving 14 of 1056 candidate cells.
+
+  * Edge density. Bare floor is supposed to be the smooth part of a room.
+    Measured on a real photo, wood grain scored 0.32 against the coffee
+    table's 0.26, so the floor was the busiest thing in the room.
+
+  * Monocular depth. Deviation from the floor's depth trend put bare floor at
+    6.75 sigma and a sofa at 5.11, so no threshold separates them.
+
+  * COCO detection. YOLO's vocabulary has couch, chair and dining table and
+    nothing else indoors. In a living room it found 13 objects and missed the
+    coffee table, the ottomans and the rug — which were precisely the three
+    things standing on the floor, so all of them counted as free space.
+
+The common failure is inferring semantics from statistics. ADE20K is labelled
+for exactly this question: of its 150 classes, `floor`, `rug`, `coffee table`,
+`ottoman`, `sofa`, `armchair`, `cushion` and `stool` all exist, so the model
+answers directly instead of being asked to guess from brightness or texture.
+On the photo that defeated every heuristic above, it labels the coffee table
+`coffee table` and the ottomans `coffee table` — not floor.
+
+SegFormer-B0 is the smallest variant and runs in about 1.6s on CPU, which is
+small against a pipeline that already takes twenty seconds.
+
+Everything here is non-fatal. No model means None, and the caller keeps the
+classical masks it used before.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from typing import Any, Final
+
+import cv2
+import numpy as np
+
+logger = logging.getLogger(__name__)
+
+_MODEL_NAME: Final[str] = "nvidia/segformer-b0-finetuned-ade-512-512"
+
+#: Surfaces furniture may stand on. A rug counts: it is floor you can put a
+#: chair on, and excluding it would forbid the middle of most living rooms.
+STANDABLE_LABELS: Final[frozenset[str]] = frozenset({
+    "floor", "rug", "earth", "land",
+})
+
+#: Surfaces that are not floor but are not obstacles either — they are simply
+#: elsewhere, and must not be mistaken for something standing in the way.
+NON_FLOOR_BACKGROUND: Final[frozenset[str]] = frozenset({
+    "wall", "ceiling", "sky", "windowpane", "painting", "door",
+})
+
+#: Things that stand on the floor and take up room on it. Used to find where
+#: furniture meets the floor, so the floor under it can be counted as occupied.
+FURNITURE_LABELS: Final[frozenset[str]] = frozenset({
+    "bed", "cabinet", "sofa", "chair", "table", "armchair", "wardrobe", "desk",
+    "bookcase", "chest of drawers", "coffee table", "ottoman", "stool", "bench",
+    "counter", "kitchen island", "pool table", "fireplace", "buffet", "pedestal",
+    "swivel chair", "shelf", "television receiver", "cradle", "crib",
+})
+
+#: Parsing runs at this width. ADE20K models are trained at 512px, so a larger
+#: input costs time without adding class accuracy; the map is upsampled after.
+INFERENCE_WIDTH: Final[int] = 640
+
+#: Specks this small are boundary noise between two real regions.
+MIN_REGION_FRACTION: Final[float] = 0.0005
+
+
+class SceneParser:
+    """Lazily loaded SegFormer wrapper. Safe to construct when unused."""
+
+    def __init__(self) -> None:
+        self._model: Any = None
+        self._processor: Any = None
+        self._id2label: dict[int, str] = {}
+        self._failed = False
+        self._lock = threading.Lock()
+
+    def _ensure_loaded(self) -> bool:
+        if self._model is not None:
+            return True
+        if self._failed:
+            return False
+        with self._lock:
+            if self._model is not None:
+                return True
+            if self._failed:
+                return False
+            try:
+                from transformers import (
+                    SegformerForSemanticSegmentation,
+                    SegformerImageProcessor,
+                )
+
+                self._processor = SegformerImageProcessor.from_pretrained(_MODEL_NAME)
+                model = SegformerForSemanticSegmentation.from_pretrained(_MODEL_NAME)
+                model.eval()
+                self._model = model
+                self._id2label = {
+                    int(k): str(v) for k, v in model.config.id2label.items()
+                }
+                logger.info("ADE20K scene parser loaded (%s).", _MODEL_NAME)
+                return True
+            except Exception as exc:
+                logger.warning("Scene parser unavailable (non-fatal): %s", exc)
+                self._failed = True
+                return False
+
+    @property
+    def id2label(self) -> dict[int, str]:
+        return self._id2label
+
+    def parse(self, image_bgr: np.ndarray) -> np.ndarray | None:
+        """Per-pixel ADE20K class ids at the photo's own resolution."""
+        if image_bgr is None or image_bgr.ndim != 3:
+            return None
+        if not self._ensure_loaded():
+            return None
+        try:
+            import torch
+
+            height, width = image_bgr.shape[:2]
+            small = image_bgr
+            if width > INFERENCE_WIDTH:
+                scale = INFERENCE_WIDTH / width
+                small = cv2.resize(
+                    image_bgr, (INFERENCE_WIDTH, max(1, int(height * scale))),
+                    interpolation=cv2.INTER_AREA,
+                )
+            rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
+            inputs = self._processor(images=rgb, return_tensors="pt")
+            with torch.no_grad():
+                logits = self._model(**inputs).logits
+                upsampled = torch.nn.functional.interpolate(
+                    logits, size=(height, width), mode="bilinear", align_corners=False,
+                )
+            return upsampled.argmax(1)[0].cpu().numpy().astype(np.int32)
+        except Exception as exc:
+            logger.warning("Scene parsing failed (non-fatal): %s", exc)
+            return None
+
+    def _ids_for(self, names: frozenset[str]) -> list[int]:
+        """Class ids whose label matches any of `names`.
+
+        ADE20K labels are comma-separated synonym lists ("rug, carpet,
+        carpeting"), so only the first name is compared.
+        """
+        return [
+            i for i, label in self._id2label.items()
+            if label.split(",")[0].strip().lower() in names
+        ]
+
+    def standable_mask(self, segmentation: np.ndarray) -> np.ndarray | None:
+        """Floor a piece of furniture could stand on, as a uint8 mask.
+
+        This replaces the free-space mask the room analyser produced from
+        colour and edges. It is not "floor minus detected objects" — it is the
+        pixels the model called floor, so anything standing on the floor is
+        excluded by never having been floor in the first place.
+        """
+        if segmentation is None or not self._id2label:
+            return None
+        try:
+            ids = self._ids_for(STANDABLE_LABELS)
+            if not ids:
+                return None
+            mask = np.isin(segmentation, ids).astype(np.uint8) * 255
+            return _clean(mask, MIN_REGION_FRACTION)
+        except Exception as exc:
+            logger.warning("Standable mask failed (non-fatal): %s", exc)
+            return None
+
+    def contact_mask(self, segmentation: np.ndarray, reach_px: int = 4) -> np.ndarray | None:
+        """Where furniture meets the visible floor, as a uint8 mask.
+
+        The floor under a sofa cannot be seen, so its area cannot be read
+        off the photo directly. What can be seen is the line where the sofa
+        stops and floor begins: furniture pixels with standable floor just
+        below them. Projected onto the floor plane that line is the true
+        front edge of the footprint, and the floor behind it up to the next
+        visible floor is the footprint itself.
+        """
+        if segmentation is None or not self._id2label:
+            return None
+        try:
+            furniture = self._ids_for(FURNITURE_LABELS)
+            floor = self._ids_for(STANDABLE_LABELS)
+            if not furniture or not floor:
+                return None
+            occupier = np.isin(segmentation, furniture)
+            standable = np.isin(segmentation, floor)
+            # A furniture pixel counts as contact when floor lies within
+            # `reach_px` rows beneath it: shift the floor mask up and OR.
+            below = np.zeros_like(standable)
+            for k in range(1, reach_px + 1):
+                below[:-k] |= standable[k:]
+            contact = (occupier & below).astype(np.uint8) * 255
+            return contact if contact.any() else None
+        except Exception as exc:
+            logger.warning("Contact mask failed (non-fatal): %s", exc)
+            return None
+
+    def summary(self, segmentation: np.ndarray, limit: int = 6) -> list[tuple[str, float]]:
+        """The largest classes present, for logging and debugging."""
+        if segmentation is None or not self._id2label:
+            return []
+        ids, counts = np.unique(segmentation, return_counts=True)
+        order = np.argsort(-counts)[:limit]
+        total = float(segmentation.size)
+        return [
+            (self._id2label.get(int(ids[i]), str(ids[i])), float(counts[i]) / total)
+            for i in order
+        ]
+
+
+def _clean(mask: np.ndarray, min_fraction: float) -> np.ndarray:
+    """Drop specks and close pinholes left by per-pixel classification.
+
+    Semantic boundaries are ragged at this resolution; a single stray pixel of
+    "floor" inside a sofa is not somewhere to stand, and a pinhole of "cushion"
+    in open floor should not split a region in two.
+    """
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)
+
+    min_area = int(mask.size * min_fraction)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    cleaned = np.zeros_like(mask)
+    for label in range(1, count):
+        if stats[label, cv2.CC_STAT_AREA] >= min_area:
+            cleaned[labels == label] = 255
+    return cleaned

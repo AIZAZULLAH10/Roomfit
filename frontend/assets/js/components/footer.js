@@ -1,3 +1,4 @@
+import { logoLockup } from "./logo.js";
 /**
  * footer.js — shared footer component
  */
@@ -8,9 +9,7 @@ export function renderFooter(depth = "root") {
       <div class="container">
         <div class="footer__grid">
           <div class="footer__brand">
-            <a href="${b}index.html" class="navbar__logo">
-              <span class="logo-accent">Smart</span>RoomMatch
-            </a>
+            ${logoLockup(`${b}index.html`, { size: 32, className: "brandmark--footer" })}
             <p>An AI-powered furniture recommendation platform that analyses your room, detects objects, and highlights usable furniture placement spaces.</p>
           </div>
 
@@ -31,6 +30,8 @@ export function renderFooter(depth = "root") {
               <li><a href="${b}pages/products.html?category=Bedroom">Bedroom</a></li>
               <li><a href="${b}pages/products.html?category=Dining+Room">Dining Room</a></li>
               <li><a href="${b}pages/products.html?category=Office">Office</a></li>
+              <li><a href="${b}pages/products.html?category=Kitchen">Kitchen</a></li>
+              <li><a href="${b}pages/products.html?category=Bathroom">Bathroom</a></li>
               <li><a href="${b}pages/products.html?category=Outdoor">Outdoor</a></li>
             </ul>
           </div>

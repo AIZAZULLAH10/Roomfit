@@ -12,6 +12,10 @@ import { productCard, initCartButtons }    from "../components/productCard.js";
 import { initScrollReveal }         from "../utils/scrollReveal.js";
 import { cart }                     from "../components/cart.js";
 import { toastSuccess, toastError } from "../components/toast.js";
+import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
+import { initModel3dButtons } from "../components/model3dViewer.js";
+import { trackView } from "../utils/track.js";
+import { initReviews, ratingLineHTML } from "../components/reviews.js?v=1";
 
 let root, relatedSection, relatedGrid, crumbName;
 
@@ -39,6 +43,10 @@ async function load(productId) {
     return;
   }
 
+  // Counted only once the product actually resolved, so a bad id in the URL
+  // does not register as interest in something that is not there.
+  if (product) trackView(product.id);
+
   if (!product) {
     root.innerHTML = `<p class="error-state">Product not found.</p>`;
     return;
@@ -65,23 +73,11 @@ function buildGallery(imgSrc) {
   return [imgSrc, ...variants.filter((v) => v !== imgSrc)];
 }
 
-/* Deterministic pseudo-rating so the same product always shows the same
-   stars/review count (no ratings field exists in the product data yet). */
-function ratingFor(id) {
-  let hash = 0;
-  for (const ch of String(id)) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  const stars   = (3.6 + (hash % 14) / 10).toFixed(1);
-  const reviews = 12 + (hash % 180);
-  return { stars: Number(stars), reviews };
-}
-
 function renderProduct(product) {
   const imgSrc = `../${product.image_url.replace("./", "")}`;
-  const fallback = "../assets/images/bedroom/beds/beds_modern_01.jpg";
+  const fallback = PLACEHOLDER_IMG;
   const gallery = buildGallery(imgSrc);
   const price = `Rs. ${Number(product.price).toLocaleString("en-PK")}`;
-  const { stars, reviews } = ratingFor(product.id);
-  const fullStars = Math.floor(stars);
   const tags = product.tags || [];
 
   root.innerHTML = `
@@ -107,16 +103,7 @@ function renderProduct(product) {
         <p class="pd-info__category">${e(product.category)}</p>
         <h1 class="pd-info__title">${e(product.name)}</h1>
 
-        <div class="pd-info__rating">
-          <span class="pd-stars" aria-label="${stars} out of 5 stars">
-            ${Array.from({ length: 5 }, (_, i) => `
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="${i < fullStars ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.5">
-                <polygon points="12 2 15.09 8.63 22 9.24 17 14.14 18.18 21 12 17.77 5.82 21 7 14.14 2 9.24 8.91 8.63 12 2"/>
-              </svg>`).join("")}
-          </span>
-          <span class="pd-rating-num">${stars}</span>
-          <span class="pd-rating-count">(${reviews} reviews)</span>
-        </div>
+        <div class="pd-info__rating" id="pd-rating"><span class="pd-rating-count">Loading reviews…</span></div>
 
         <p class="pd-info__price">${price}</p>
 
@@ -161,6 +148,19 @@ function renderProduct(product) {
             Buy Now
           </button>
         </div>
+        ${product.model_url ? `
+        <!-- The product is a 3D model, so it can be inspected rather than
+             only looked at. Full width because on this page it is a primary
+             thing to do, not a corner affordance as it is on a card. -->
+        <button type="button" class="btn btn--outline btn--lg pd-view-3d"
+                data-model-src="${product.model_url}"
+                data-model-name="${String(product.name).replace(/"/g, "&quot;")}"
+                data-model-depth="../">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="M3 7l9 5 9-5M12 12v10"/>
+          </svg>
+          <span>View in 3D</span>
+        </button>` : ""}
 
         <!-- Trust badges -->
         <div class="pd-trust">
@@ -185,19 +185,26 @@ function renderProduct(product) {
             <ul class="pd-spec-list">
               <li><span>Category</span><span>${e(product.category)}</span></li>
               <li><span>Product ID</span><span>${e(product.id)}</span></li>
+              ${product.width_cm && product.depth_cm ? `<li><span>Dimensions</span><span>${e(product.width_cm)} × ${e(product.depth_cm)} × ${e(product.height_cm)} cm (W × D × H)</span></li>` : ""}
               ${tags.length ? `<li><span>Style</span><span>${tags.map(e).join(", ")}</span></li>` : ""}
               <li><span>Assembly</span><span>Minimal assembly required</span></li>
             </ul>`)}
           ${accordionItem("Shipping &amp; Returns", `Standard delivery takes 5–9 business days depending on your city. Items can be returned within 7 days of delivery if unused and in original packaging.`)}
         </div>
       </div>
-    </div>`;
+    </div>
+    <section class="pd-reviews" id="pd-reviews" aria-label="Customer reviews"></section>`;
 
   initScrollReveal(root);
   initGallery();
   initQuantity();
   initAccordion();
   initActions(product);
+  initModel3dButtons(document, "../");
+  initReviews(document.getElementById("pd-reviews"), product.id, (summary) => {
+    const line = document.getElementById("pd-rating");
+    if (line) line.innerHTML = ratingLineHTML(summary);
+  });
 }
 
 function accordionItem(title, bodyHtml, open = false) {

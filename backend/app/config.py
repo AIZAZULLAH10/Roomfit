@@ -63,6 +63,38 @@ class Settings(BaseSettings):
     # ── AI Ensemble ──────────────────────────────────────────────────────
     AI_ENSEMBLE_ENABLED: bool = True  # combine all AI models for accuracy
 
+    # ── Floor metrology ──────────────────────────────────────────────────
+    # Printed ArUco marker's black-square side length (cm). Must match the
+    # physical print used in photos; wrong size scales every measurement.
+    MARKER_SIZE_CM: float = 20.0
+
+    # ── Email (order confirmations) ──────────────────────────────────────
+    # Unset is a supported state: with no SMTP_HOST the order still saves and
+    # the API simply reports email_sent=false, so checkout works without a
+    # mail account. For Gmail use an App Password, not the account password.
+    MAIL_ENABLED: bool = True
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_USE_TLS: bool = True      # STARTTLS on port 587
+    SMTP_USE_SSL: bool = False     # implicit TLS on port 465
+    MAIL_FROM: str = ""
+    MAIL_FROM_NAME: str = "SmartRoomMatch"
+
+    # ── Admin dashboard ──────────────────────────────────────────────────
+    # Empty means admin is OFF, not open: every /api/admin route answers 503
+    # until a password is set. The dashboard lists customers' names, phones,
+    # emails and home addresses, so it must never default to unprotected.
+    # NayaPay account customers send money to. Unset means the NayaPay
+    # option is not offered at all, rather than shown with nowhere to pay.
+    NAYAPAY_NUMBER: str = ""
+    NAYAPAY_ACCOUNT_NAME: str = ""
+    ADMIN_PASSWORD: str = ""
+    # Signing key for the session token. Falls back to ADMIN_PASSWORD when
+    # unset so a half-filled .env still works.
+    ADMIN_TOKEN_SECRET: str = ""
+
     # ── Logging ──────────────────────────────────────────────────────────
     LOG_LEVEL: str = "INFO"
 

@@ -27,8 +27,50 @@ export async function apiFetch(url, options = {}) {
   try { body = await response.json(); } catch { /* no body */ }
 
   if (!response.ok) {
-    const e = body?.error ?? { code: "unknown", message: `HTTP ${response.status}`, details: {} };
-    throw new ApiError(e.code, e.message, e.details, response.status);
+    throw toApiError(body, response.status);
   }
   return body;
+}
+
+/**
+ * Turn whatever the backend sent into a readable error.
+ *
+ * Three shapes reach here. The project's own envelope is `{error: {...}}`,
+ * but FastAPI answers a failed request body with `{detail: [...]}` and a
+ * raised HTTPException with `{detail: "..."}` — neither of which has an
+ * `error` key. Reading only the first shape meant every validation failure
+ * surfaced as the bare string "HTTP 422", which tells the shopper nothing
+ * about which field the server rejected.
+ */
+function toApiError(body, status) {
+  if (body?.error) {
+    const e = body.error;
+    return new ApiError(e.code, e.message, e.details, status);
+  }
+
+  const detail = body?.detail;
+  if (typeof detail === "string") {
+    return new ApiError("request_failed", detail, {}, status);
+  }
+
+  if (Array.isArray(detail) && detail.length) {
+    // `loc` is ["body", "field", ...]; the first entry is the source, so the
+    // field name a shopper would recognise starts at index 1.
+    const fields = {};
+    const parts = detail.map((d) => {
+      const field = Array.isArray(d.loc) ? d.loc.slice(1).join(".") : "";
+      const msg = String(d.msg || "Invalid value").replace(/^Value error,\s*/, "");
+      if (field) fields[field] = msg;
+      return field ? `${prettyField(field)}: ${msg}` : msg;
+    });
+    return new ApiError("validation_error", parts.join(" · "), { fields }, status);
+  }
+
+  return new ApiError("unknown", `Request failed (HTTP ${status}).`, {}, status);
+}
+
+/** "shipping_address" reads as "Shipping address" to anyone but a developer. */
+function prettyField(name) {
+  const label = name.replace(/_/g, " ").replace(/\bcustomer /i, "");
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }

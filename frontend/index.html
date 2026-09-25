@@ -4,8 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>SmartRoomMatch — AI Furniture Recommendation</title>
-  <link rel="stylesheet" href="./assets/css/main.css" />
-  <link rel="stylesheet" href="./assets/css/home.css?v=4" />
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
+  <link rel="stylesheet" href="./assets/css/main.css?v=20" />
+  <link rel="stylesheet" href="./assets/css/home.css?v=11" />
 </head>
 <body>
 
@@ -21,10 +25,10 @@
         <div class="hero__text">
           <div class="hero__eyebrow"><span class="hero__dot"></span>AI-Powered Furniture Recommendation</div>
           <h1 class="hero__heading">
-            Find Furniture That<br>
-            <span class="hero__typed" id="typed-text"></span><span class="hero__cursor">|</span>
+            See your room
+            <span class="hero__accent">as the AI sees it</span>
           </h1>
-          <p class="hero__sub">Upload a photo of your room. Our AI maps zones, detects objects, and recommends furniture that perfectly fits your space.</p>
+          <p class="hero__sub">Upload a photo and SmartRoomMatch maps the floor, finds what is already there, measures the space that is left, and recommends furniture that fits it.</p>
           <div class="hero__cta">
             <a href="./pages/scanner.html" class="btn btn--primary btn--lg">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
@@ -33,70 +37,51 @@
             <a href="./pages/products.html" class="btn btn--outline btn--lg">Browse Products</a>
           </div>
           <div class="hero__stats">
-            <div class="hero__stat"><strong>17+</strong><span>Products</span></div>
+            <div class="hero__stat"><strong>61</strong><span>Products</span></div>
             <div class="hero__sdiv"></div>
-            <div class="hero__stat"><strong>AI</strong><span>Zone Detection</span></div>
+            <div class="hero__stat"><strong>3D</strong><span>In Your Room</span></div>
             <div class="hero__sdiv"></div>
-            <div class="hero__stat"><strong>Smart</strong><span>Object Recognition</span></div>
+            <div class="hero__stat"><strong>Metric</strong><span>Space Measured</span></div>
             <div class="hero__sdiv"></div>
             <div class="hero__stat"><strong>Instant</strong><span>Recommendations</span></div>
           </div>
         </div>
+
         <div class="hero__visual">
-          <div class="hero-slider" id="hero-slider">
-            <div class="hero-slider__viewport">
-            <div class="hero-slider__track">
-              <div class="hero-slider__slide">
-                <div class="hero__mockup">
-                  <img src="./assets/images/bedroom/beds/beds_modern_02.jpg" alt="AI Room Analysis" onerror="this.style.display='none'" />
-                  <div class="mockup__scanline"></div>
-                  <div class="mockup__badge">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    AI Analysing
-                  </div>
-                  <div class="mockup__tags">
-                    <span class="mtag mtag--green">Floor ✓</span>
-                    <span class="mtag mtag--blue">Wall ✓</span>
-                    <span class="mtag mtag--amber">Place here</span>
-                  </div>
-                </div>
+          <!-- Drag-to-compare. Both images are real pipeline output for the
+               same photo: the upload on one side, the analysis the backend
+               actually produced on the other. -->
+          <figure class="reveal-shot" id="hero-reveal">
+            <div class="reveal-shot__frame">
+              <img class="reveal-shot__img reveal-shot__img--before"
+                   src="./assets/hero/room-before.jpg" width="1280" height="937"
+                   alt="A living room photographed by the user" fetchpriority="high" />
+              <div class="reveal-shot__after" id="hero-reveal-after">
+                <img class="reveal-shot__img" src="./assets/hero/room-after.jpg"
+                     width="1280" height="937"
+                     alt="The same room with the floor, walls, furniture and free space detected by the AI" />
               </div>
-              <div class="hero-slider__slide">
-                <div class="hero__mockup">
-                  <img src="./assets/images/living_room/sofas/sofas_modern_01.jpg" alt="Living Room Match" onerror="this.style.display='none'" />
-                  <div class="mockup__badge">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
-                    Best Match
-                  </div>
-                  <div class="mockup__tags">
-                    <span class="mtag mtag--green">Living Room</span>
-                    <span class="mtag mtag--amber">Fits your space</span>
-                  </div>
-                </div>
-              </div>
-              <div class="hero-slider__slide">
-                <div class="hero__mockup">
-                  <img src="./assets/images/dining_room_kitchen/dining_tables/dining_tables_modern_01.jpg" alt="Dining Room Match" onerror="this.style.display='none'" />
-                  <div class="mockup__badge">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-                    Instant Results
-                  </div>
-                  <div class="mockup__tags">
-                    <span class="mtag mtag--blue">Dining Room</span>
-                    <span class="mtag mtag--green">Space ✓</span>
-                  </div>
-                </div>
+
+              <span class="reveal-shot__tag reveal-shot__tag--before">Your photo</span>
+              <span class="reveal-shot__tag reveal-shot__tag--after">AI analysis</span>
+
+              <div class="reveal-shot__handle" id="hero-reveal-handle">
+                <span class="reveal-shot__line"></span>
+                <button type="button" class="reveal-shot__grip"
+                        role="slider" aria-label="Reveal the AI analysis"
+                        aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"
+                        aria-controls="hero-reveal-after">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                    <polyline points="15 18 9 12 15 6"/><polyline points="9 6 15 12 9 18"/>
+                  </svg>
+                </button>
+                <span class="reveal-shot__line"></span>
               </div>
             </div>
-            </div>
-            <button class="hero-slider__arrow hero-slider__arrow--prev carousel-arrow" type="button" aria-label="Previous slide">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="15 18 9 12 15 6"/></svg>
-            </button>
-            <button class="hero-slider__arrow hero-slider__arrow--next carousel-arrow" type="button" aria-label="Next slide">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 18 15 12 9 6"/></svg>
-            </button>
-            <div class="hero-slider__dots"></div>
-          </div>
+            <figcaption class="reveal-shot__caption">
+              Drag to compare &middot; real output from the room scanner
+            </figcaption>
+          </figure>
         </div>
       </div>
     </div>
@@ -106,7 +91,6 @@
   <section class="steps-section">
     <div class="container">
       <div class="section-title" data-reveal>
-        <span class="eyebrow">Simple Process</span>
         <h2>How SmartRoomMatch Works</h2>
         <p>From room photo to furniture recommendation in three steps</p>
       </div>
@@ -141,36 +125,84 @@
     </div>
   </section>
 
+  <!-- SHOWCASE — image with text -->
+  <section class="showcase-section">
+    <div class="container">
+      <div class="showcase">
+        <div class="showcase__media" data-reveal="left">
+          <div class="showcase__frame">
+            <img src="./assets/thumbnails/sofas/plush-brown-leather-sofa.png"
+                 alt="Plush brown leather sofa rendered in 3D" loading="lazy" />
+          </div>
+          <div class="showcase__chip">
+            <span class="showcase__chip-dot"></span>
+            Viewed in 3D
+          </div>
+        </div>
+
+        <div class="showcase__text" data-reveal="right">
+          <h2>See it in your room<br>before you buy it.</h2>
+          <p>
+            Every piece in our catalogue is a real 3D model, not a photograph.
+            Upload a photo of your room and we place the furniture on your
+            floor at its true size — so you know it fits before it arrives.
+          </p>
+          <ul class="showcase__list">
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              Measured to the centimetre, not guessed
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              Matched to your room's colour and light
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+              Rotate and view from any angle
+            </li>
+          </ul>
+          <div class="showcase__cta">
+            <a href="./pages/scanner.html" class="btn btn--primary">Scan your room</a>
+            <a href="./pages/products.html" class="btn btn--outline">Browse the catalogue</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- CATEGORIES -->
   <section class="cats-section" id="categories">
     <div class="container">
       <div class="section-title" data-reveal>
-        <span class="eyebrow">Shop by Room</span>
         <h2>Browse Categories</h2>
         <p>Curated furniture collections for every space in your home</p>
       </div>
       <div class="cats-grid">
         <a href="./pages/products.html?category=Living+Room" class="cat-card animate-in" data-reveal data-reveal-delay="0">
-          <div class="cat-card__img"><img src="./assets/images/living_room/sofas/sofas_modern_01.jpg" alt="Living Room" /></div>
-          <div class="cat-card__body"><h3>Living Room</h3><span>Sofas, Tables & More →</span></div>
+          <div class="cat-card__img"><img src="./assets/thumbnails/sofas/contemporary-beige-fabric-sofa.png" alt="Living Room" /></div>
+          <div class="cat-card__body"><h3>Living Room</h3><span>Sofas, TV Stands, Shelves & More →</span></div>
         </a>
         <a href="./pages/products.html?category=Bedroom" class="cat-card animate-in" data-reveal data-reveal-delay="60">
-          <div class="cat-card__img"><img src="./assets/images/bedroom/beds/beds_modern_03.jpg" alt="Bedroom" /></div>
-          <div class="cat-card__body"><h3>Bedroom</h3><span>Beds, Wardrobes & More →</span></div>
+          <div class="cat-card__img"><img src="./assets/thumbnails/beds/beige-upholstered-wingback-bed.png" alt="Bedroom" /></div>
+          <div class="cat-card__body"><h3>Bedroom</h3><span>Beds, Nightstands, Vanities & More →</span></div>
         </a>
         <a href="./pages/products.html?category=Dining+Room" class="cat-card animate-in" data-reveal data-reveal-delay="120">
-          <div class="cat-card__img"><img src="./assets/images/dining_room_kitchen/dining_tables/dining_tables_modern_01.jpg" alt="Dining Room" /></div>
-          <div class="cat-card__body"><h3>Dining Room</h3><span>Tables, Chairs & More →</span></div>
+          <div class="cat-card__img"><img src="./assets/thumbnails/dining_tables/modern-oak-panel-dining-table.png" alt="Dining Room" /></div>
+          <div class="cat-card__body"><h3>Dining Room</h3><span>Tables, Sideboards & More →</span></div>
         </a>
         <a href="./pages/products.html?category=Office" class="cat-card animate-in" data-reveal data-reveal-delay="180">
-          <div class="cat-card__img"><img src="./assets/images/home_office/desks/desks_modern_01.jpg" alt="Office" /></div>
+          <div class="cat-card__img"><img src="./assets/thumbnails/desks/modern-walnut-black-desk.png" alt="Office" /></div>
           <div class="cat-card__body"><h3>Home Office</h3><span>Desks, Chairs & More →</span></div>
         </a>
-        <a href="./pages/products.html?category=Outdoor" class="cat-card animate-in" data-reveal data-reveal-delay="240">
-          <div class="cat-card__img"><img src="./assets/images/outdoor/patio_dining_sets/patio_dining_sets_modern_01.jpg" alt="Outdoor" /></div>
-          <div class="cat-card__body"><h3>Outdoor</h3><span>Patio & Garden →</span></div>
+        <a href="./pages/products.html?category=Kitchen" class="cat-card animate-in" data-reveal data-reveal-delay="240">
+          <div class="cat-card__img"><img src="./assets/thumbnails/kitchen_islands/modern-black-leather-kitchen-island.png" alt="Kitchen" /></div>
+          <div class="cat-card__body"><h3>Kitchen</h3><span>Cabinets, Islands & More →</span></div>
         </a>
-        <a href="./pages/scanner.html" class="cat-card cat-card--cta animate-in" data-reveal data-reveal-delay="300">
+        <a href="./pages/products.html?category=Outdoor" class="cat-card animate-in" data-reveal data-reveal-delay="300">
+          <div class="cat-card__img"><img src="./assets/thumbnails/outdoor_sofas/contemporary-outdoor-upholstered-sofa.png" alt="Outdoor" /></div>
+          <div class="cat-card__body"><h3>Outdoor</h3><span>Sofas, Armchairs, Daybeds & More →</span></div>
+        </a>
+        <a href="./pages/scanner.html" class="cat-card cat-card--cta animate-in" data-reveal data-reveal-delay="360">
           <div class="cat-cta-inner">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
             <h3>Scan Your Room</h3>
@@ -185,7 +217,6 @@
   <section class="featured-section" id="products">
     <div class="container">
       <div class="section-title" data-reveal>
-        <span class="eyebrow">Featured Products</span>
         <h2>Best Selling Furniture</h2>
         <p>Handpicked for quality, style and comfort</p>
       </div>
@@ -200,7 +231,6 @@
   <section class="testimonials-section">
     <div class="container">
       <div class="section-title" data-reveal>
-        <span class="eyebrow">Testimonials</span>
         <h2>What Our Users Say</h2>
         <p>Real feedback from people who used SmartRoomMatch</p>
       </div>
@@ -255,45 +285,66 @@
 
   <script type="module">
     import { renderNavbar, initNavbar } from "./assets/js/components/navbar.js";
+    import { initTheme }              from "./assets/js/utils/theme.js";
     import { renderFooter }            from "./assets/js/components/footer.js";
     import { fetchProducts }           from "./assets/js/api/productsApi.js";
     import { productCard, initCartButtons } from "./assets/js/components/productCard.js";
     import { initScrollReveal }        from "./assets/js/utils/scrollReveal.js";
-    import { initHeroSlider }          from "./assets/js/components/heroSlider.js";
+    import { initRevealShot }          from "./assets/js/components/revealShot.js";
     import { initProductCarousel }     from "./assets/js/components/productCarousel.js";
     import { initTestimonialSlider }   from "./assets/js/components/testimonialSlider.js";
+    import { loadRealTestimonials }    from "./assets/js/components/testimonialsFeed.js?v=1";
 
+    initTheme();
     document.getElementById("navbar-root").innerHTML = renderNavbar("home","root");
     document.getElementById("footer-root").innerHTML = renderFooter("root");
     initNavbar();
 
-    // Typed hero animation
-    const words = ["Your Space.", "Your Style.", "Your Budget.", "Your Home."];
-    let wi=0,ci=0,del=false;
-    const el = document.getElementById("typed-text");
-    function type(){
-      const w=words[wi];
-      el.textContent = del ? w.slice(0,ci--) : w.slice(0,ci++);
-      if(!del && ci>w.length){del=true; setTimeout(type,1500); return;}
-      if(del && ci<0){del=false; wi=(wi+1)%words.length;}
-      setTimeout(type, del?55:95);
+    // Hero before/after reveal
+    initRevealShot("#hero-reveal");
+
+    /**
+     * One product per type, so the showcase shows the range of the catalog.
+     *
+     * The products arrive grouped by type, so taking the first few gave the
+     * first few of whichever type happens to come first — with 34 beds in the
+     * catalog, every slot was a bed. Showing one of each is what a "best
+     * selling" row is for, and it stays right as furniture types are added.
+     *
+     * Falls back to filling spare slots from the rest when the catalog has
+     * fewer types than the row can hold.
+     */
+    function oneOfEachType(products, slots = 8) {
+      const seen = new Set();
+      const picked = [];
+      for (const p of products) {
+        const type = p.subcategory || p.category;
+        if (seen.has(type)) continue;
+        seen.add(type);
+        picked.push(p);
+        if (picked.length >= slots) return picked;
+      }
+      for (const p of products) {
+        if (picked.length >= slots) break;
+        if (!picked.includes(p)) picked.push(p);
+      }
+      return picked;
     }
-    type();
 
     // Featured products
     const grid = document.getElementById("featured-grid");
     grid.innerHTML = Array(6).fill(`<div class="product-card product-card--skeleton"><div class="skeleton skeleton--img"></div><div class="product-card__body"><div class="skeleton skeleton--line" style="width:55%"></div><div class="skeleton skeleton--line" style="width:80%;height:1.1rem;margin:.5rem 0"></div><div class="skeleton skeleton--line" style="width:40%"></div></div></div>`).join("");
     try {
       const prods = await fetchProducts();
-      grid.innerHTML = prods.slice(0,6).map((p,i) => productCard(p,{showBadge:true,depth:"root",revealDelay:i*70})).join("");
+      grid.innerHTML = oneOfEachType(prods).map((p,i) => productCard(p,{showBadge:true,depth:"root",revealDelay:i*70})).join("");
       initCartButtons(grid);
     } catch {
       grid.innerHTML = `<p class="error-state">Could not load products — is the backend running?</p>`;
     }
     initProductCarousel("#featured-grid");
 
-    // Hero slider + testimonials carousel
-    initHeroSlider("#hero-slider");
+    // Real customer reviews replace the shipped quotes once any qualify.
+    await loadRealTestimonials("#testi-slider");
     initTestimonialSlider("#testi-slider", { interval: 3500 });
 
     // Scroll animations (legacy .animate-in/.step-card/.testimonial classes + new data-reveal)

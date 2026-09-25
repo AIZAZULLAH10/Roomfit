@@ -4,8 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Products — SmartRoomMatch</title>
-  <link rel="stylesheet" href="../assets/css/main.css" />
-  <link rel="stylesheet" href="../assets/css/products.css" />
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+  <link rel="stylesheet" href="../assets/css/main.css?v=20" />
+  <link rel="stylesheet" href="../assets/css/products.css?v=5" />
 </head>
 <body>
 
@@ -16,7 +20,7 @@
     <div class="container">
       <p class="page-hero__breadcrumb"><a href="../index.html">Home</a> / Products</p>
       <h1>Our Furniture Collection</h1>
-      <p>Browse 17+ handpicked furniture pieces across 5 categories</p>
+      <p id="products-tagline">Browse our furniture collection</p>
     </div>
   </section>
 
@@ -31,27 +35,32 @@
           <button class="filters-clear" id="filters-clear" type="button">Clear all</button>
         </div>
 
-        <!-- Category -->
+        <!-- Search -->
+        <div class="filter-group">
+          <h4>Search</h4>
+          <div class="filter-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>
+            </svg>
+            <input type="search" id="search-input" class="filter-search__input"
+                   placeholder="Sofa, bedroom, oak…"
+                   aria-label="Search by furniture name or room type" autocomplete="off" />
+            <button type="button" id="search-clear" class="filter-search__clear"
+                    aria-label="Clear search" hidden>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M18 6 6 18M6 6l12 12"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Category — rendered from the API, so it cannot drift out of step
+             with what the catalogue actually contains. -->
         <div class="filter-group">
           <h4>Category</h4>
           <div class="filter-options" id="category-filters">
             <label class="filter-check">
               <input type="radio" name="category" value="" checked /> All Categories
-            </label>
-            <label class="filter-check">
-              <input type="radio" name="category" value="Living Room" /> Living Room
-            </label>
-            <label class="filter-check">
-              <input type="radio" name="category" value="Bedroom" /> Bedroom
-            </label>
-            <label class="filter-check">
-              <input type="radio" name="category" value="Dining Room" /> Dining Room
-            </label>
-            <label class="filter-check">
-              <input type="radio" name="category" value="Office" /> Office
-            </label>
-            <label class="filter-check">
-              <input type="radio" name="category" value="Outdoor" /> Outdoor
             </label>
           </div>
         </div>
@@ -119,11 +128,13 @@
 
   <script type="module">
     import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+    import { initTheme }              from "../assets/js/utils/theme.js";
     import { renderFooter }            from "../assets/js/components/footer.js";
-    import { fetchProducts }           from "../assets/js/api/productsApi.js";
+    import { fetchProducts, fetchCategories } from "../assets/js/api/productsApi.js";
     import { productCard, initCartButtons } from "../assets/js/components/productCard.js";
     import { initScrollReveal }        from "../assets/js/utils/scrollReveal.js";
 
+    initTheme();
     document.getElementById("navbar-root").innerHTML = renderNavbar("products","pages");
     document.getElementById("footer-root").innerHTML = renderFooter("pages");
     initNavbar();
@@ -131,11 +142,18 @@
     let allProducts = [];
     let activeCategory = "";
     let activeColor    = "";
+    // The slider's top follows the dearest product, so a Rs. 400,000 kitchen is
+    // reachable and "All" always means everything. Set once the catalogue loads.
+    let priceCap       = 150000;
     let maxPrice       = 150000;
     let sortBy         = "default";
+    let searchTerm     = "";
 
-    // Read category from URL (?category=Living+Room)
-    const urlCat = new URLSearchParams(location.search).get("category") || "";
+    // Read category and search from the URL, so the navbar search and the
+    // category cards on the home page both land here already filtered.
+    const params = new URLSearchParams(location.search);
+    const urlCat = params.get("category") || "";
+    searchTerm = (params.get("q") || "").trim();
     if (urlCat) {
       activeCategory = urlCat;
       const radio = Array.from(document.querySelectorAll("input[name='category']")).find(r => r.value === urlCat);
@@ -156,10 +174,30 @@
         </div>
       </div>`).join("");
 
+    /**
+     * Does a product answer to this search?
+     *
+     * Name, room and furniture type are searched together, because a shopper
+     * types whichever comes to mind — "bedroom" is a room, "sofa" is a type,
+     * "boucle" is a word from a name. Words are ANDed so a second word
+     * narrows rather than widens.
+     */
+    function matchesSearch(p, term) {
+      if (!term) return true;
+      const haystack = [
+        p.name, p.category, (p.subcategory || "").replace(/_/g, " "),
+        ...(p.tags || []),
+      ].join(" ").toLowerCase();
+      return term.toLowerCase().split(/\s+/)
+        .filter(w => w.length > 1)
+        .every(w => haystack.includes(w));
+    }
+
     function applyFilters() {
       let result = [...allProducts];
+      if (searchTerm) result = result.filter(p => matchesSearch(p, searchTerm));
       if (activeCategory) result = result.filter(p => p.category === activeCategory);
-      if (maxPrice < 150000) result = result.filter(p => p.price <= maxPrice);
+      if (maxPrice < priceCap) result = result.filter(p => p.price <= maxPrice);
       if (activeColor) result = result.filter(p =>
         (p.tags || []).some(t => t.toLowerCase().includes(activeColor.toLowerCase()))
       );
@@ -170,12 +208,32 @@
       count.textContent = `${result.length} product${result.length !== 1 ? "s" : ""}`;
       grid.innerHTML = result.length
         ? result.map((p,i) => productCard(p, { showBadge: true, depth: "pages", revealDelay: (i % 6) * 60 })).join("")
-        : `<p class="empty-state">No products match the selected filters.</p>`;
+        : `<p class="empty-state">${searchTerm
+              ? `Nothing matches &ldquo;${searchTerm.replace(/</g, "&lt;")}&rdquo;. Try a room name like &ldquo;bedroom&rdquo;, or a piece like &ldquo;sofa&rdquo;.`
+              : "No products match the selected filters."}</p>`;
       initCartButtons(grid);
       initScrollReveal();
     }
 
     async function init() {
+      // Categories come from the API so the list always reflects the
+      // catalogue. It used to be hardcoded, and still offered "Outdoor"
+      // after the last outdoor product was gone.
+      try {
+        const cats = await fetchCategories();
+        const box = document.getElementById("category-filters");
+        box.insertAdjacentHTML("beforeend", cats.map(c => `
+            <label class="filter-check">
+              <input type="radio" name="category" value="${c}" /> ${c}
+            </label>`).join(""));
+      } catch { /* the hardcoded "All Categories" option still works */ }
+
+      // Bound after the radios exist, so the ones just rendered are included.
+      document.querySelectorAll("input[name='category']").forEach(r => {
+        if (activeCategory && r.value === activeCategory) r.checked = true;
+        r.addEventListener("change", () => { activeCategory = r.value; applyFilters(); });
+      });
+
       try {
         allProducts = await fetchProducts();
       } catch {
@@ -183,13 +241,52 @@
         count.textContent = "";
         return;
       }
+      // Fit the price slider and the header to what is actually for sale.
+      const dearest = Math.max(0, ...allProducts.map(p => Number(p.price) || 0));
+      priceCap = Math.max(50000, Math.ceil(dearest / 25000) * 25000);
+      maxPrice = priceCap;
+      const slider = document.getElementById("price-range");
+      slider.max = priceCap; slider.value = priceCap;
+      document.getElementById("price-max-val").textContent = `Rs. ${priceCap.toLocaleString("en-PK")}`;
+      const cats = new Set(allProducts.map(p => p.category));
+      const tagline = document.getElementById("products-tagline");
+      if (tagline) tagline.textContent =
+        `Browse ${allProducts.length} furniture pieces across ${cats.size} categories`;
       applyFilters();
     }
     init();
 
-    // Category radio
-    document.querySelectorAll("input[name='category']").forEach(r => {
-      r.addEventListener("change", () => { activeCategory = r.value; applyFilters(); });
+    // Search — filters as you type, and keeps the URL in step so the result
+    // can be shared or reloaded without losing the query.
+    const searchInput = document.getElementById("search-input");
+    const searchClear = document.getElementById("search-clear");
+    searchInput.value = searchTerm;
+    searchClear.hidden = !searchTerm;
+
+    let searchDebounce;
+    function runSearch(value) {
+      searchTerm = value.trim();
+      searchClear.hidden = !searchTerm;
+      applyFilters();
+      const next = new URLSearchParams(location.search);
+      if (searchTerm) next.set("q", searchTerm); else next.delete("q");
+      history.replaceState(null, "", next.toString() ? `?${next}` : location.pathname);
+    }
+
+    searchInput.addEventListener("input", (e) => {
+      // Re-rendering the grid on every keystroke is wasted work on a fast
+      // typist; a short pause is imperceptible and does it once.
+      clearTimeout(searchDebounce);
+      const { value } = e.target;
+      searchDebounce = setTimeout(() => runSearch(value), 160);
+    });
+    searchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { searchInput.value = ""; runSearch(""); }
+    });
+    searchClear.addEventListener("click", () => {
+      searchInput.value = "";
+      searchInput.focus();
+      runSearch("");
     });
 
     // Price slider
@@ -199,7 +296,7 @@
     slider.addEventListener("input", () => {
       maxPrice = parseInt(slider.value);
       priceEl.textContent = `Rs. ${maxPrice.toLocaleString("en-PK")}`;
-      priceLabel.textContent = maxPrice < 150000 ? `(up to Rs. ${maxPrice.toLocaleString("en-PK")})` : "(All)";
+      priceLabel.textContent = maxPrice < priceCap ? `(up to Rs. ${maxPrice.toLocaleString("en-PK")})` : "(All)";
       applyFilters();
     });
 
@@ -225,10 +322,10 @@
 
     // Clear filters
     document.getElementById("filters-clear").addEventListener("click", () => {
-      activeCategory = ""; activeColor = ""; maxPrice = 150000; sortBy = "default";
+      activeCategory = ""; activeColor = ""; maxPrice = priceCap; sortBy = "default";
       document.querySelector("input[value='']").checked = true;
-      slider.value = 150000;
-      priceEl.textContent = "Rs. 1,50,000";
+      slider.value = priceCap;
+      priceEl.textContent = `Rs. ${priceCap.toLocaleString("en-PK")}`;
       priceLabel.textContent = "(All)";
       document.getElementById("sort-select").value = "default";
       document.querySelectorAll(".color-dot").forEach(b => b.classList.remove("active"));

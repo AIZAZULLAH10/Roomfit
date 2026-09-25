@@ -9,10 +9,10 @@ Full pipeline response including:
 """
 
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.services.image_processor import ImageProcessor, ProcessingResult
 
@@ -43,7 +43,113 @@ class RecommendationOut(BaseModel):
     price:       float
     image_url:   str
     similarity:  float
-    staged_image_url: str | None = None
+    # Blended style/colour/lighting/space score, and the per-signal values
+    # behind it — surfaced so a recommendation can be explained, not just shown.
+    match_score:   float | None = None
+    match_reasons: dict[str, float] = Field(default_factory=dict)
+    model_url:   str | None = None
+    width_cm:    float | None = None
+    depth_cm:    float | None = None
+    height_cm:   float | None = None
+    fits:        bool | None = None
+    fit_confidence: str | None = None
+    fit_warning: str | None = None
+    # Larger than the floor area believed free. Kept in the list, but never
+    # stood in the room by the 3D layer, where it would cover real furniture.
+    oversized:   bool = False
+    # Colour bucket and the swatch it was read from, so a result can show
+    # the colour it actually is rather than only the one that was asked for.
+    color:       str | None = None
+    color_hex:   str | None = None
+    stock:       int = 0
+
+
+class RelativeDimensionsOut(BaseModel):
+    aspect_ratio:     float
+    coverage_pct:     float
+    shape_class:      str
+    longest_axis_px:  float
+    shortest_axis_px: float
+    area_px:          int
+    solidity:         float
+    extent:           float
+    orientation_deg:  float
+
+
+class MetricDimensionsOut(BaseModel):
+    length_cm:           float
+    width_cm:            float
+    area_cm2:            float
+    margin_of_error_pct: float
+
+
+class ScaleReferenceOut(BaseModel):
+    source_label:    str
+    dimension_used:  str
+    assumed_cm:      float
+    pixel_extent:    float
+    cm_per_px:       float
+    confidence:      float
+    candidates_used: int
+
+
+class RoomSpaceOut(BaseModel):
+    calibration_mode: Literal[
+        "calibrated_marker",
+        "estimated_contextual",
+        "uncalibrated_relative",
+    ]
+    is_metric_reliable:    bool
+    user_guidance_message: str
+    relative:              RelativeDimensionsOut | None = None
+    dimensions:            MetricDimensionsOut | None = None
+    scale_reference:       ScaleReferenceOut | None = None
+    warnings:              list[str] = Field(default_factory=list)
+
+
+class CameraPoseOut(BaseModel):
+    """Solved camera pose, in the glTF world frame (+Y up, floor y=0, metres)."""
+
+    # "marker" is measured and metric; "assumed" is a plausible reconstruction
+    # from a standing-height camera and must not be presented as exact.
+    source:          Literal["marker", "assumed"] = "marker"
+    position:        list[float]
+    target:          list[float]
+    # Where on the photo the furniture stands, as (x, y) fractions.
+    target_pixel_pct: list[float] = Field(default_factory=lambda: [0.5, 0.5])
+    orbit_theta_deg: float
+    orbit_phi_deg:   float
+    orbit_radius_m:  float
+    fov_deg:         float
+    camera_height_m: float
+    reprojection_error_px: float
+
+
+class RoomStyleOut(BaseModel):
+    """Colour/lighting evidence behind the ranking."""
+
+    palette:           list[list[int]] = Field(default_factory=list)
+    luminance:         float = 0.5
+    warmth:            float = 0.0
+    surfaces_detected: bool = False
+
+
+class FreeSpaceOut(BaseModel):
+    """The patch of floor the furniture was fitted into, measured in metres."""
+
+    point_xz:      list[float] = Field(default_factory=list)
+    point_px:      list[float] = Field(default_factory=list)
+    clearance_m:   float = 0.0
+    width_m:       float = 0.0
+    depth_m:       float = 0.0
+    area_m2:       float = 0.0
+    total_area_m2: float = 0.0
+    floor_area_m2: float = 0.0
+    occupied_area_m2: float = 0.0
+    free_pct: float = 0.0
+    max_width_m: float = 0.0
+    max_depth_m: float = 0.0
+    scale_source: str = "assumed"
 
 
 class SceneAnalysisOut(BaseModel):
@@ -53,6 +159,24 @@ class SceneAnalysisOut(BaseModel):
     items:   list[SceneItemOut]  # final merged items list (drawn on processed image)
     timings: dict[str, float]
     recommendations: list[RecommendationOut] = []
+    room_space: RoomSpaceOut | None = None
+    # Drives the 3D viewer. Null only when no floor point could be resolved
+    # at all, in which case the frontend shows the catalog image instead.
+    camera_pose: CameraPoseOut | None = None
+    room_style: RoomStyleOut | None = None
+    # Free floor measured on the solved plane. Null when no pose or no floor
+    # mask was available, in which case placement fell back to the image-space
+    # heuristic and is not metric.
+    free_space: FreeSpaceOut | None = None
+    # How many otherwise-eligible products were removed for clashing with the
+    # room's light or colours. Lets the UI say "nothing suits this room".
+    recommendation_filter: dict[str, int] = Field(default_factory=dict)
+    # 1m grid drawn on the solved floor — lets a wrong floor plane be seen.
+    floor_debug_url: str | None = None
+    # Cut-out of whatever stands nearer than the furniture, drawn over the 3D
+    # layer so existing furniture is not painted over. Null when depth was
+    # unavailable, in which case the model renders in front as it used to.
+    occlusion_url: str | None = None
 
 
 class UploadResponse(BaseModel):
@@ -78,7 +202,10 @@ def get_image_processor() -> ImageProcessor:
              summary="Upload room image — full AI analysis pipeline")
 async def upload_image(
     file: UploadFile = File(...),
-    category: str | None = Form(default=None, description="Furniture category the user wants recommendations for"),
+    category: str | None = Form(default=None, description="Room the recommendations are for"),
+    subcategory: str | None = Form(default=None, description="Furniture type the user wants"),
+    max_price: float | None = Form(default=None, description="Most the user will spend, in PKR"),
+    color: str | None = Form(default=None, description="Colour bucket the user wants"),
     processor: ImageProcessor = Depends(get_image_processor),
 ) -> UploadResponse:
 
@@ -88,6 +215,9 @@ async def upload_image(
         content_type = file.content_type or "image/jpeg",
         raw_bytes    = raw_bytes,
         category     = category,
+        subcategory  = subcategory,
+        max_price    = max_price,
+        color        = color,
     )
 
     # ── Marker message ─────────────────────────────────────────────
@@ -101,6 +231,46 @@ async def upload_image(
 
     # ── Scene analysis (sequential HF -> Groq -> Gemini pipeline) ────────
     sa = result.scene_analysis or {}
+
+    room_space_out: RoomSpaceOut | None = None
+    raw_space = sa.get("room_space")
+    if isinstance(raw_space, dict):
+        try:
+            room_space_out = RoomSpaceOut(**raw_space)
+        except Exception as exc:
+            logger.warning("room_space failed validation (non-fatal): %s", exc)
+
+    recs_out: list[RecommendationOut] = []
+    for rec in sa.get("recommendations", []) or []:
+        try:
+            recs_out.append(RecommendationOut(**rec))
+        except Exception as exc:
+            logger.warning("Skipping malformed recommendation %s: %s", rec.get("id"), exc)
+
+    camera_pose_out: CameraPoseOut | None = None
+    raw_pose = sa.get("camera_pose")
+    if isinstance(raw_pose, dict):
+        try:
+            camera_pose_out = CameraPoseOut(**raw_pose)
+        except Exception as exc:
+            logger.warning("camera_pose failed validation (non-fatal): %s", exc)
+
+    room_style_out: RoomStyleOut | None = None
+    raw_style = sa.get("room_style")
+    if isinstance(raw_style, dict):
+        try:
+            room_style_out = RoomStyleOut(**raw_style)
+        except Exception as exc:
+            logger.warning("room_style failed validation (non-fatal): %s", exc)
+
+    free_space_out: FreeSpaceOut | None = None
+    raw_free = sa.get("free_space")
+    if isinstance(raw_free, dict):
+        try:
+            free_space_out = FreeSpaceOut(**raw_free)
+        except Exception as exc:
+            logger.warning("free_space failed validation (non-fatal): %s", exc)
+
     scene_out = SceneAnalysisOut(
         step1   = sa.get("step1", {}) or {},
         step2   = sa.get("step2", {}) or {},
@@ -116,9 +286,14 @@ async def upload_image(
             if isinstance(it, dict) and it.get("box")
         ],
         timings = sa.get("timings", {}) or {},
-        recommendations = [
-            RecommendationOut(**rec) for rec in sa.get("recommendations", []) or []
-        ],
+        recommendations = recs_out,
+        room_space = room_space_out,
+        camera_pose = camera_pose_out,
+        room_style = room_style_out,
+        free_space = free_space_out,
+        recommendation_filter = sa.get("recommendation_filter", {}) or {},
+        floor_debug_url = sa.get("floor_debug_url"),
+        occlusion_url = sa.get("occlusion_url"),
     )
 
     return UploadResponse(

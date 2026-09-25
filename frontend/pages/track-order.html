@@ -4,8 +4,12 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Track Order — SmartRoomMatch</title>
-    <link rel="stylesheet" href="../assets/css/main.css?v=2" />
-    <link rel="stylesheet" href="../assets/css/checkout.css?v=1" />
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=20?v=2" />
+    <link rel="stylesheet" href="../assets/css/checkout.css?v=2" />
   </head>
   <body>
     <div id="navbar-root"></div>
@@ -32,10 +36,12 @@
 
     <script type="module">
       import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+      import { initTheme }              from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
       import { fetchOrdersByPhone } from "../assets/js/api/ordersApi.js";
       import { toastError } from "../assets/js/components/toast.js";
 
+      initTheme();
       document.getElementById("navbar-root").innerHTML = renderNavbar("", "pages");
       document.getElementById("footer-root").innerHTML = renderFooter("pages");
       initNavbar();
@@ -72,7 +78,7 @@
                   <strong>Order #${o.id}</strong>
                   <span class="order-status order-status--${esc(o.status)}">${esc(o.status)}</span>
                 </div>
-                <div>Payment: ${o.payment_method === "cod" ? "Cash on Delivery" : "EasyPaisa"}</div>
+                <div>Payment: ${({ cod: "Cash on Delivery", nayapay: "NayaPay", easypaisa: "EasyPaisa" })[o.payment_method] || esc(o.payment_method)}${o.payment_method === "nayapay" ? " — " + ({ awaiting: "waiting for us to check your transfer", paid: "payment received", rejected: "we could not match your transaction ID, please contact us" })[o.payment_status] : ""}</div>
                 ${o.items.map(it => `
                   <div class="order-card__item">${esc(it.quantity)} × ${esc(it.name)} — Rs. ${Number(it.price).toLocaleString("en-PK")}</div>
                 `).join("")}

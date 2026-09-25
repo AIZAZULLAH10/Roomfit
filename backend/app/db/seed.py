@@ -1,91 +1,167 @@
 """
-Seeds the `products` table from frontend/assets/images/.
+Seeds the `products` table from the catalog manifest.
 
-Folder layout:  assets/images/<room_folder>/<subcategory>/<subcategory>_<style>_<NN>.<ext>
-Run once (or after adding new images):
-    python -m app.db.seed
+The catalog is 3D models. `scripts/build_catalog.py` reads the drop folders,
+renames and rescales each mesh, and writes everything a product needs to
+`storage/catalog_manifest.json`; this loads that into the database.
+
+The two steps are separate because they fail differently. Building touches
+hundreds of megabytes of geometry and takes minutes; seeding is a truncate and
+an insert. Keeping them apart means a database reset does not re-process the
+meshes, and a mesh change does not require a database to be reachable.
+
+Run after building:
+    python -m scripts.build_catalog
+    python -m app.db.seed            # adds new products, keeps existing ones
+    python -m app.db.seed --reset    # wipes and reloads everything (loses stock)
 """
 
-import re
+import json
 from pathlib import Path
 
+from sqlalchemy import inspect, text
+
+from app.data.colors import from_thumbnail
 from app.db.models import Product
 from app.db.session import Base, SessionLocal, engine
 
-# room folder name -> display category (matches the old static catalog's categories)
-ROOM_CATEGORY = {
-    "living_room":          "Living Room",
-    "bedroom":               "Bedroom",
-    "dining_room_kitchen":   "Dining Room",
-    "home_office":           "Office",
-    "outdoor":               "Outdoor",
-}
+MANIFEST = Path(__file__).resolve().parents[2] / "storage" / "catalog_manifest.json"
 
-# base price per subcategory (PKR) — deterministic placeholder pricing
-BASE_PRICE = {
-    "sofas": 89_000, "sectionals": 120_000, "coffee_tables": 22_000,
-    "armchairs": 35_000, "tv_stands": 45_000, "end_tables": 15_000,
-    "beds": 75_000, "wardrobes": 55_000, "nightstands": 18_000,
-    "chest_of_drawers": 32_000, "vanities": 28_000,
-    "dining_tables": 65_000, "dining_chairs": 28_000, "bar_stools": 16_000,
-    "kitchen_islands": 70_000, "sideboards": 40_000,
-    "office_chairs": 32_000, "desks": 40_000, "credenzas": 25_000, "filing_cabinets": 20_000,
-    "patio_dining_sets": 45_000, "chaise_lounges": 20_000,
-    "adirondack_chairs": 14_000, "hammocks": 12_000,
-}
+#: Thumbnails produced by scripts/render_thumbnails_browser.py, which
+#: screenshots the same <model-viewer> the site renders with.
+#: A product needs a 2D image whatever else it has: the store grid, the cart
+#: and CLIP ranking all work on images, and none of them can consume a mesh.
+_THUMBNAIL_PREFIX = "./assets/thumbnails/"
 
-IMAGES_ROOT = Path(__file__).resolve().parents[3] / "frontend" / "assets" / "images"
-
-_FILENAME_RE = re.compile(r"^(?P<subcat>.+)_(?P<style>[a-z]+)_(?P<idx>\d+)\.\w+$")
+_FRONTEND = Path(__file__).resolve().parents[3] / "frontend"
 
 
-def _humanize(slug: str) -> str:
-    return slug.replace("_", " ").title()
+def ensure_dimension_columns() -> None:
+    """Add dimension/model columns on existing DBs (create_all will not ALTER)."""
+    inspector = inspect(engine)
+    if "products" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("products")}
+    with engine.begin() as conn:
+        for col in ("width_cm", "depth_cm", "height_cm"):
+            if col not in existing:
+                conn.execute(text(f"ALTER TABLE products ADD COLUMN {col} DOUBLE PRECISION"))
+        if "model_url" not in existing:
+            conn.execute(text("ALTER TABLE products ADD COLUMN model_url TEXT"))
+        if "color" not in existing:
+            conn.execute(text("ALTER TABLE products ADD COLUMN color VARCHAR(30)"))
+        if "color_hex" not in existing:
+            conn.execute(text("ALTER TABLE products ADD COLUMN color_hex VARCHAR(7)"))
+        if "stock" not in existing:
+            conn.execute(text("ALTER TABLE products ADD COLUMN stock INTEGER"))
+        # Backfill before tightening: an existing row with NULL stock would
+        # fail the NOT NULL constraint otherwise.
+        conn.execute(text("UPDATE products SET stock = 0 WHERE stock IS NULL"))
+        conn.execute(text(
+            "ALTER TABLE products ALTER COLUMN stock SET DEFAULT 0"))
+        conn.execute(text(
+            "ALTER TABLE products ALTER COLUMN stock SET NOT NULL"))
+        if "is_hidden" not in existing:
+            conn.execute(text(
+                "ALTER TABLE products ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT false"))
 
 
-def build_products_from_images() -> list[dict]:
+def ensure_order_columns() -> None:
+    """Add order columns on existing DBs (create_all will not ALTER)."""
+    inspector = inspect(engine)
+    if "orders" not in inspector.get_table_names():
+        return
+    existing = {col["name"] for col in inspector.get_columns("orders")}
+    with engine.begin() as conn:
+        if "shipping_address" not in existing:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN shipping_address TEXT"))
+        if "payment_status" not in existing:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid'"))
+            conn.execute(text("UPDATE orders SET payment_status = 'cod' WHERE payment_method = 'cod'"))
+        if "payment_reference" not in existing:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN payment_reference VARCHAR(60)"))
+
+
+def load_manifest() -> list[dict]:
+    if not MANIFEST.exists():
+        raise FileNotFoundError(
+            f"{MANIFEST} not found — run `python -m scripts.build_catalog` first."
+        )
+    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+
+
+def build_products(entries: list[dict]) -> tuple[list[dict], list[str]]:
+    """Turn manifest entries into rows, skipping any without a thumbnail.
+
+    A product whose image is missing would render as a broken tile in the
+    store and embed as noise in CLIP, so it is left out and reported rather
+    than inserted and discovered later.
+    """
     rows: list[dict] = []
-    for room_dir in sorted(IMAGES_ROOT.iterdir()):
-        if not room_dir.is_dir() or room_dir.name not in ROOM_CATEGORY:
+    missing: list[str] = []
+    for entry in entries:
+        thumbnail = f"{_THUMBNAIL_PREFIX}{entry['subcategory']}/{entry['slug']}.png"
+        thumbnail_path = _FRONTEND / thumbnail.lstrip("./")
+        if not thumbnail_path.exists():
+            missing.append(entry["slug"])
             continue
-        category = ROOM_CATEGORY[room_dir.name]
-
-        for subcat_dir in sorted(room_dir.iterdir()):
-            if not subcat_dir.is_dir():
-                continue
-            subcategory = subcat_dir.name
-
-            for img_path in sorted(subcat_dir.iterdir()):
-                if img_path.suffix.lower() not in (".jpg", ".jpeg", ".png", ".webp"):
-                    continue
-                m = _FILENAME_RE.match(img_path.name)
-                style = m.group("style") if m else "modern"
-                idx   = m.group("idx") if m else "01"
-
-                name = f"{_humanize(subcategory)} — {style.title()} #{idx}"
-                price = BASE_PRICE.get(subcategory, 25_000) + (int(idx) - 1) * 500
-                image_url = f"./assets/images/{room_dir.name}/{subcategory}/{img_path.name}"
-
-                rows.append({
-                    "name": name,
-                    "category": category,
-                    "subcategory": subcategory,
-                    "price": float(price),
-                    "tags": [subcategory, style, category.lower().replace(" ", "_")],
-                    "image_url": image_url,
-                })
-    return rows
+        # Read here rather than in build_catalog: the colour comes from the
+        # render, and the render is produced after the catalogue is built.
+        colour = from_thumbnail(thumbnail_path)
+        rows.append({
+            "color": colour.name if colour else None,
+            "color_hex": colour.hex if colour else None,
+            "name": entry["name"],
+            "category": entry["category"],
+            "subcategory": entry["subcategory"],
+            "price": float(entry["price"]),
+            "tags": [entry["subcategory"], entry["type"].lower(), "3d"],
+            "image_url": thumbnail,
+            "width_cm": float(entry["width_cm"]),
+            "depth_cm": float(entry["depth_cm"]),
+            "height_cm": float(entry["height_cm"]),
+            "model_url": entry["model_url"],
+        })
+    return rows, missing
 
 
-def seed(reset: bool = True) -> int:
+def seed(reset: bool = False) -> int:
+    """Load the manifest into `products`.
+
+    By default this only ADDS: a product already in the table (matched by its
+    model file) is left exactly as it is, so its id, price, stock and hidden
+    flag survive, and so do the reviews, feedback and orders that refer to it
+    by id. Adding a folder of models is therefore safe to do on a live store.
+
+    `reset=True` empties the table first and restarts the ids. That discards
+    every stock count and breaks every stored product id, so it is opt-in.
+    """
     Base.metadata.create_all(bind=engine)
+    ensure_dimension_columns()
+
+    rows, missing = build_products(load_manifest())
+    if missing:
+        print(
+            f"warning: {len(missing)} product(s) have no thumbnail and were skipped — "
+            "run `python -m scripts.render_thumbnails_browser`:"
+        )
+        for slug in missing[:10]:
+            print(f"  {slug}")
+
     db = SessionLocal()
     try:
         if reset:
-            db.query(Product).delete()
+            db.execute(text("TRUNCATE TABLE products RESTART IDENTITY CASCADE"))
             db.commit()
+            # Embeddings are keyed to product ids and sampled from the product
+            # images; both change on a reseed, so the cache cannot survive it.
+            cache = Path(__file__).resolve().parents[2] / "storage" / "clip_cache.npz"
+            cache.unlink(missing_ok=True)
 
-        rows = build_products_from_images()
+        if not reset:
+            have = {url for (url,) in db.query(Product.model_url).all() if url}
+            rows = [r for r in rows if r["model_url"] not in have]
+
         db.bulk_insert_mappings(Product, rows)
         db.commit()
         return len(rows)
@@ -94,5 +170,10 @@ def seed(reset: bool = True) -> int:
 
 
 if __name__ == "__main__":
-    count = seed()
-    print(f"Seeded {count} products from {IMAGES_ROOT}")
+    import sys
+
+    reset = "--reset" in sys.argv[1:]
+    if reset:
+        print("--reset: every product row, stock count and product id will be replaced.")
+    count = seed(reset=reset)
+    print(f"{'Seeded' if reset else 'Added'} {count} product(s) from {MANIFEST}")
