@@ -528,6 +528,13 @@ class CameraPose:
     #: image pixels. Both pose paths produce one, which is what lets the floor
     #: grid be drawn (and therefore checked) the same way for either.
     floor_homography: Any = None
+    #: Camera position in the frame `floor_homography` works in (floor y = 0,
+    #: metres). The two pose paths use different frames — the marker's world
+    #: for a marker, the camera's own footprint for an assumed pose — so this
+    #: is recorded per pose rather than derived. With it, a client can re-aim
+    #: the camera at any floor point as ``orbit = camera - target`` without a
+    #: second solve, which is what lets furniture be dragged across the floor.
+    camera_floor_xyz: tuple[float, float, float] | None = None
 
     def floor_to_pixels(self, points_xz: np.ndarray) -> np.ndarray | None:
         """Project floor points (metres, Nx2 as X,Z) to image pixels.
@@ -699,6 +706,9 @@ class CameraPoseEstimator:
                 target=(0.0, 0.0, 0.0),
                 target_pixel_pct=(px / image_w, py / image_h),
                 floor_homography=floor_h,
+                # `floor_h` is written for a camera standing at the origin
+                # of its own floor frame, looking along +Z.
+                camera_floor_xyz=(0.0, float(camera_height_m), 0.0),
                 orbit_theta_deg=theta,
                 orbit_phi_deg=phi,
                 orbit_radius_m=radius,
@@ -788,6 +798,7 @@ class CameraPoseEstimator:
             target=target,
             target_pixel_pct=target_pixel_pct,
             floor_homography=self._floor_homography(rvec, tvec, camera_matrix),
+            camera_floor_xyz=(float(cam_pos[0]), float(cam_pos[1]), float(cam_pos[2])),
             orbit_theta_deg=theta,
             orbit_phi_deg=phi,
             orbit_radius_m=radius,

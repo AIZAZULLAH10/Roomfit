@@ -213,6 +213,52 @@ class TestAssumedPose:
         assert estimator.estimate_assumed(bad, (10, 20)) is None
 
 
+class TestCameraInFloorFrame:
+    """`camera_floor_xyz` lets a client re-aim the pose at any floor point.
+
+    The scanner's preview does exactly this while the shopper drags a piece:
+    pixel -> floor through the inverse homography, then orbit = camera - target.
+    If that does not reproduce the server's own orbit, dragged furniture would
+    jump the moment it is touched.
+    """
+
+    @staticmethod
+    def _floor_point(homography, pixel) -> np.ndarray:
+        x, z, w = np.linalg.inv(np.asarray(homography)) @ np.array([pixel[0], pixel[1], 1.0])
+        return np.array([x / w, 0.0, z / w])
+
+    @staticmethod
+    def _orbit(camera, target) -> tuple[float, float, float]:
+        offset = np.asarray(camera, dtype=float) - target
+        radius = float(np.linalg.norm(offset))
+        return (
+            math.degrees(math.atan2(offset[0], offset[2])),
+            math.degrees(math.acos(offset[1] / radius)),
+            radius,
+        )
+
+    def _assert_rebuilds(self, pose, pixel):
+        assert pose is not None and pose.camera_floor_xyz is not None
+        target = self._floor_point(pose.floor_homography, pixel)
+        theta, phi, radius = self._orbit(pose.camera_floor_xyz, target)
+        assert theta == pytest.approx(pose.orbit_theta_deg, abs=1e-6)
+        assert phi == pytest.approx(pose.orbit_phi_deg, abs=1e-6)
+        assert radius == pytest.approx(pose.orbit_radius_m, abs=1e-6)
+
+    def test_assumed_pose(self, estimator):
+        pixel = (IMAGE_W * 0.3, IMAGE_H * 0.8)
+        pose = estimator.estimate_assumed((IMAGE_H, IMAGE_W), pixel, horizon_y=IMAGE_H * 0.45)
+        self._assert_rebuilds(pose, pixel)
+
+    def test_marker_pose(self, estimator):
+        pixel = (IMAGE_W * 0.5, IMAGE_H * 0.8)
+        pose = estimator.estimate(
+            _project_marker(np.array([1.2, 1.6, -2.0])), (IMAGE_H, IMAGE_W),
+            target_image_point=pixel,
+        )
+        self._assert_rebuilds(pose, pixel)
+
+
 def test_constructor_validates_arguments():
     with pytest.raises(ValueError):
         CameraPoseEstimator(marker_size_cm=0)

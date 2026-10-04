@@ -5,6 +5,8 @@ Each builds a synthetic room with a known pose, so the answer is known in
 metres and can be asserted rather than eyeballed.
 """
 
+import base64
+
 import numpy as np
 import pytest
 
@@ -271,3 +273,36 @@ class TestPlacementAlwaysOnFreeFloor:
     def test_no_free_pixels_yields_nothing(self):
         pose = _pose()
         assert free_space.analyse(np.zeros(IMAGE_SHAPE, np.uint8), pose, IMAGE_SHAPE) is None
+
+
+class TestPlacementFrame:
+    """The data the 3D preview moves furniture with must be the server's own."""
+
+    @staticmethod
+    def _decode(grid_out: dict) -> np.ndarray:
+        raw = np.frombuffer(base64.b64decode(grid_out["free_bits"]), dtype=np.uint8)
+        rows, cols = grid_out["rows"], grid_out["cols"]
+        return np.unpackbits(raw)[: rows * cols].reshape(rows, cols).astype(bool)
+
+    def test_grid_decodes_to_the_placement_grid(self):
+        """A drag can only accept what the server's placement would have."""
+        pose = _pose()
+        pose.camera_floor_xyz = (0.0, 1.5, 0.0)
+        mask = _mask_of_whole_floor()
+        _block(mask, pose, x_m=0.5, z_m=3.0, size_m=1.0)
+
+        frame = free_space.placement_frame(mask, pose, IMAGE_SHAPE)
+        assert frame is not None
+        grid, xs, zs = free_space.build_occupancy_grid(mask, pose, IMAGE_SHAPE)
+        assert (self._decode(frame["grid"]) == (grid > 0)).all()
+        assert frame["grid"]["origin_x"] == pytest.approx(xs[0])
+        assert frame["grid"]["origin_z"] == pytest.approx(zs[0])
+        assert frame["grid"]["cell_m"] == free_space.CELL_M
+        assert frame["image_size"] == [IMAGE_SHAPE[1], IMAGE_SHAPE[0]]
+        assert frame["margin_m"] == pytest.approx(free_space.SAFETY_MARGIN_CELLS * free_space.CELL_M)
+
+    def test_needs_the_camera_position(self):
+        """Without it a client cannot re-aim the camera, so nothing is offered."""
+        pose = _pose()
+        assert pose.camera_floor_xyz is None
+        assert free_space.placement_frame(_mask_of_whole_floor(), pose, IMAGE_SHAPE) is None

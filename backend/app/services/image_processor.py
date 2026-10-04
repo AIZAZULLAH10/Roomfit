@@ -14,6 +14,7 @@ AI data (returned for frontend, not drawn on image):
 """
 
 import logging
+import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,7 @@ from app.services.scene_pipeline import ScenePipeline
 from app.services.object_detector import ObjectDetector
 from app.services.room_analyser import RoomAnalyser, RegionBox
 from app.services.room_style import analyze_room_style
+from app.services.scene_cache import SceneCache
 from app.cv import depth as depth_cv
 from app.cv import scene_parse
 from app.cv import free_space
@@ -108,6 +110,8 @@ class ImageProcessor:
         # most of the pipeline runs fine without them.
         self._depth_estimator = depth_cv.DepthEstimator()
         self._scene_parser = scene_parse.SceneParser()
+        # Recent scans' depth, so occlusion can be recut when furniture moves.
+        self._scenes = SceneCache()
 
         self._upload_dir    = Path(settings.UPLOAD_DIR)
         self._processed_dir = Path(settings.PROCESSED_DIR)
@@ -513,25 +517,21 @@ class ImageProcessor:
         occlusion_path = None
         if free_area is not None:
             disparity = self._depth_estimator.disparity(clean_image)
-            mask = depth_cv.occlusion_mask(
-                disparity, free_area.point_px, floor_mask=floor_mask,
+            if disparity is not None:
+                # Kept so the layer can be recut if the shopper moves the piece.
+                self._scenes.put(upload_id, clean_image, disparity, floor_mask)
+            occlusion_path = self._write_occlusion(
+                upload_id, clean_image, disparity, floor_mask, free_area.point_px,
             )
-            layer = depth_cv.occlusion_layer(clean_image, mask) if mask is not None else None
-            if layer is not None:
-                # PNG regardless of the upload's format: the layer is mostly
-                # transparent and JPEG has no alpha to carry that.
-                name = f"{upload_id}_occlusion.png"
-                try:
-                    cv2.imwrite(str(self._processed_dir / name), layer)
-                    occlusion_path = f"/processed/{name}"
-                    logger.info(
-                        "Occlusion layer: %.1f%% of frame draws over the furniture.",
-                        float((mask > 0).mean()) * 100.0,
-                    )
-                except Exception as exc:
-                    logger.warning("Occlusion layer not saved (non-fatal): %s", exc)
 
         camera_pose = pose.to_dict() if pose is not None else None
+        # The floor geometry and free grid the placement was decided on, so the
+        # 3D preview can let the shopper move and turn the piece without ever
+        # standing it on something or off the floor.
+        placement = (
+            free_space.placement_frame(placeable_mask, pose, (ih, iw))
+            if free_area is not None else None
+        )
 
         # Debug overlay: the solved floor as a 1 m grid. Without a marker the
         # pose rests on assumptions, and a wrong floor plane is invisible in
@@ -562,6 +562,7 @@ class ImageProcessor:
         scene_analysis["camera_pose"] = camera_pose
         scene_analysis["room_style"] = room_style.to_dict()
         scene_analysis["free_space"] = free_area.to_dict() if free_area else None
+        scene_analysis["placement"] = placement
         scene_analysis["recommendation_filter"] = rec_report
         scene_analysis["occlusion_url"] = occlusion_path
         scene_analysis["floor_debug_url"] = debug_path
@@ -590,6 +591,56 @@ class ImageProcessor:
             scene_analysis=scene_analysis,
             file_size_bytes=len(raw_bytes),
         )
+
+    # ── Occlusion ─────────────────────────────────────────────────────
+
+    def refresh_occlusion(self, upload_id: str, point_px: tuple[float, float]) -> str | None:
+        """Recut a scan's occlusion layer for furniture now standing at `point_px`.
+
+        `point_px` is in the analysed image's pixels — the frame every scan
+        coordinate uses. Returns the new layer's URL, or None when the scan is
+        no longer cached, had no depth, or nothing stands in front of that
+        spot; the caller treats all three as "nothing to draw over the piece".
+        """
+        entry = self._scenes.get(upload_id)
+        if entry is None:
+            return None
+        return self._write_occlusion(
+            upload_id,
+            entry.image_bgr,
+            entry.disparity.astype(np.float32),
+            entry.floor_mask,
+            point_px,
+        )
+
+    def _write_occlusion(
+        self,
+        upload_id: str,
+        image_bgr: np.ndarray,
+        disparity: np.ndarray | None,
+        floor_mask: np.ndarray | None,
+        point_px: tuple[float, float],
+    ) -> str | None:
+        """Save the occlusion layer for furniture at `point_px`; its URL, or None."""
+        mask = depth_cv.occlusion_mask(disparity, point_px, floor_mask=floor_mask)
+        layer = depth_cv.occlusion_layer(image_bgr, mask) if mask is not None else None
+        if layer is None:
+            return None
+        # PNG regardless of the upload's format: the layer is mostly
+        # transparent and JPEG has no alpha to carry that.
+        name = f"{upload_id}_occlusion.png"
+        try:
+            cv2.imwrite(str(self._processed_dir / name), layer)
+        except Exception as exc:
+            logger.warning("Occlusion layer not saved (non-fatal): %s", exc)
+            return None
+        logger.info(
+            "Occlusion layer: %.1f%% of frame draws over the furniture.",
+            float((mask > 0).mean()) * 100.0,
+        )
+        # The file is rewritten in place when the piece moves, so the URL
+        # carries a version or the browser keeps showing the old cut.
+        return f"/processed/{name}?v={time.time_ns()}"
 
 
 def _diversify_recommendations(items: list[dict], limit: int = 6) -> list[dict]:

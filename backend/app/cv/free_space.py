@@ -37,6 +37,7 @@ never found, yields None and the caller falls back to its previous behaviour.
 
 from __future__ import annotations
 
+import base64
 import logging
 from dataclasses import dataclass
 from typing import Any, Final
@@ -469,6 +470,63 @@ def _analyse(
         space.max_width_m, space.max_depth_m, space.scale_source,
     )
     return space
+
+
+def placement_frame(
+    free_mask: np.ndarray,
+    pose: Any,
+    image_shape: tuple[int, int],
+) -> dict[str, Any] | None:
+    """Everything a client needs to move furniture across the floor itself.
+
+    Dragging a piece must stay on the floor and out of everything standing on
+    it, and must do so at pointer speed — a server round trip per mouse move
+    is far too slow. So the geometry the placement was decided with is handed
+    over instead, and the client repeats the same checks locally:
+
+      * ``homography`` / ``camera_xyz`` — pixel <-> floor metres, and the
+        camera to re-aim at whichever floor point the piece is dragged to;
+      * ``grid`` — the free-floor occupancy grid this module measures on,
+        bit-packed row-major (row = Z, column = X, most significant bit first);
+      * ``margin_m`` — the clearance every footprint must keep.
+
+    Using the exact grid the server placed with means a drag cannot accept a
+    spot the server would have rejected, or the reverse. None when the pose
+    or the floor is missing.
+    """
+    try:
+        camera = getattr(pose, "camera_floor_xyz", None)
+        homography = getattr(pose, "floor_homography", None)
+        if camera is None or homography is None:
+            return None
+        homography = np.asarray(homography, dtype=float)
+        if homography.shape != (3, 3) or not np.isfinite(homography).all():
+            return None
+
+        built = build_occupancy_grid(free_mask, pose, image_shape)
+        if built is None:
+            return None
+        grid, xs, zs = built
+        packed = np.packbits(grid > 0, axis=None)
+
+        height, width = image_shape[:2]
+        return {
+            "homography": homography.tolist(),
+            "camera_xyz": [float(v) for v in camera],
+            "image_size": [int(width), int(height)],
+            "grid": {
+                "origin_x": float(xs[0]),
+                "origin_z": float(zs[0]),
+                "cell_m": CELL_M,
+                "cols": int(grid.shape[1]),
+                "rows": int(grid.shape[0]),
+                "free_bits": base64.b64encode(packed.tobytes()).decode("ascii"),
+            },
+            "margin_m": SAFETY_MARGIN_CELLS * CELL_M,
+        }
+    except Exception as exc:
+        logger.warning("Placement frame failed (non-fatal): %s", exc)
+        return None
 
 
 #: How far beyond the largest free rectangle a piece may run, on an *assumed*

@@ -156,6 +156,31 @@ class FreeSpaceOut(BaseModel):
     scale_source: str = "assumed"
 
 
+class PlacementGridOut(BaseModel):
+    """Free-floor occupancy grid, bit-packed row-major (row = Z, column = X)."""
+
+    origin_x: float
+    origin_z: float
+    cell_m: float
+    cols: int
+    rows: int
+    free_bits: str   # base64, most significant bit first
+
+
+class PlacementOut(BaseModel):
+    """What the 3D preview needs to let the shopper move and turn the piece.
+
+    The same floor geometry and free grid the server placed with, so a drag
+    can only end where the server would also have allowed the piece.
+    """
+
+    homography: list[list[float]]   # floor (X, Z) metres -> image pixels
+    camera_xyz: list[float]          # camera in that floor frame
+    image_size: list[int]            # [width, height] of the analysed image
+    grid: PlacementGridOut
+    margin_m: float                  # clearance every footprint must keep
+
+
 class SceneAnalysisOut(BaseModel):
     step1:   dict[str, Any]   # HuggingFace — detected entities (walls/doors/windows/objects/furniture/humans)
     step2:   dict[str, Any]   # Groq — blocked_zones / placeable_zones
@@ -172,6 +197,9 @@ class SceneAnalysisOut(BaseModel):
     # mask was available, in which case placement fell back to the image-space
     # heuristic and is not metric.
     free_space: FreeSpaceOut | None = None
+    # Floor geometry for moving the piece in the 3D preview. Null whenever
+    # free_space is, and the preview then offers no move or rotate controls.
+    placement: PlacementOut | None = None
     # How many otherwise-eligible products were removed for clashing with the
     # room's light or colours. Lets the UI say "nothing suits this room".
     recommendation_filter: dict[str, int] = Field(default_factory=dict)
@@ -236,13 +264,7 @@ async def upload_image(
     # ── Scene analysis (sequential HF -> Groq -> Gemini pipeline) ────────
     sa = result.scene_analysis or {}
 
-    room_space_out: RoomSpaceOut | None = None
-    raw_space = sa.get("room_space")
-    if isinstance(raw_space, dict):
-        try:
-            room_space_out = RoomSpaceOut(**raw_space)
-        except Exception as exc:
-            logger.warning("room_space failed validation (non-fatal): %s", exc)
+    room_space_out = _optional(RoomSpaceOut, sa.get("room_space"), "room_space")
 
     recs_out: list[RecommendationOut] = []
     for rec in sa.get("recommendations", []) or []:
@@ -251,29 +273,10 @@ async def upload_image(
         except Exception as exc:
             logger.warning("Skipping malformed recommendation %s: %s", rec.get("id"), exc)
 
-    camera_pose_out: CameraPoseOut | None = None
-    raw_pose = sa.get("camera_pose")
-    if isinstance(raw_pose, dict):
-        try:
-            camera_pose_out = CameraPoseOut(**raw_pose)
-        except Exception as exc:
-            logger.warning("camera_pose failed validation (non-fatal): %s", exc)
-
-    room_style_out: RoomStyleOut | None = None
-    raw_style = sa.get("room_style")
-    if isinstance(raw_style, dict):
-        try:
-            room_style_out = RoomStyleOut(**raw_style)
-        except Exception as exc:
-            logger.warning("room_style failed validation (non-fatal): %s", exc)
-
-    free_space_out: FreeSpaceOut | None = None
-    raw_free = sa.get("free_space")
-    if isinstance(raw_free, dict):
-        try:
-            free_space_out = FreeSpaceOut(**raw_free)
-        except Exception as exc:
-            logger.warning("free_space failed validation (non-fatal): %s", exc)
+    camera_pose_out = _optional(CameraPoseOut, sa.get("camera_pose"), "camera_pose")
+    room_style_out = _optional(RoomStyleOut, sa.get("room_style"), "room_style")
+    free_space_out = _optional(FreeSpaceOut, sa.get("free_space"), "free_space")
+    placement_out = _optional(PlacementOut, sa.get("placement"), "placement")
 
     scene_out = SceneAnalysisOut(
         step1   = sa.get("step1", {}) or {},
@@ -295,6 +298,7 @@ async def upload_image(
         camera_pose = camera_pose_out,
         room_style = room_style_out,
         free_space = free_space_out,
+        placement = placement_out,
         recommendation_filter = sa.get("recommendation_filter", {}) or {},
         floor_debug_url = sa.get("floor_debug_url"),
         occlusion_url = sa.get("occlusion_url"),
@@ -314,3 +318,46 @@ async def upload_image(
         file_size_bytes       = result.file_size_bytes,
         message               = marker_msg,
     )
+
+
+def _optional(model: type[BaseModel], raw: Any, name: str) -> BaseModel | None:
+    """Validate one optional analysis block, dropping it rather than failing.
+
+    Each block is extra detail on a scan that has already succeeded, so a
+    malformed one is logged and left out instead of turning the whole
+    response into an error.
+    """
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return model(**raw)
+    except Exception as exc:
+        logger.warning("%s failed validation (non-fatal): %s", name, exc)
+        return None
+
+
+# ── Occlusion refresh ─────────────────────────────────────────────────────
+
+class OcclusionIn(BaseModel):
+    upload_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    # Where the furniture now stands, in the analysed image's pixels.
+    x: float
+    y: float
+
+
+class OcclusionOut(BaseModel):
+    # Null when nothing stands in front of that spot or the scan has expired;
+    # the preview then simply draws the piece without an occlusion layer.
+    occlusion_url: str | None = None
+
+
+@router.post("/occlusion", response_model=OcclusionOut,
+             summary="Recut the occlusion layer after the shopper moves a piece")
+def refresh_occlusion(
+    body: OcclusionIn,
+    processor: ImageProcessor = Depends(get_image_processor),
+) -> OcclusionOut:
+    # A plain `def`: FastAPI runs it in a worker thread, so the image work
+    # does not stall other requests the way an `async def` would.
+    url = processor.refresh_occlusion(body.upload_id, (body.x, body.y))
+    return OcclusionOut(occlusion_url=url)
