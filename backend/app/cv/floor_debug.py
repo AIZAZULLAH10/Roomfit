@@ -11,8 +11,9 @@ lies flat along the real floor and its squares look square, the pose is sound
 and any remaining placement error is elsewhere. If it tilts, skews or floats,
 the pose is wrong and nothing downstream can compensate.
 
-Everything is projected through `CameraPose.floor_homography`, the same mapping
-the placement itself uses, so the grid cannot agree with the floor while the
+Everything is projected through `CameraPose.view_to_pixels` — the floor
+homography, measured from where the camera stands — the same mapping the
+placement itself uses, so the grid cannot agree with the floor while the
 placement disagrees.
 """
 
@@ -83,7 +84,7 @@ def _draw(image: np.ndarray, pose, label: str, free_area=None) -> np.ndarray:
             np.full(SAMPLES_PER_LINE, x),
             np.linspace(GRID_NEAR_M, GRID_FAR_M, SAMPLES_PER_LINE),
         ])
-        _polyline(overlay, pose.floor_to_pixels(samples), width, height, CLR_GRID, 1)
+        _polyline(overlay, pose.view_to_pixels(samples), width, height, CLR_GRID, 1)
 
     # Lines running across the view (constant Z), thicker every 2 m so depth
     # is readable at a glance.
@@ -93,7 +94,7 @@ def _draw(image: np.ndarray, pose, label: str, free_area=None) -> np.ndarray:
             np.full(SAMPLES_PER_LINE, z),
         ])
         thickness = 2 if abs(round(z) - z) < 1e-6 and int(round(z)) % 2 == 0 else 1
-        _polyline(overlay, pose.floor_to_pixels(samples), width, height, CLR_GRID, thickness)
+        _polyline(overlay, pose.view_to_pixels(samples), width, height, CLR_GRID, thickness)
 
     cv2.addWeighted(overlay, 0.55, canvas, 0.45, 0, canvas)
 
@@ -148,7 +149,7 @@ def _draw_distance_labels(canvas, pose, zs, width, height) -> None:
     for z in zs:
         if abs(round(z) - z) > 1e-6:
             continue
-        point = pose.floor_to_pixels([[0.0, float(z)]])
+        point = pose.view_to_pixels([[0.0, float(z)]])
         if point is None:
             continue
         px, py = point[0]
@@ -178,13 +179,13 @@ def _draw_free_area(canvas, pose, free_area, width, height) -> None:
         [cx + half_w, cz + half_d], [cx - half_w, cz + half_d],
         [cx - half_w, cz - half_d],
     ])
-    pixels = pose.floor_to_pixels(corners)
+    pixels = pose.view_to_pixels(corners)
     if pixels is None or not np.isfinite(pixels).all():
         return
     _polyline(canvas, pixels, width, height, CLR_FREE, 2)
 
     text = f"{free_area.width_m:.2f} x {free_area.depth_m:.2f} m"
-    anchor = pose.floor_to_pixels([[cx - half_w, cz + half_d]])
+    anchor = pose.view_to_pixels([[cx - half_w, cz + half_d]])
     if anchor is None or not np.isfinite(anchor[0]).all():
         return
     x, y = int(anchor[0][0]), int(anchor[0][1])
@@ -211,7 +212,7 @@ def _draw_target(canvas, pose, width, height) -> None:
 def _draw_horizon(canvas, pose, width, height) -> None:
     """The line the floor converges to. A wrong horizon is the usual cause of
     furniture sitting at the wrong depth, and it is obvious once drawn."""
-    far = pose.floor_to_pixels([[0.0, 1e6]])
+    far = pose.view_to_pixels([[0.0, 1e6]])
     if far is None:
         return
     y = far[0][1]

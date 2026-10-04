@@ -259,6 +259,38 @@ class TestCameraInFloorFrame:
         self._assert_rebuilds(pose, pixel)
 
 
+class TestViewFrame:
+    """The view frame is measured from the camera: X across, Z straight ahead."""
+
+    def test_assumed_pose_view_is_its_floor_frame(self, estimator):
+        pose = estimator.estimate_assumed((IMAGE_H, IMAGE_W), (IMAGE_W / 2, IMAGE_H * 0.85))
+        assert pose.view_to_floor is None
+        point = np.array([[0.4, 2.0]])
+        assert pose.view_to_pixels(point) == pytest.approx(pose.floor_to_pixels(point))
+
+    @pytest.mark.parametrize("cam_pos", [(0.3, 1.5, -2.5), (2.0, 1.4, -1.0), (-1.5, 1.2, -1.8)])
+    def test_marker_view_starts_at_the_camera(self, estimator, cam_pos):
+        """Floor right in front of the camera is ahead in the view, whatever the
+        marker's orientation — the bug was that it fell outside the grid."""
+        pose = estimator.estimate(_project_marker(np.array(cam_pos)), (IMAGE_H, IMAGE_W))
+        assert pose is not None and pose.view_to_floor is not None
+
+        origin = pose.view_to_floor_points([[0.0, 0.0]])[0]
+        assert origin == pytest.approx([cam_pos[0], cam_pos[2]], abs=0.01)
+
+        # 2 m ahead lands on the picture's centre column, below the horizon.
+        ahead = pose.view_to_pixels([[0.0, 2.0]])[0]
+        assert np.isfinite(ahead).all()
+        assert ahead[0] == pytest.approx(IMAGE_W / 2, abs=40)
+        # And positive X really is to the right in the picture.
+        right = pose.view_to_pixels([[0.5, 2.0]])[0]
+        assert right[0] > ahead[0]
+
+    def test_points_behind_the_camera_have_no_pixel(self, estimator):
+        pose = estimator.estimate_assumed((IMAGE_H, IMAGE_W), (IMAGE_W / 2, IMAGE_H * 0.85))
+        assert np.isnan(pose.floor_to_pixels([[0.0, -2.0]])).all()
+
+
 def test_constructor_validates_arguments():
     with pytest.raises(ValueError):
         CameraPoseEstimator(marker_size_cm=0)

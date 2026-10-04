@@ -301,6 +301,29 @@ class TestPlacementFrame:
         assert frame["image_size"] == [IMAGE_SHAPE[1], IMAGE_SHAPE[0]]
         assert frame["margin_m"] == pytest.approx(free_space.SAFETY_MARGIN_CELLS * free_space.CELL_M)
 
+    def test_marker_scene_grid_covers_floor_in_front_of_the_camera(self):
+        """Regression: with a marker the grid began 0.5 m *past the marker*,
+        so open floor between the camera and the marker was never free."""
+        import math
+
+        from app.cv.camera_pose import CameraPoseEstimator
+        from tests.test_camera_pose import IMAGE_H, IMAGE_W, _project_marker
+
+        pose = CameraPoseEstimator(marker_size_cm=20.0, hfov_deg=65.0).estimate(
+            _project_marker(np.array([0.3, 1.5, -2.5])), (IMAGE_H, IMAGE_W),
+        )
+        mask = np.zeros((IMAGE_H, IMAGE_W), np.uint8)
+        mask[int(IMAGE_H * 0.45):, :] = 255          # everything low in frame is floor
+        frame = free_space.placement_frame(mask, pose, (IMAGE_H, IMAGE_W))
+        free = self._decode(frame["grid"])
+        grid = frame["grid"]
+
+        # 1.5 m ahead of the camera on the centre line — between it and the marker.
+        row = round((1.5 - grid["origin_z"]) / grid["cell_m"])
+        col = round((0.0 - grid["origin_x"]) / grid["cell_m"])
+        assert free[row, col]
+        assert not math.isnan(frame["view_to_floor"][0][2])
+
     def test_needs_the_camera_position(self):
         """Without it a client cannot re-aim the camera, so nothing is offered."""
         pose = _pose()

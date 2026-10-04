@@ -535,6 +535,16 @@ class CameraPose:
     #: the camera at any floor point as ``orbit = camera - target`` without a
     #: second solve, which is what lets furniture be dragged across the floor.
     camera_floor_xyz: tuple[float, float, float] | None = None
+    #: 2x3 affine taking *view* floor coordinates to the floor frame above.
+    #: The view frame stands where the camera stands: X across the picture,
+    #: Z straight ahead, metres. Everything that walks the floor in a fixed
+    #: window — the free-space grid, the debug grid — works in it, because a
+    #: window "0.5 to 8 m ahead" only means that when measured from the
+    #: camera. The marker's world is centred on the marker instead, so without
+    #: this the window started half a metre *past the marker* and every patch
+    #: of floor between the camera and the marker was never examined.
+    #: None means the floor frame already is the view frame (assumed poses).
+    view_to_floor: Any = None
 
     def floor_to_pixels(self, points_xz: np.ndarray) -> np.ndarray | None:
         """Project floor points (metres, Nx2 as X,Z) to image pixels.
@@ -550,8 +560,22 @@ class CameraPose:
         w = projected[:, 2:3]
         with np.errstate(divide="ignore", invalid="ignore"):
             pixels = projected[:, :2] / w
-        pixels[np.abs(w[:, 0]) < 1e-9] = np.nan
+        # w is the point's depth in front of the camera, so anything at or
+        # behind the camera plane has no place in the picture.
+        pixels[w[:, 0] < 1e-9] = np.nan
         return pixels
+
+    def view_to_floor_points(self, points_xz: np.ndarray) -> np.ndarray:
+        """View-frame floor points (X across, Z ahead) in the floor frame."""
+        pts = np.asarray(points_xz, dtype=float).reshape(-1, 2)
+        if self.view_to_floor is None:
+            return pts
+        affine = np.asarray(self.view_to_floor, dtype=float)
+        return pts @ affine[:, :2].T + affine[:, 2]
+
+    def view_to_pixels(self, points_xz: np.ndarray) -> np.ndarray | None:
+        """Project view-frame floor points (X across, Z ahead) to image pixels."""
+        return self.floor_to_pixels(self.view_to_floor_points(points_xz))
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -799,6 +823,7 @@ class CameraPoseEstimator:
             target_pixel_pct=target_pixel_pct,
             floor_homography=self._floor_homography(rvec, tvec, camera_matrix),
             camera_floor_xyz=(float(cam_pos[0]), float(cam_pos[1]), float(cam_pos[2])),
+            view_to_floor=self._view_to_floor(rvec, cam_pos),
             orbit_theta_deg=theta,
             orbit_phi_deg=phi,
             orbit_radius_m=radius,
@@ -899,6 +924,32 @@ class CameraPoseEstimator:
             if not np.isfinite(homography).all():
                 return None
             return homography
+        except Exception:
+            return None
+
+    def _view_to_floor(self, rvec: np.ndarray, cam_pos: np.ndarray) -> np.ndarray | None:
+        """Affine from the camera's view frame to the marker's world floor.
+
+        View X is the image's right-hand direction laid flat on the floor; view
+        Z is straight ahead, at right angles to it. Ahead is derived from right
+        rather than from the optical axis, because a camera pointing steeply
+        down has almost no horizontal component along its axis but still has
+        a perfectly good sideways one.
+        """
+        try:
+            rotation, _ = cv2.Rodrigues(rvec)
+            right = _MARKER_TO_WORLD @ rotation[0, :]     # camera +X, in world
+            right_xz = np.array([right[0], right[2]])
+            norm = float(np.linalg.norm(right_xz))
+            if norm < 1e-6:
+                return None
+            rx, rz = right_xz / norm
+            # Ahead = up x right in a right-handed, Y-up world.
+            ax, az = rz, -rx
+            return np.array([
+                [rx, ax, float(cam_pos[0])],
+                [rz, az, float(cam_pos[2])],
+            ])
         except Exception:
             return None
 

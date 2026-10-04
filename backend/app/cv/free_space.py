@@ -47,8 +47,10 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: Extent of the top-down grid, in metres, relative to the camera: X across,
-#: Z away from it. Matches the debug grid so the two can be read together.
+#: Extent of the top-down grid, in metres, in the pose's *view* frame: X
+#: across the picture, Z away from the camera, measured from where the camera
+#: stands (see `CameraPose.view_to_floor`). Matches the debug grid so the two
+#: can be read together.
 GRID_HALF_WIDTH_M: Final[float] = 4.0
 GRID_NEAR_M: Final[float] = 0.5
 GRID_FAR_M: Final[float] = 8.0
@@ -75,7 +77,7 @@ SAFETY_MARGIN_CELLS: Final[int] = 2
 class FreeSpace:
     """A chosen spot on the floor, measured in metres."""
 
-    #: Placement point in floor coordinates (X across, Z from camera).
+    #: Placement point in view-frame floor coordinates (X across, Z from camera).
     point_xz: tuple[float, float]
     #: The same point in image pixels.
     point_px: tuple[float, float]
@@ -157,7 +159,7 @@ def build_occupancy_grid(
     grid_x, grid_z = np.meshgrid(xs, zs)
     points = np.column_stack([grid_x.ravel(), grid_z.ravel()])
 
-    pixels = pose.floor_to_pixels(points)
+    pixels = pose.view_to_pixels(points)
     if pixels is None:
         return None
 
@@ -426,7 +428,7 @@ def _analyse(
         float(zs[0] + row_c * CELL_M),
     )
 
-    pixels = pose.floor_to_pixels(np.array([point_xz]))
+    pixels = pose.view_to_pixels(np.array([point_xz]))
     if pixels is None or not np.isfinite(pixels[0]).all():
         return None
     point_px = _snap_to_free_pixel(free_mask, (float(pixels[0][0]), float(pixels[0][1])))
@@ -487,7 +489,9 @@ def placement_frame(
       * ``homography`` / ``camera_xyz`` — pixel <-> floor metres, and the
         camera to re-aim at whichever floor point the piece is dragged to;
       * ``grid`` — the free-floor occupancy grid this module measures on,
-        bit-packed row-major (row = Z, column = X, most significant bit first);
+        bit-packed row-major (row = Z, column = X, most significant bit first),
+        in the view frame; ``view_to_floor`` (2x3 affine) carries a grid
+        point into the homography's floor frame;
       * ``margin_m`` — the clearance every footprint must keep.
 
     Using the exact grid the server placed with means a drag cannot accept a
@@ -509,9 +513,13 @@ def placement_frame(
         grid, xs, zs = built
         packed = np.packbits(grid > 0, axis=None)
 
+        view = getattr(pose, "view_to_floor", None)
+        view = np.eye(2, 3) if view is None else np.asarray(view, dtype=float)
+
         height, width = image_shape[:2]
         return {
             "homography": homography.tolist(),
+            "view_to_floor": view.tolist(),
             "camera_xyz": [float(v) for v in camera],
             "image_size": [int(width), int(height)],
             "grid": {
