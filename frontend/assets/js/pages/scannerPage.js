@@ -449,15 +449,18 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
     _setImg(roomImg, roomFallbacks);
     if (roomImg.complete && roomImg.naturalWidth) fit();
 
-    if (!model3d || !p.model_url || p.oversized) {
+    _showFit(p);
+
+    if (!model3d || !p.model_url) {
       // No pose, or no mesh for this product — show the catalog image alone
       // rather than compositing something that cannot be placed correctly.
-      // Oversized takes the same path: it is larger than the floor we believe
-      // is free, so standing it in the room would draw it over the furniture
-      // already there, which is exactly what reads as broken.
       model3d?.hide();
       return;
     }
+    // An oversized piece is still stood in the room, at its real size: seeing
+    // it overrun the free floor is the honest answer to "will it fit?", and
+    // the fit label says so in words. Shrinking it to look tidy would show
+    // the shopper a piece that does not exist.
     model3d.load(p).then((ok) => {
       if (!ok) model3d.hide();
     });
@@ -477,6 +480,47 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
   _bindToolbarButtons();
   _bindStagedCartButton();
   _bindStageResize();
+}
+
+/**
+ * How a piece measures up against the free floor, in the shopper's terms.
+ * Null when the backend could not measure the floor.
+ */
+function _fitLabel(p) {
+  const status = p?.fit_status;
+  if (!status) return null;
+  const need = (p.width_cm && p.depth_cm)
+    ? `${Math.round(p.width_cm)} × ${Math.round(p.depth_cm)} cm`
+    : "";
+  const [fw, fd] = p.free_space_cm || [];
+  const free = fw && fd ? `${Math.round(fw)} × ${Math.round(fd)} cm` : "";
+  const detail = need && free ? `Needs ${need}; largest free floor ≈ ${free}.` : "";
+  if (status === "too_large") {
+    return { kind: "too-large", short: "Too large for this space", detail };
+  }
+  if (status === "tight") {
+    return { kind: "tight", short: "Tight fit — measure first", detail: `${detail} Scale is estimated.` };
+  }
+  return { kind: "fits", short: "Fits this space", detail: "" };
+}
+
+function _showFit(p) {
+  const chip = document.getElementById("staged-fit-chip");
+  const note = document.getElementById("staged-hero-fit");
+  const fit = _fitLabel(p);
+  // Only a misfit earns a label over the render; a piece that fits needs no
+  // warning drawn across the room.
+  const warn = fit && fit.kind !== "fits";
+  if (chip) {
+    chip.hidden = !warn;
+    chip.textContent = warn ? fit.short : "";
+    chip.dataset.kind = warn ? fit.kind : "";
+  }
+  if (note) {
+    note.hidden = !fit;
+    note.textContent = fit ? [fit.short, fit.detail].filter(Boolean).join(" — ") : "";
+    note.dataset.kind = fit ? fit.kind : "";
+  }
 }
 
 let _model3dCtl = null;
@@ -774,7 +818,15 @@ function _renderRecommendations(recommendations, filters = {}, styleFilter = {})
     .map((p, i) => productCard(p, { showBadge: true, depth: "pages", reveal: false, revealDelay: i * 60 }))
     .join("");
   initCartButtons(grid);
+  const byId = new Map(recommendations.map((p) => [String(p.id), p]));
   grid.querySelectorAll(".product-card[data-id]").forEach((card) => {
+    const fit = _fitLabel(byId.get(card.dataset.id));
+    if (fit && fit.kind !== "fits") {
+      card.querySelector(".product-card__img-wrap")?.insertAdjacentHTML(
+        "beforeend",
+        `<span class="product-card__fit" data-kind="${fit.kind}" title="${_esc(fit.detail)}">${_esc(fit.short)}</span>`,
+      );
+    }
     card.insertAdjacentHTML("beforeend", feedbackBarHTML(card.dataset.id));
   });
   syncFeedbackBars(grid);

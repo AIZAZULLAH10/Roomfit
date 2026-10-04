@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
   <link rel="stylesheet" href="../assets/css/main.css?v=20" />
   <link rel="stylesheet" href="../assets/css/products.css?v=5" />
-  <link rel="stylesheet" href="../assets/css/scanner.css?v=27" />
+  <link rel="stylesheet" href="../assets/css/scanner.css?v=29" />
 </head>
 <body>
 
@@ -135,6 +135,9 @@
               <img id="staged-occlusion" class="staged-stage__occlusion" alt="" aria-hidden="true"
                    draggable="false" hidden />
             </div>
+            <!-- Fit against the free floor, shown over the render so a piece
+                 that is too big is never mistaken for one that fits. -->
+            <span id="staged-fit-chip" class="staged-fit-chip" hidden></span>
           </div>
           <div class="staged-toolbar">
             <button type="button" id="staged-rot-left" class="btn btn--outline btn--sm">Rotate left</button>
@@ -148,6 +151,7 @@
               <div>
                 <h3 id="staged-hero-title"></h3>
                 <p id="staged-hero-dims"></p>
+                <p id="staged-hero-fit" class="staged-hero__fit" hidden></p>
                 <p id="staged-hero-price" class="staged-hero__price"></p>
               </div>
               <div id="staged-feedback" class="fb-slot"></div>
@@ -179,7 +183,7 @@
     import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
     import { initTheme }              from "../assets/js/utils/theme.js";
     import { renderFooter }            from "../assets/js/components/footer.js";
-    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=27";
+    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=28";
     import { initScrollReveal }        from "../assets/js/utils/scrollReveal.js";
 
     initTheme();

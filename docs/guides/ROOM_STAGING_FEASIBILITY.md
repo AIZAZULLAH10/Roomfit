@@ -1,5 +1,13 @@
 # Can we composite recommended furniture directly into the uploaded room photo?
 
+> **Status: resolved — the approach changed.** This note records why the *2-D cut-out* approach failed. The blocker it
+> identifies (catalog photos were whole interior scenes, not isolated products) was removed by **rebuilding the catalog as
+> 3D models** (`.glb`). Furniture is now rendered as a 3D mesh over the room photo using the solved camera pose
+> (see [computer-vision.md](computer-vision.md) §5 and [database.md](database.md) §3). A mesh has real alpha and real geometry,
+> can be rotated, and is scaled to real centimetres, so the segmentation problem no longer exists.
+> The `BackgroundRemover` / `RoomStagingService` classes described below were **removed from the code**; only the `rembg` entry in
+> `requirements.txt` and an empty `storage/cutouts/` folder remain. Keep this document as the "why we moved to 3D" story for the viva.
+
 ## What was asked
 
 After the user selects a furniture category and uploads a room photo, show the

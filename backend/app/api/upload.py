@@ -54,9 +54,13 @@ class RecommendationOut(BaseModel):
     fits:        bool | None = None
     fit_confidence: str | None = None
     fit_warning: str | None = None
-    # Larger than the floor area believed free. Kept in the list, but never
-    # stood in the room by the 3D layer, where it would cover real furniture.
+    # Clearly larger than the free floor. Still listed and staged at real
+    # size, but labelled so the preview never implies it fits.
     oversized:   bool = False
+    # "fits", "tight" or "too_large" against the free floor, and that floor's
+    # largest clear rectangle as [width, depth] cm, for the label.
+    fit_status:  str | None = None
+    free_space_cm: list[float] | None = None
     # Colour bucket and the swatch it was read from, so a result can show
     # the colour it actually is rather than only the one that was asked for.
     color:       str | None = None

@@ -17,7 +17,10 @@ import pytest
 from app.cv.camera_pose import (
     MAX_CAMERA_HEIGHT_M,
     CameraPoseEstimator,
+    estimate_camera_height,
+    estimate_horizon_from_lines,
     estimate_horizon_row,
+    lens_hfov_deg,
     _MARKER_TO_WORLD,
 )
 
@@ -244,3 +247,184 @@ class TestUprightFilter:
         """The filter must not reject furniture that is legitimately wide."""
         sofa = {"label": "Sofa / Couch", "confidence": 0.9, "x": 200, "y": 400, "w": 520, "h": 180}
         assert estimate_horizon_row([sofa], self.IMAGE) is not None
+
+
+def _room_image(vanishing_points, *, clutter=0, seed=0) -> np.ndarray:
+    """A grey frame with room edges drawn converging on the given points.
+
+    Each edge runs from the frame boundary part of the way towards its
+    vanishing point, the way floor/wall joins and ceiling edges do in a photo.
+    """
+    img = np.full((IMAGE_H, IMAGE_W, 3), 200, np.uint8)
+    for vx, vy in vanishing_points:
+        for x0, y0 in [(0, 0), (0, IMAGE_H), (IMAGE_W, 0), (IMAGE_W, IMAGE_H),
+                       (IMAGE_W * 0.25, IMAGE_H), (IMAGE_W * 0.75, IMAGE_H),
+                       (0, IMAGE_H * 0.85), (IMAGE_W, IMAGE_H * 0.85)]:
+            x1, y1 = x0 + (vx - x0) * 0.45, y0 + (vy - y0) * 0.45
+            cv2.line(img, (int(x0), int(y0)), (int(x1), int(y1)), (60, 60, 60), 3)
+    rng = np.random.default_rng(seed)
+    for _ in range(clutter):
+        x0, y0 = rng.uniform(0, IMAGE_W), rng.uniform(0, IMAGE_H)
+        angle = math.radians(rng.uniform(20, 70)) * rng.choice([-1, 1])
+        x1, y1 = x0 + 120 * math.cos(angle), y0 + 120 * math.sin(angle)
+        cv2.line(img, (int(x0), int(y0)), (int(x1), int(y1)), (90, 90, 90), 3)
+    return img
+
+
+class TestHorizonFromLines:
+    """The room's own edges fix the horizon, with no objects needed."""
+
+    def test_one_point_view_down_a_room(self):
+        row = estimate_horizon_from_lines(_room_image([(IMAGE_W * 0.5, 430)]))
+        assert row == pytest.approx(430, abs=6)
+
+    def test_corner_view_with_both_vanishing_points_off_frame(self):
+        """Two-point perspective: either vanishing point lies on the horizon."""
+        row = estimate_horizon_from_lines(_room_image([(-900, 390), (IMAGE_W + 900, 390)]))
+        assert row == pytest.approx(390, abs=8)
+
+    def test_scattered_clutter_does_not_move_it(self):
+        row = estimate_horizon_from_lines(_room_image([(IMAGE_W * 0.45, 410)], clutter=12))
+        assert row == pytest.approx(410, abs=8)
+
+    def test_full_resolution_photo_reports_rows_in_its_own_pixels(self):
+        """Detection runs downscaled; the answer must be scaled back up."""
+        small = _room_image([(IMAGE_W * 0.5, 430)])
+        big = cv2.resize(small, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST)
+        assert estimate_horizon_from_lines(big) == pytest.approx(430 * 3, abs=20)
+
+    def test_blank_frame_gives_no_horizon(self):
+        assert estimate_horizon_from_lines(np.full((IMAGE_H, IMAGE_W, 3), 200, np.uint8)) is None
+
+    def test_only_level_and_upright_edges_give_no_horizon(self):
+        """A flat-on wall of panels has no receding edges to read."""
+        img = np.full((IMAGE_H, IMAGE_W, 3), 200, np.uint8)
+        for x in range(100, IMAGE_W, 150):
+            cv2.line(img, (x, 50), (x, IMAGE_H - 50), (60, 60, 60), 3)
+        for y in range(100, IMAGE_H, 150):
+            cv2.line(img, (50, y), (IMAGE_W - 50, y), (60, 60, 60), 3)
+        assert estimate_horizon_from_lines(img) is None
+
+    @pytest.mark.parametrize("bad", [None, np.zeros((0, 0, 3), np.uint8)])
+    def test_bad_input_returns_none_instead_of_raising(self, bad):
+        assert estimate_horizon_from_lines(bad) is None
+
+
+class TestCameraHeight:
+    """With the horizon known, standing objects measure the camera height."""
+
+    @staticmethod
+    def _standing(label: str, height_m: float, camera_m: float, horizon: float,
+                  base: float, x: float = 300) -> dict:
+        # The horizon cuts the object at camera height, so its box is
+        # (base - horizon) * object / camera pixels tall.
+        box_h = (base - horizon) * height_m / camera_m
+        return {"label": label, "confidence": 0.9, "x": x, "y": base - box_h,
+                "w": box_h * 0.8, "h": box_h}
+
+    def test_recovers_a_low_camera(self):
+        """Staged photos are often shot from seat height, not 1.5 m."""
+        objs = [self._standing("Chair", 0.90, 0.75, 500, 760),
+                self._standing("Door", 2.05, 0.75, 500, 700, x=900)]
+        assert estimate_camera_height(objs, 500) == pytest.approx(0.75, abs=0.02)
+
+    def test_one_missized_box_does_not_drag_the_estimate(self):
+        good = [self._standing("Chair", 0.90, 1.2, 400, 720, x=x) for x in (100, 500, 900)]
+        bogus = {"label": "Chair", "confidence": 0.9, "x": 50, "y": 690, "w": 20, "h": 41}
+        assert estimate_camera_height(good + [bogus], 400) == pytest.approx(1.2, abs=0.02)
+
+    def test_round_trip_with_object_horizon(self):
+        """Fed its own assumption back, it returns that assumption."""
+        objs = [{"label": "Chair", "confidence": 0.9, "x": 600, "y": 380, "w": 129, "h": 154}]
+        horizon = estimate_horizon_row(objs, (IMAGE_H, IMAGE_W), camera_height_m=1.5)
+        assert estimate_camera_height(objs, horizon) == pytest.approx(1.5, abs=0.01)
+
+    def test_objects_above_eye_level_are_ignored(self):
+        objs = [{"label": "Chair", "confidence": 0.9, "x": 0, "y": 100, "w": 80, "h": 100}]
+        assert estimate_camera_height(objs, 400) is None
+
+    def test_implausible_heights_are_rejected(self):
+        """A 10 m camera means the box or the horizon is wrong."""
+        objs = [{"label": "Chair", "confidence": 0.9, "x": 0, "y": 690, "w": 40, "h": 50}]
+        assert estimate_camera_height(objs, 100) is None
+
+    def test_no_horizon_no_height(self):
+        assert estimate_camera_height([self._standing("Chair", 0.9, 1.0, 400, 700)], None) is None
+
+
+def test_default_assumption_is_a_level_camera(estimator):
+    """With nothing to read the horizon from, it sits at the image centre."""
+    focal = _camera_matrix()[0, 0]
+    target_y = IMAGE_H * 0.85
+    pose = estimator.estimate_assumed((IMAGE_H, IMAGE_W), (IMAGE_W / 2, target_y))
+    expected = 1.5 * focal / (target_y - IMAGE_H / 2)
+    floor_distance = math.sqrt(pose.orbit_radius_m ** 2 - 1.5 ** 2)
+    assert floor_distance == pytest.approx(expected, rel=0.01)
+
+
+def test_a_seated_person_is_not_a_height_reference():
+    """Seated is about half the standing prior; using it skews the horizon."""
+    seated = {"label": "Person", "confidence": 0.9, "x": 400, "y": 232, "w": 175, "h": 234}
+    assert estimate_horizon_row([seated], (720, 1280)) is None
+
+
+class TestLens:
+    """Field of view across the width, from EXIF or the long-side default."""
+
+    @staticmethod
+    def _jpeg(width: int, height: int, focal_35mm: int | None) -> bytes:
+        import io
+
+        from PIL import Image
+
+        img = Image.new("RGB", (width, height))
+        exif = Image.Exif()
+        if focal_35mm is not None:
+            exif.get_ifd(0x8769)[41989] = focal_35mm
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", exif=exif)
+        return buf.getvalue()
+
+    def test_landscape_default_is_65_degrees(self):
+        hfov, source = lens_hfov_deg(None, (720, 1280))
+        assert source == "default"
+        assert hfov == pytest.approx(65.0, abs=0.1)
+
+    def test_portrait_default_spans_the_long_side(self):
+        """The reported bug: 65 degrees on a portrait width drew furniture 1.6x."""
+        hfov, _ = lens_hfov_deg(None, (442, 256))
+        assert hfov == pytest.approx(40.5, abs=0.3)
+        vertical = CameraPoseEstimator(hfov_deg=hfov)._vertical_fov_deg(256, 442)
+        assert vertical == pytest.approx(65.0, abs=0.1)
+
+    def test_exif_focal_length_is_used(self):
+        """An iPhone ultra-wide records 14 mm equivalent: far wider than 65."""
+        data = self._jpeg(640, 360, 14)
+        hfov, source = lens_hfov_deg(data, (360, 640))
+        assert source == "exif"
+        expected_focal = math.hypot(640, 360) * 14 / 43.27
+        assert hfov == pytest.approx(math.degrees(2 * math.atan(320 / expected_focal)), abs=0.1)
+        assert hfov > 90
+
+    def test_missing_or_bogus_exif_falls_back(self):
+        assert lens_hfov_deg(self._jpeg(640, 360, None), (360, 640))[1] == "default"
+        assert lens_hfov_deg(self._jpeg(640, 360, 2), (360, 640))[1] == "default"
+        assert lens_hfov_deg(b"not an image", (360, 640))[1] == "default"
+
+    def test_with_hfov_keeps_the_marker_size(self):
+        base = CameraPoseEstimator(marker_size_cm=15.0)
+        assert base.with_hfov(50.0)._marker_size_m == pytest.approx(0.15)
+
+
+class TestCameraHeightNeedsEvidence:
+    """One doubtful detection must not move the camera off standing height."""
+
+    def test_a_single_misread_object_does_not_override(self):
+        """The reported case: a tower fan read as a 175 cm fridge gave 0.62 m."""
+        fan_as_fridge = TestCameraHeight._standing("Refrigerator", 1.75, 0.62, 287, 320, x=300)
+        fan_as_fridge["confidence"] = 0.6
+        assert estimate_camera_height([fan_as_fridge], 287) == pytest.approx(1.5)
+
+    def test_a_confident_door_alone_is_enough(self):
+        door = TestCameraHeight._standing("Door", 2.05, 0.9, 400, 700)
+        assert estimate_camera_height([door], 400) == pytest.approx(0.9, abs=0.02)

@@ -21,55 +21,42 @@
 ## Project Structure
 
 ```
-fyp_30/
-├── backend/
+SmartRoomMatch/
+├── README.md
+├── backend/                     # FastAPI server (Python)
 │   ├── app/
-│   │   ├── api/
-│   │   │   ├── products.py       # GET /api/products (static catalog)
-│   │   │   └── upload.py         # POST /api/upload (full pipeline)
-│   │   ├── core/
-│   │   │   ├── exceptions.py     # Typed exception hierarchy
-│   │   │   └── error_handlers.py # Converts exceptions → JSON responses
-│   │   ├── data/
-│   │   │   └── catalog.py        # 17 static products, 5 categories
-│   │   ├── services/
-│   │   │   ├── image_validator.py  # Format, size, integrity checks
-│   │   │   ├── marker_detector.py  # ArUco detection + visual overlay
-│   │   │   ├── image_processor.py  # Pipeline orchestrator
-│   │   │   └── gemini_service.py   # Minimal room description
-│   │   ├── config.py             # Pydantic-settings config
-│   │   └── main.py               # FastAPI app factory
-│   ├── storage/
-│   │   ├── uploads/              # Original images saved here
-│   │   └── processed/            # OpenCV + ArUco annotated images
-│   ├── tests/
-│   │   └── test_30_percent.py    # 18 unit tests (all passing)
-│   ├── .env.example
-│   ├── requirements.txt
-│   ├── pytest.ini
-│   └── start.bat                 # Windows one-click start
-│
-└── frontend/
-    ├── index.html                # Store (home page)
-    ├── pages/
-    │   └── scanner.html          # Room Scanner page
-    ├── assets/
-    │   ├── css/
-    │   │   ├── main.css          # Shared: tokens, navbar, buttons
-    │   │   ├── store.css         # Store-specific styles
-    │   │   └── scanner.css       # Scanner-specific styles
-    │   └── js/
-    │       ├── api/
-    │       │   ├── apiClient.js  # Fetch wrapper + ApiError
-    │       │   ├── productsApi.js
-    │       │   └── uploadApi.js
-    │       ├── components/
-    │       │   ├── toast.js      # Notification toasts
-    │       │   └── productCard.js
-    │       └── pages/
-    │           ├── storePage.js  # Category tabs + product grid
-    │           └── scannerPage.js # Upload + analysis results
-    └── config.js                 # API_BASE_URL (single source of truth)
+│   │   ├── main.py              # App factory / entry point
+│   │   ├── config.py            # Settings (.env)
+│   │   ├── api/                 # HTTP routes: products, upload, classify, orders, reviews, feedback, admin, events
+│   │   ├── services/            # Business logic: AI ensemble, CLIP, detection, recommendations, mailer
+│   │   ├── cv/                  # Computer vision: camera pose, depth, free space, metrology, scene parse, GLB
+│   │   ├── db/                  # PostgreSQL models, session, seed
+│   │   ├── data/                # Static catalog, colours, furniture types
+│   │   ├── security/            # Admin auth
+│   │   └── core/                # Exceptions + error handlers
+│   ├── tests/                   # Real pytest unit tests (run: pytest)
+│   ├── scripts/                 # Maintenance tools (build catalog, thumbnails, stock, metrology check)
+│   │   └── debug/               # One-off debugging scripts (not tests) - run from backend/
+│   ├── storage/                 # Runtime data: uploads, processed, cutouts, products, trained_model
+│   ├── logs/
+│   ├── requirements.txt, pytest.ini, .env.example, start.bat
+│   └── yolov8n*.pt              # YOLO weights
+├── frontend/                    # Static site (HTML/CSS/JS)
+│   ├── index.html               # Store home page
+│   ├── config.js                # API_BASE_URL
+│   ├── dev_server.py
+│   ├── pages/                   # about, admin, checkout, product-detail, products, scanner, track-order
+│   ├── assets/
+│   │   ├── css/                 # One stylesheet per page + main.css
+│   │   ├── js/                  # api/, components/, pages/, utils/
+│   │   ├── images/              # beds, sofas, tables, icons, team
+│   │   ├── models/              # 3D .glb models by category
+│   │   ├── thumbnails/          # Rendered thumbnails by category
+│   │   └── hero/
+│   └── tools/                   # Thumbnail render harness
+└── docs/
+    ├── guides/                  # Markdown technical docs (project, backend, frontend, API, AI)
+    └── reports/                 # Thesis and technical summaries (.docx / .pdf)
 ```
 
 ---

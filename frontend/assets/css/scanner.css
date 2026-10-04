@@ -875,6 +875,14 @@
   background-color: transparent;
   --poster-color: transparent;
   touch-action: none;
+  outline: none;
+}
+/* The layer is shifted to line the model up with its floor spot, so its box
+   no longer matches the photo. A focus ring on that box draws stray white
+   lines across the room; the Rotate buttons carry keyboard focus instead. */
+.staged-model3d:focus,
+.staged-model3d:focus-visible {
+  outline: none;
 }
 .staged-model3d[hidden] {
   display: none !important;
@@ -926,6 +934,65 @@
   font-size: 0.85rem;
   color: var(--neutral-500);
 }
+/* ── Fit against the free floor ─────────────────────
+   A piece too big for the space is still shown at its real size, so the
+   label is what tells the shopper it will not fit — it must be unmissable
+   over the render, and repeated in words under the title. */
+.staged-stage-wrap {
+  position: relative;
+}
+.staged-fit-chip {
+  position: absolute;
+  top: .75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 1.5rem);
+  padding: .35rem .85rem;
+  font-size: .78rem;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  text-align: center;
+  border-radius: 999px;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  z-index: 5;
+}
+.staged-fit-chip[hidden] { display: none; }
+.staged-fit-chip[data-kind="too-large"],
+.product-card__fit[data-kind="too-large"] {
+  color: #fff;
+  background: rgba(176, 58, 46, .92);
+  border: 1px solid rgba(255, 255, 255, .35);
+}
+.staged-fit-chip[data-kind="tight"],
+.product-card__fit[data-kind="tight"] {
+  color: #2a1f14;
+  background: rgba(232, 184, 92, .95);
+  border: 1px solid rgba(42, 31, 20, .2);
+}
+.staged-hero__fit {
+  margin-top: .3rem !important;
+  font-weight: 700;
+}
+.staged-hero__fit[data-kind="too-large"] { color: var(--danger) !important; }
+.staged-hero__fit[data-kind="tight"] { color: var(--primary) !important; }
+.staged-hero__fit[data-kind="fits"] { color: var(--success) !important; }
+.product-card__fit {
+  position: absolute;
+  right: .7rem;
+  bottom: .7rem;
+  padding: .24rem .6rem;
+  font-size: .66rem;
+  font-weight: 800;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  pointer-events: none;
+  z-index: 2;
+}
+
 .staged-hero__price {
   margin-top: .35rem !important;
   font-size: 1.05rem !important;

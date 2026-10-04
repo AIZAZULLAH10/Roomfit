@@ -7,7 +7,7 @@
 > `AIEnsemble` described in this document. It has been replaced by a **sequential**
 > 3-step pipeline (`ScenePipeline` — Step1 HuggingFace → Step2 Groq → Step3 Gemini)
 > that returns structured JSON zones/boxes instead of free-text descriptions.
-> See `AI.md` for the current architecture and `scene_pipeline.py` for the
+> See [../AI.md](../AI.md) for the current architecture and `scene_pipeline.py` for the
 > implementation. This document is kept for historical reference — `ai_ensemble.py`,
 > `gemini_service.py::describe()`, `groq_service.py::describe()`, and
 > `huggingface_service.py::describe()` still exist and work as documented below,
@@ -440,4 +440,4 @@ pip install google-genai groq huggingface_hub
 
 ---
 
-*This document covers the AI Ensemble system integrated into SmartRoomMatch. For the full project documentation, see [PROJECT_DOCS.md](./PROJECT_DOCS.md).*
+*This document covers the AI Ensemble system integrated into SmartRoomMatch. For the full project documentation, see [PROJECT_DOCS.md](./Legacy_PROJECT_DOCS.md).*

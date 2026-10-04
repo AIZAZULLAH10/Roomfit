@@ -1,9 +1,11 @@
+> **LEGACY (30%-milestone era).** Superseded by [../API.md](../API.md). Kept for history only.
+
 # API Documentation — SmartRoomMatch (`code`, sequential ScenePipeline)
 
 > Covers the current (July 2026) sequential HF → Groq → Gemini pipeline.
-> For deeper background/history, see [AI.md](./AI.md) (agent working notes),
+> For deeper background/history, see [AI.md](../AI.md) (agent working notes),
 > [AI_ENSEMBLE_DOCS.md](./AI_ENSEMBLE_DOCS.md) (superseded parallel-ensemble
-> design, kept for reference), and [BACKEND.md](./BACKEND.md) for full
+> design, kept for reference), and [BACKEND.md](./Legacy_BACKEND.md) for full
 > backend architecture.
 
 ---

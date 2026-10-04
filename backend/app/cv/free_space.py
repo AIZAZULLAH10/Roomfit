@@ -222,17 +222,18 @@ def _largest_rect_through(grid: np.ndarray, row: int, col: int) -> tuple[int, in
     return top, bottom, left, right
 
 
-def _largest_rect_anywhere(grid: np.ndarray) -> tuple[int, int]:
-    """Exact maximum-area all-free rectangle in a boolean grid, as (width, depth) cells.
+def _largest_rect_anywhere(grid: np.ndarray) -> tuple[int, int, int, int]:
+    """Exact maximum-area all-free rectangle in a boolean grid.
 
-    The classic histogram-and-stack method: each row becomes a histogram of
-    consecutive free cells above it, and the largest rectangle under each
-    histogram is found in linear time. Exact, unlike the greedy growth used
-    for the placement point, and cheap at this grid size.
+    Returned as (top, bottom, left, right) cells, inclusive; all -1 when the
+    grid has no free cell. The classic histogram-and-stack method: each row
+    becomes a histogram of consecutive free cells above it, and the largest
+    rectangle under each histogram is found in linear time. Exact, unlike the
+    greedy growth from a single point, and cheap at this grid size.
     """
-    best_area, best = 0, (0, 0)
+    best_area, best = 0, (-1, -1, -1, -1)
     heights = np.zeros(grid.shape[1], dtype=np.int32)
-    for row in grid:
+    for row_idx, row in enumerate(grid):
         heights = np.where(row, heights + 1, 0)
         stack: list[tuple[int, int]] = []          # (start column, height)
         for col, h in enumerate(list(heights) + [0]):
@@ -241,10 +242,19 @@ def _largest_rect_anywhere(grid: np.ndarray) -> tuple[int, int]:
                 s, sh = stack.pop()
                 area = sh * (col - s)
                 if area > best_area:
-                    best_area, best = area, (col - s, sh)
+                    best_area = area
+                    best = (row_idx - sh + 1, row_idx, s, col - 1)
                 start = s
             stack.append((start, int(h)))
     return best
+
+
+def _rect_size(rect: tuple[int, int, int, int]) -> tuple[int, int]:
+    """(width, depth) in cells of an inclusive (top, bottom, left, right) rect."""
+    top, bottom, left, right = rect
+    if top < 0:
+        return (0, 0)
+    return (right - left + 1, bottom - top + 1)
 
 
 def _grid_area_m2(mask: np.ndarray | None, pose: Any, image_shape: tuple[int, int]) -> float:
@@ -385,7 +395,26 @@ def _analyse(
         )
         return None
 
-    top, bottom, left, right = _largest_rect_through(shrunk > 0, int(row), int(col))
+    # Stand the piece in the biggest rectangle the floor offers. Growing one
+    # from the most open point is usually that rectangle, but not always: an
+    # open point in a narrow gap grows a small one while a larger area sits
+    # elsewhere, and a piece placed there overruns space that was available.
+    through = _largest_rect_through(shrunk > 0, int(row), int(col))
+    anywhere = _largest_rect_anywhere(shrunk > 0)
+    w_through, d_through = _rect_size(through)
+    w_any, d_any = _rect_size(anywhere)
+    top, bottom, left, right = through
+    if w_any * d_any > w_through * d_through:
+        # Clearance is measured where the piece would actually stand. The
+        # biggest rectangle can be a long thin sliver whose middle is tighter
+        # than the minimum; the open point it was compared against never is.
+        clearance_any = (
+            float(distance[(anywhere[0] + anywhere[1]) // 2, (anywhere[2] + anywhere[3]) // 2])
+            + SAFETY_MARGIN_CELLS
+        ) * CELL_M
+        if clearance_any >= MIN_CLEARANCE_M:
+            top, bottom, left, right = anywhere
+            clearance = clearance_any
     cells_w, cells_d = right - left + 1, bottom - top + 1
     # Place at the rectangle's own centre. The peak of the distance transform
     # is the most open point but not the middle of the rectangle grown from it,
@@ -403,7 +432,7 @@ def _analyse(
     if point_px is None:
         return None
 
-    max_w, max_d = _largest_rect_anywhere(grid > 0)
+    max_w, max_d = _rect_size(_largest_rect_anywhere(grid > 0))
     # Two cases. The classical analyser hands over a genuine floor mask that
     # includes whatever stands on it, so it is measured directly. The scene
     # parser's floor mask *is* the free mask, so it says nothing about the
@@ -440,6 +469,35 @@ def _analyse(
         space.max_width_m, space.max_depth_m, space.scale_source,
     )
     return space
+
+
+#: How far beyond the largest free rectangle a piece may run, on an *assumed*
+#: scale, and still be called a tight fit rather than too large. Without a
+#: marker the camera height and lens are estimates, so floor measurements can
+#: be off by this much either way; a piece within it might genuinely fit.
+ASSUMED_FIT_TOLERANCE: Final[float] = 0.25
+
+
+def fit_status(space: FreeSpace, width_cm: float, depth_cm: float) -> str:
+    """Classify a product against the free floor: "fits", "tight" or "too_large".
+
+    "fits" means it stands in the placement rectangle, margins kept. On a
+    marker-measured floor anything else is "too_large": the metres are real.
+    On an assumed scale the measurement itself is uncertain, so a piece is
+    only "too_large" when it overruns even the largest free rectangle by more
+    than `ASSUMED_FIT_TOLERANCE` — far enough that no plausible error in the
+    estimate would make it fit. Between the two it is "tight".
+    """
+    if fits(space, width_cm, depth_cm):
+        return "fits"
+    if space.scale_source == "marker":
+        return "too_large"
+    allowance = 1.0 + ASSUMED_FIT_TOLERANCE
+    within = (
+        width_cm / 100.0 <= space.max_width_m * allowance
+        and depth_cm / 100.0 <= space.max_depth_m * allowance
+    )
+    return "tight" if within else "too_large"
 
 
 def fits(space: FreeSpace, width_cm: float, depth_cm: float) -> bool:

@@ -1,3 +1,5 @@
+> **LEGACY (30%-milestone era).** Superseded by [../project.md](../project.md) and the other guides in [../README.md](../README.md). Kept for history only — do not quote in the viva.
+
 # SmartRoomMatch — Complete Project Documentation
 
 > **FYP | COMSATS University Islamabad, Abbottabad Campus**

@@ -47,3 +47,5 @@ backend/storage/clip_cache.npz
 backend/storage/trained_model/*.pth
 backend/storage/cutouts/
 *.pt
+# Office temp/lock files
+~$*

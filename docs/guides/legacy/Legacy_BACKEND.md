@@ -1,8 +1,10 @@
+> **LEGACY (30%-milestone era).** Superseded by [../backend.md](../backend.md), [../architecture.md](../architecture.md) and [../computer-vision.md](../computer-vision.md). Kept for history only — do not quote in the viva.
+
 # Backend Architecture — SmartRoomMatch (`code`, sequential ScenePipeline)
 
 > Orientation doc for future work on this copy of the backend. For the
-> API contract, see [api.md](./api.md). For terse agent-facing working
-> notes (model IDs, known failure modes), see [AI.md](./AI.md) — that file
+> API contract, see [api.md](./Legacy_api.md). For terse agent-facing working
+> notes (model IDs, known failure modes), see [AI.md](../AI.md) — that file
 > is kept up to date as the source of truth when models/pipeline order
 > change; this file is the narrative/onboarding version.
 

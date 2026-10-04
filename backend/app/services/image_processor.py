@@ -33,7 +33,13 @@ from app.services.room_style import analyze_room_style
 from app.cv import depth as depth_cv
 from app.cv import scene_parse
 from app.cv import free_space
-from app.cv.camera_pose import CameraPoseEstimator, estimate_horizon_row
+from app.cv.camera_pose import (
+    CameraPoseEstimator,
+    estimate_camera_height,
+    estimate_horizon_from_lines,
+    estimate_horizon_row,
+    lens_hfov_deg,
+)
 from app.cv.floor_debug import draw_floor_grid
 from app.cv.metrology import FloorMetrology
 
@@ -329,21 +335,43 @@ class ImageProcessor:
             zone_box["x"] + zone_box["w"] / 2.0,
             zone_box["y"] + zone_box["h"] * 0.75,
         )
-        # Reading the horizon off objects standing on the floor beats assuming
-        # a fixed tilt by a wide margin, and tilt decides how far away each
-        # patch of floor is. Computed once: both pose passes below reuse it.
-        horizon_row = estimate_horizon_row([o.to_dict() for o in yolo_objects], (ih, iw))
+        # Tilt decides how far away each patch of floor is, so the horizon is
+        # read off the image rather than assumed. The room's own receding
+        # edges come first: they exist even in an empty room, where there are
+        # no objects to measure. Objects standing on the floor are the backup.
+        # Computed once: both pose passes below reuse it.
+        #
+        # Camera height scales every floor distance just as tilt does. With a
+        # horizon from the lines, standing objects then measure that height:
+        # the horizon cuts each of them at eye level. A horizon taken from the
+        # objects already assumed a height, so it cannot also measure one.
+        object_dicts = [o.to_dict() for o in yolo_objects]
+        horizon_row = estimate_horizon_from_lines(clean_image)
+        camera_height = None
+        if horizon_row is not None:
+            camera_height = estimate_camera_height(object_dicts, horizon_row)
+        else:
+            horizon_row = estimate_horizon_row(object_dicts, (ih, iw))
+        assumed_pose_kwargs = {"horizon_y": horizon_row}
+        if camera_height is not None:
+            assumed_pose_kwargs["camera_height_m"] = camera_height
+
+        # The lens is per photo: read from EXIF when the phone recorded it,
+        # otherwise assumed across the long side so portrait shots are not
+        # treated as wide-angle. Everything metric below depends on it.
+        hfov_deg, _ = lens_hfov_deg(raw_bytes, (ih, iw))
+        pose_estimator = self._camera_pose_estimator.with_hfov(hfov_deg)
 
         pose = None
         if marker_corners is not None:
-            pose = self._camera_pose_estimator.estimate(
+            pose = pose_estimator.estimate(
                 marker_corners, (ih, iw), target_image_point=target_point,
             )
         if pose is None:
             # 3D is the only in-room preview now, so a photo without a usable
             # marker still needs a pose — an assumed one, flagged as such.
-            pose = self._camera_pose_estimator.estimate_assumed(
-                (ih, iw), target_point, horizon_y=horizon_row,
+            pose = pose_estimator.estimate_assumed(
+                (ih, iw), target_point, **assumed_pose_kwargs,
             )
         # 10c-ter. Refine the placement point on the floor plane.
         #
@@ -366,12 +394,12 @@ class ImageProcessor:
         if free_area is not None:
             refined_point = free_area.point_px
             if marker_corners is not None:
-                refined = self._camera_pose_estimator.estimate(
+                refined = pose_estimator.estimate(
                     marker_corners, (ih, iw), target_image_point=refined_point,
                 )
             else:
-                refined = self._camera_pose_estimator.estimate_assumed(
-                    (ih, iw), refined_point, horizon_y=horizon_row,
+                refined = pose_estimator.estimate_assumed(
+                    (ih, iw), refined_point, **assumed_pose_kwargs,
                 )
             if refined is not None:
                 pose = refined
@@ -428,32 +456,38 @@ class ImageProcessor:
         # A measured rectangle settles fit outright: a 200 cm sofa either fits
         # the space or it does not. Metrology's answer is an inference from
         # apparent object sizes, so it is overridden wherever we have metres.
+        #
+        # Each piece also gets a fit status the shopper can see. The free
+        # space is what the photo shows, and a piece that clearly overruns it
+        # is labelled as such rather than shown as if it fitted — the preview
+        # is what people buy from, so it must not imply a fit that is not there.
         if free_area is not None:
+            free_cm = [
+                round(free_area.max_width_m * 100.0),
+                round(free_area.max_depth_m * 100.0),
+            ]
             for rec in recommendations:
                 width_cm, depth_cm = rec.get("width_cm"), rec.get("depth_cm")
                 if width_cm and depth_cm:
-                    rec["fits"] = free_space.fits(free_area, width_cm, depth_cm)
+                    status = free_space.fit_status(free_area, width_cm, depth_cm)
+                    rec["fits"] = status == "fits"
+                    rec["fit_status"] = status
+                    rec["free_space_cm"] = free_cm
 
         fitting = [r for r in recommendations if r.get("fits") is True]
         rest = [r for r in recommendations if r.get("fits") is not True]
         # Only a marker yields surveyed metres. Without one the pose is an
         # assumed camera height and field of view, so the free rectangle is a
-        # plausible guess — and a guess must not delete a product. Measured on
-        # real photos it routinely lands near a metre across, which is narrower
-        # than every sofa and bed in the catalogue, so the guess alone emptied
-        # the page. Guessed scale therefore ranks; only measured scale removes.
+        # plausible guess — and a guess must not delete a product. Guessed
+        # scale therefore ranks and labels; only measured scale removes.
         measured = free_area is not None and free_area.scale_source == "marker"
         for rec in rest:
-            # Too large for the space we believe is free. The 3D layer must not
-            # stand it in the room — that is the overlap a shopper reads as
-            # broken — but the catalogue card is still worth showing.
-            #
-            # Only flagged when the floor was actually measured. An assumed
-            # scale puts the free rectangle near a metre across on most photos,
-            # which is narrower than nearly every piece in the catalogue, so
-            # flagging on a guess would hide the 3D preview almost always —
-            # trading an empty page for an empty room, which is no better.
-            rec["oversized"] = measured
+            # On a measured floor every misfit is oversized. On a guessed one
+            # only a clear overrun is: a tight fit may well be real, and is
+            # ranked below the pieces that fit but not labelled too large.
+            rec["oversized"] = measured or rec.get("fit_status") == "too_large"
+        # Clear overruns last, so the first piece staged is one that fits.
+        rest.sort(key=lambda r: bool(r.get("oversized")))
         if measured:
             rec_report["removed_size"] = len(rest)
             recommendations = _diversify_recommendations(fitting, limit=6)

@@ -69,9 +69,29 @@ FURNITURE_LABELS: Final[frozenset[str]] = frozenset({
     "swivel chair", "shelf", "television receiver", "cradle", "crib",
 })
 
-#: Parsing runs at this width. ADE20K models are trained at 512px, so a larger
-#: input costs time without adding class accuracy; the map is upsampled after.
-INFERENCE_WIDTH: Final[int] = 640
+#: Parsing runs with the photo's longer side at this many pixels, keeping its
+#: proportions. ADE20K models are trained near 512px, so larger costs time
+#: without adding accuracy; the map is upsampled to the photo afterwards.
+INFERENCE_LONG_SIDE: Final[int] = 640
+
+#: SegFormer downsamples by 32, so input sides are rounded to a multiple of it.
+_INFERENCE_STRIDE: Final[int] = 32
+
+
+def _inference_size(height: int, width: int) -> dict[str, int]:
+    """Model input size that keeps the photo's aspect ratio.
+
+    The processor's default squashes every photo into 512x512. A portrait
+    phone shot is then half as wide as it should be, and thin floor detail —
+    a rug in front of the bed — is squeezed below what the model can see.
+    Small photos are scaled *up* to the same long side for the same reason.
+    """
+    scale = INFERENCE_LONG_SIDE / float(max(height, width))
+
+    def snap(v: float) -> int:
+        return max(_INFERENCE_STRIDE, int(round(v / _INFERENCE_STRIDE)) * _INFERENCE_STRIDE)
+
+    return {"height": snap(height * scale), "width": snap(width * scale)}
 
 #: Specks this small are boundary noise between two real regions.
 MIN_REGION_FRACTION: Final[float] = 0.0005
@@ -131,15 +151,10 @@ class SceneParser:
             import torch
 
             height, width = image_bgr.shape[:2]
-            small = image_bgr
-            if width > INFERENCE_WIDTH:
-                scale = INFERENCE_WIDTH / width
-                small = cv2.resize(
-                    image_bgr, (INFERENCE_WIDTH, max(1, int(height * scale))),
-                    interpolation=cv2.INTER_AREA,
-                )
-            rgb = cv2.cvtColor(small, cv2.COLOR_BGR2RGB)
-            inputs = self._processor(images=rgb, return_tensors="pt")
+            rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+            inputs = self._processor(
+                images=rgb, return_tensors="pt", size=_inference_size(height, width),
+            )
             with torch.no_grad():
                 logits = self._model(**inputs).logits
                 upsampled = torch.nn.functional.interpolate(

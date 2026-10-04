@@ -201,9 +201,51 @@ class TestFits:
     def test_rejects_a_piece_that_does_not(self):
         assert not free_space.fits(self._space(1.0, 1.0), width_cm=200, depth_cm=90)
 
-    def test_accepts_a_piece_that_fits_sideways(self):
-        """Furniture need not face the camera, so either orientation counts."""
-        assert free_space.fits(self._space(1.0, 2.2), width_cm=200, depth_cm=90)
+    def test_a_piece_that_only_fits_turned_does_not_fit(self):
+        """The 3D layer draws furniture unturned, so a quarter turn is no fit."""
+        assert not free_space.fits(self._space(1.0, 2.2), width_cm=200, depth_cm=90)
+
+
+class TestFitStatus:
+    """What the shopper is told about a piece against the free floor."""
+
+    def _space(self, w: float, d: float, max_w: float, max_d: float,
+               source: str = "assumed") -> free_space.FreeSpace:
+        return free_space.FreeSpace(
+            point_xz=(0.0, 3.0), point_px=(640.0, 500.0), clearance_m=0.5,
+            width_m=w, depth_m=d, total_area_m2=2.0,
+            max_width_m=max_w, max_depth_m=max_d, scale_source=source,
+        )
+
+    def test_fits_inside_the_placement_rectangle(self):
+        space = self._space(2.0, 1.0, 2.2, 1.2)
+        assert free_space.fit_status(space, 180, 90) == "fits"
+
+    def test_the_reported_case_is_too_large(self):
+        """A 169 x 96 cm loveseat against 1.00 x 0.95 m of free floor."""
+        space = self._space(0.80, 0.75, 1.00, 0.95)
+        assert free_space.fit_status(space, 169.1, 95.7) == "too_large"
+
+    def test_slight_overrun_on_an_estimate_is_only_tight(self):
+        """Within the estimate's error the piece may really fit."""
+        space = self._space(0.80, 0.75, 1.00, 0.95)
+        assert free_space.fit_status(space, 115, 90) == "tight"
+
+    def test_a_measured_floor_allows_no_tolerance(self):
+        space = self._space(0.80, 0.75, 1.00, 0.95, source="marker")
+        assert free_space.fit_status(space, 115, 90) == "too_large"
+
+
+class TestLargestRectAnywhere:
+    def test_finds_position_and_size(self):
+        grid = np.zeros((10, 12), bool)
+        grid[1:3, 0:2] = True          # small patch
+        grid[4:9, 3:11] = True         # big patch: rows 4-8, cols 3-10
+        assert free_space._largest_rect_anywhere(grid) == (4, 8, 3, 10)
+        assert free_space._rect_size((4, 8, 3, 10)) == (8, 5)
+
+    def test_empty_grid(self):
+        assert free_space._rect_size(free_space._largest_rect_anywhere(np.zeros((4, 4), bool))) == (0, 0)
 
 
 

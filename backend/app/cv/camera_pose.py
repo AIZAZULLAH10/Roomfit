@@ -33,9 +33,64 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: Assumed horizontal field of view for a typical phone camera, in degrees.
-#: Most phone main cameras sit between 60 and 70 degrees.
+#: Assumed field of view of a typical phone camera across its LONG side, in
+#: degrees. Most phone main cameras sit between 60 and 70 degrees. Applied to
+#: the image width only for landscape photos; see `lens_hfov_deg`.
 DEFAULT_HFOV_DEG: Final[float] = 65.0
+
+#: Diagonal of a 35 mm film frame, which "35 mm equivalent" focal lengths refer to.
+_FULL_FRAME_DIAGONAL_MM: Final[float] = 43.27
+
+#: EXIF FocalLengthIn35mmFilm values outside this range are not a real lens
+#: (0 means "unknown"; editing apps sometimes write nonsense).
+_MIN_EXIF_FOCAL_35MM: Final[float] = 10.0
+_MAX_EXIF_FOCAL_35MM: Final[float] = 300.0
+
+
+def lens_hfov_deg(
+    image_bytes: bytes | None,
+    image_shape: tuple[int, int],
+) -> tuple[float, str]:
+    """
+    Horizontal field of view across the image WIDTH, and where it came from.
+
+    Every floor distance scales with focal length, so this is as important as
+    camera height. Two sources, best first:
+
+      * "exif" — phone photos record a 35 mm-equivalent focal length. That is
+        defined against the frame diagonal, so it converts to pixels without
+        knowing the sensor or the aspect ratio, and survives resizing.
+      * "default" — `DEFAULT_HFOV_DEG` across the image's long side. A phone
+        lens spans its long side whichever way it is held; applying the angle
+        to the width of a portrait shot (the short side) made the lens look
+        far wider than it is, and drew furniture about 1.6x too large.
+
+    Screenshots, chat apps and web images strip EXIF, so the default is common.
+    """
+    height, width = int(image_shape[0]), int(image_shape[1])
+    focal_px = None
+    source = "default"
+
+    if image_bytes:
+        try:
+            import io
+
+            from PIL import Image
+
+            exif = Image.open(io.BytesIO(image_bytes)).getexif()
+            focal_35 = float(exif.get_ifd(0x8769).get(41989) or 0)
+            if _MIN_EXIF_FOCAL_35MM <= focal_35 <= _MAX_EXIF_FOCAL_35MM:
+                focal_px = math.hypot(width, height) * focal_35 / _FULL_FRAME_DIAGONAL_MM
+                source = "exif"
+        except Exception as exc:
+            logger.debug("Lens: EXIF unreadable (%s) — using the default.", exc)
+
+    if focal_px is None:
+        focal_px = (max(width, height) / 2.0) / math.tan(math.radians(DEFAULT_HFOV_DEG) / 2.0)
+
+    hfov = math.degrees(2.0 * math.atan((width / 2.0) / focal_px))
+    logger.info("Lens: %.1f deg across the width (%s, %dx%d).", hfov, source, width, height)
+    return hfov, source
 
 #: A marker occupying less than this fraction of the image diagonal gives
 #: corner-localisation noise too much leverage over the solved pose.
@@ -75,10 +130,16 @@ ASSUMED_CAMERA_HEIGHT_M: Final[float] = 1.50
 ASSUMED_MIN_DISTANCE_M: Final[float] = 0.8
 ASSUMED_MAX_DISTANCE_M: Final[float] = 8.0
 
-#: Downward tilt assumed when the horizon cannot be read from the image.
-#: A level camera at chest height cannot see floor nearer than ~3.5 m, which
-#: is far behind where room photos actually frame the floor; people tilt down.
-ASSUMED_DOWNTILT_DEG: Final[float] = 12.0
+#: Downward tilt assumed when the horizon cannot be read from the image at all.
+#:
+#: This used to be 12 degrees, on the reasoning that people tilt the phone
+#: down to frame the floor. Room photos turned out to be shot level far more
+#: often than not — the receding lines in real uploads meet at mid-frame — and
+#: 12 degrees put the horizon a quarter of the frame too high on those, which
+#: halves every floor distance and draws furniture about twice its size. Level
+#: is the better last resort; `estimate_horizon_from_lines` usually means this
+#: is never reached.
+ASSUMED_DOWNTILT_DEG: Final[float] = 0.0
 
 
 #: A detection must be at least this tall in frame to give a usable horizon —
@@ -97,7 +158,10 @@ MIN_HORIZON_OBJECT_PX: Final[float] = 40.0
 #: exist to catch objects that are lying down or badly clipped, not to second-
 #: guess viewing angle.
 _MAX_UPRIGHT_ASPECT: Final[dict[str, float]] = {
-    "person": 1.1,        # standing is ~0.35; anything squarer is sitting or lying
+    # Standing is ~0.35. Seated is ~0.7-1.0, and a seated person is about
+    # half the 1.7 m prior — at 1.1 one sitting on the floor was read as
+    # standing and put the horizon hundreds of pixels wrong.
+    "person": 0.6,
     "door": 1.0,          # a door is always taller than wide
     "refrigerator": 1.2,
     "chair": 1.6,
@@ -116,6 +180,126 @@ def _is_upright(label: str, box_w: float, box_h: float) -> bool:
         return False
     limit = _MAX_UPRIGHT_ASPECT.get(label, _DEFAULT_MAX_UPRIGHT_ASPECT)
     return (box_w / box_h) <= limit
+
+
+def _standing_references(
+    detected_objects: Sequence[dict],
+) -> list[tuple[float, float, float, float]]:
+    """
+    Detections usable as height references, as ``(y_top, box_h, height_m, trust)``.
+
+    Only objects with a known real height, tall enough in frame to measure and
+    upright enough to be standing at that height, qualify. `trust` combines the
+    prior's reliability with the detector's confidence.
+    """
+    try:
+        from app.cv.metrology import LABEL_ALIASES, REFERENCE_PRIORS
+    except Exception:
+        return []
+
+    references: list[tuple[float, float, float, float]] = []
+    for obj in detected_objects or ():
+        try:
+            label = str(obj.get("label", "")).strip().lower()
+            label = LABEL_ALIASES.get(label, label)
+            prior = REFERENCE_PRIORS.get(label)
+            if prior is None or prior.dimension != "height":
+                continue
+
+            box_h = float(obj.get("h", 0.0))
+            box_w = float(obj.get("w", 0.0))
+            y_top = float(obj.get("y", 0.0))
+            if box_h < MIN_HORIZON_OBJECT_PX:
+                continue
+            if not _is_upright(label, box_w, box_h):
+                logger.debug(
+                    "Height reference: ignoring %s, %.2fx wider than tall — not standing.",
+                    label, box_w / max(box_h, 1.0),
+                )
+                continue
+
+            height_m = prior.size_cm / 100.0
+            if height_m <= 0.05:
+                continue
+
+            confidence = float(obj.get("confidence", 0.5) or 0.5)
+            references.append((y_top, box_h, height_m, prior.reliability * confidence))
+        except Exception:
+            continue
+    return references
+
+
+#: Plausible range for a camera height read off objects. Outside it the
+#: detection or the horizon is wrong, not the photographer.
+MIN_ESTIMATED_CAMERA_HEIGHT_M: Final[float] = 0.5
+MAX_ESTIMATED_CAMERA_HEIGHT_M: Final[float] = 2.2
+
+#: Weight of the assumed standing height among the object estimates. An
+#: object's weight is its prior reliability times detector confidence, so a
+#: confident door (about 0.8-1.0) can override this alone, while a chair or a
+#: fridge (at most 0.7 and 0.65) needs another object to agree with it.
+CAMERA_HEIGHT_PRIOR_WEIGHT: Final[float] = 0.75
+
+
+def estimate_camera_height(
+    detected_objects: Sequence[dict],
+    horizon_row: float,
+) -> float | None:
+    """
+    Camera height above the floor, from a known horizon and standing objects.
+
+    The inverse of `estimate_horizon_row`. The horizon passes through every
+    standing object at exactly the camera's height, so where it cuts an
+    object's box gives that height directly:
+
+        camera_height = object_height * (y_base - y_horizon) / (y_base - y_top)
+
+    Only meaningful when the horizon came from somewhere else — the room's
+    lines. Fed a horizon that was itself derived from objects at an assumed
+    height, it just returns that assumption.
+
+    This matters as much as the horizon: every floor distance scales with
+    camera height, and staged room photos are often shot from seat height,
+    half the 1.5 m otherwise assumed. Returns None when no object qualifies.
+    """
+    if horizon_row is None or not math.isfinite(float(horizon_row)):
+        return None
+
+    heights: list[float] = []
+    weights: list[float] = []
+    for y_top, box_h, object_height_m, trust in _standing_references(detected_objects):
+        y_base = y_top + box_h
+        if y_base <= horizon_row:
+            continue  # base at or above eye level: not standing on this floor
+        height = object_height_m * (y_base - float(horizon_row)) / box_h
+        if not MIN_ESTIMATED_CAMERA_HEIGHT_M <= height <= MAX_ESTIMATED_CAMERA_HEIGHT_M:
+            continue
+        heights.append(height)
+        weights.append(max(trust, 1e-3))
+
+    if not heights:
+        return None
+
+    # The usual standing height takes part as one more witness. A lone
+    # detection rarely outweighs it, so one misread box — a tower fan taken
+    # for a 175 cm fridge put a standing photographer at 0.62 m and drew
+    # furniture twice its size — cannot move the camera on its own. A door
+    # (fully trusted) or several objects that agree still do.
+    heights.append(ASSUMED_CAMERA_HEIGHT_M)
+    weights.append(CAMERA_HEIGHT_PRIOR_WEIGHT)
+
+    # Weighted median: one mis-sized box must not drag the whole scene.
+    order = np.argsort(heights)
+    sorted_h = np.array(heights)[order]
+    cumulative = np.cumsum(np.array(weights)[order])
+    height = float(sorted_h[np.searchsorted(cumulative, cumulative[-1] / 2.0)])
+    logger.info(
+        "Camera height %.2f m from %d object(s) plus the %.1f m standing prior "
+        "(object estimates %s m).",
+        height, len(heights) - 1, ASSUMED_CAMERA_HEIGHT_M,
+        ", ".join(f"{h:.2f}" for h in heights[:-1]),
+    )
+    return height
 
 
 def estimate_horizon_row(
@@ -140,58 +324,26 @@ def estimate_horizon_row(
     dominant error in markerless placement; reading it off the image removes
     that guess. Returns None when nothing usable is visible.
     """
-    try:
-        from app.cv.metrology import LABEL_ALIASES, REFERENCE_PRIORS
-    except Exception:
-        return None
-
     image_h = float(image_shape[0])
     if image_h <= 0 or camera_height_m <= 0:
         return None
 
     estimates: list[tuple[float, float]] = []
-    for obj in detected_objects or ():
-        try:
-            label = str(obj.get("label", "")).strip().lower()
-            label = LABEL_ALIASES.get(label, label)
-            prior = REFERENCE_PRIORS.get(label)
-            if prior is None or prior.dimension != "height":
-                continue
-
-            box_h = float(obj.get("h", 0.0))
-            box_w = float(obj.get("w", 0.0))
-            y_top = float(obj.get("y", 0.0))
-            if box_h < MIN_HORIZON_OBJECT_PX:
-                continue
-            if not _is_upright(label, box_w, box_h):
-                logger.debug(
-                    "Horizon: ignoring %s, %.2fx wider than tall — not standing.",
-                    label, box_w / max(box_h, 1.0),
-                )
-                continue
-
-            object_height_m = prior.size_cm / 100.0
-            if object_height_m <= 0.05:
-                continue
-
-            y_base = y_top + box_h
-            horizon = y_base - box_h * (camera_height_m / object_height_m)
-            if not math.isfinite(horizon):
-                continue
-            # A horizon below the object's own base, or far off-frame, means
-            # the detection or the prior is wrong for this scene.
-            if horizon >= y_base or horizon < -image_h:
-                continue
-
-            confidence = float(obj.get("confidence", 0.5) or 0.5)
-            # Objects shorter than the camera is high force the horizon to be
-            # extrapolated beyond their own top, which multiplies any error in
-            # the box by camera_height/object_height. Weight that sensitivity
-            # down: a door is a far better witness than a chair.
-            sensitivity = min(1.0, object_height_m / camera_height_m)
-            estimates.append((horizon, prior.reliability * confidence * sensitivity))
-        except Exception:
+    for y_top, box_h, object_height_m, trust in _standing_references(detected_objects):
+        y_base = y_top + box_h
+        horizon = y_base - box_h * (camera_height_m / object_height_m)
+        if not math.isfinite(horizon):
             continue
+        # A horizon below the object's own base, or far off-frame, means
+        # the detection or the prior is wrong for this scene.
+        if horizon >= y_base or horizon < -image_h:
+            continue
+        # Objects shorter than the camera is high force the horizon to be
+        # extrapolated beyond their own top, which multiplies any error in
+        # the box by camera_height/object_height. Weight that sensitivity
+        # down: a door is a far better witness than a chair.
+        sensitivity = min(1.0, object_height_m / camera_height_m)
+        estimates.append((horizon, trust * sensitivity))
 
     if not estimates:
         return None
@@ -204,6 +356,145 @@ def estimate_horizon_row(
         horizon, len(estimates), float(rows.max() - rows.min()) if len(rows) > 1 else 0.0,
     )
     return horizon
+
+
+#: Line detection runs on a copy no wider than this. Room edges are long
+#: structures; full-resolution phone photos only add texture noise and time.
+_LINES_MAX_WIDTH_PX: Final[int] = 1280
+
+#: A segment shorter than this fraction of the image diagonal is mostly
+#: texture (floorboards, fabric) rather than room structure.
+_LINES_MIN_LENGTH_RATIO: Final[float] = 0.04
+
+#: Only oblique segments recede towards the horizon. Near-horizontal ones run
+#: parallel to the image plane and near-vertical ones are uprights; neither
+#: says where the horizon is.
+_LINES_MIN_ANGLE_DEG: Final[float] = 10.0
+_LINES_MAX_ANGLE_DEG: Final[float] = 80.0
+
+#: A segment supports a vanishing point when its direction points at it to
+#: within this angle.
+_LINES_INLIER_DEG: Final[float] = 2.0
+
+#: Fewer supporting segments than this is not a vanishing point, it is chance.
+_LINES_MIN_INLIERS: Final[int] = 6
+
+_LINES_RANSAC_ITERATIONS: Final[int] = 500
+
+
+def _detect_segments(gray: np.ndarray) -> np.ndarray:
+    """Line segments as an Nx4 array of ``x1, y1, x2, y2``."""
+    try:
+        found = cv2.createLineSegmentDetector().detect(gray)[0]
+        if found is not None:
+            return found.reshape(-1, 4).astype(float)
+    except cv2.error:
+        # Some OpenCV builds ship without LSD; Hough is a coarser stand-in.
+        pass
+    edges = cv2.Canny(gray, 50, 150)
+    min_len = int(_LINES_MIN_LENGTH_RATIO * math.hypot(*gray.shape[:2]))
+    found = cv2.HoughLinesP(
+        edges, 1, np.pi / 180, threshold=60, minLineLength=min_len, maxLineGap=5,
+    )
+    return np.empty((0, 4)) if found is None else found.reshape(-1, 4).astype(float)
+
+
+def estimate_horizon_from_lines(image: np.ndarray) -> float | None:
+    """
+    Image row of the horizon, read from the room's own straight edges.
+
+    Floor/wall joins, ceiling edges, skirting, mouldings and window frames are
+    all horizontal in the room, so in the photo they converge on vanishing
+    points — and every such point lies on the horizon, whichever way the walls
+    run. One vanishing point's row is therefore the horizon row, whether the
+    shot looks straight down a room or into a corner.
+
+    This needs nothing in the room but its walls, which is exactly where
+    `estimate_horizon_row` fails: an empty room has no objects to measure.
+
+    The point is found by RANSAC — candidate intersections of segment pairs,
+    scored by how many segments aim at them — then refined by least squares on
+    the supporters, so clutter that happens to be oblique cannot pull it off.
+    Returns None when no point has enough support; a wrong horizon is worse
+    than the caller's fallback.
+    """
+    try:
+        if image is None or image.ndim < 2:
+            return None
+        full_h, full_w = image.shape[:2]
+        scale = min(1.0, _LINES_MAX_WIDTH_PX / float(full_w))
+        small = cv2.resize(image, None, fx=scale, fy=scale) if scale < 1.0 else image
+        gray = small if small.ndim == 2 else cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+        h, w = gray.shape[:2]
+
+        segments = _detect_segments(gray)
+        if len(segments) == 0:
+            return None
+        delta = segments[:, 2:4] - segments[:, 0:2]
+        lengths = np.hypot(delta[:, 0], delta[:, 1])
+        angles = np.degrees(np.arctan2(np.abs(delta[:, 1]), np.abs(delta[:, 0])))
+        keep = (
+            (lengths >= _LINES_MIN_LENGTH_RATIO * math.hypot(w, h))
+            & (angles >= _LINES_MIN_ANGLE_DEG)
+            & (angles <= _LINES_MAX_ANGLE_DEG)
+        )
+        segments, delta, lengths = segments[keep], delta[keep], lengths[keep]
+        if len(segments) < _LINES_MIN_INLIERS:
+            logger.info("Horizon from lines: only %d receding edge(s) — skipping.", len(segments))
+            return None
+
+        directions = delta / lengths[:, None]
+        midpoints = (segments[:, 0:2] + segments[:, 2:4]) / 2.0
+        # Each segment's infinite line as a unit normal and offset: n . p = c.
+        normals = np.column_stack([-directions[:, 1], directions[:, 0]])
+        offsets = np.einsum("ij,ij->i", normals, midpoints)
+        sin_tol = math.sin(math.radians(_LINES_INLIER_DEG))
+
+        def supporters(point: np.ndarray) -> np.ndarray:
+            to_point = point - midpoints
+            dist = np.hypot(to_point[:, 0], to_point[:, 1])
+            cross = np.abs(directions[:, 0] * to_point[:, 1] - directions[:, 1] * to_point[:, 0])
+            with np.errstate(divide="ignore", invalid="ignore"):
+                return (dist > 1.0) & (cross / dist < sin_tol)
+
+        rng = np.random.default_rng(0)
+        best_score, best_mask = 0.0, None
+        for _ in range(_LINES_RANSAC_ITERATIONS):
+            i, j = rng.choice(len(segments), size=2, replace=False)
+            a = np.array([normals[i], normals[j]])
+            if abs(np.linalg.det(a)) < 1e-3:
+                continue  # parallel in the image: no finite intersection
+            point = np.linalg.solve(a, np.array([offsets[i], offsets[j]]))
+            # The horizon of a room photo is in or near the frame; points far
+            # outside it come from near-parallel pairs, not real convergence.
+            if not (-h <= point[1] <= 2 * h and -3 * w <= point[0] <= 4 * w):
+                continue
+            mask = supporters(point)
+            score = float(lengths[mask].sum())
+            if score > best_score:
+                best_score, best_mask = score, mask
+
+        if best_mask is None or int(best_mask.sum()) < _LINES_MIN_INLIERS:
+            logger.info("Horizon from lines: no vanishing point with enough support.")
+            return None
+
+        # Length-weighted least squares over the supporters.
+        weights = lengths[best_mask]
+        point = np.linalg.lstsq(
+            normals[best_mask] * weights[:, None], offsets[best_mask] * weights, rcond=None,
+        )[0]
+        if not np.isfinite(point).all() or not -h <= point[1] <= 2 * h:
+            return None
+
+        row = float(point[1]) / scale
+        logger.info(
+            "Horizon from lines: row %.1f of %d (vanishing point x=%.0f, %d supporting edges).",
+            row, full_h, float(point[0]) / scale, int(best_mask.sum()),
+        )
+        return row
+    except Exception as exc:
+        logger.warning("Horizon from lines failed (non-fatal): %s", exc)
+        return None
 
 
 @dataclass
@@ -285,6 +576,12 @@ class CameraPoseEstimator:
         self._marker_size_m = float(marker_size_cm) / 100.0
         self._hfov_deg = float(hfov_deg)
 
+    def with_hfov(self, hfov_deg: float) -> "CameraPoseEstimator":
+        """The same estimator for a photo taken with a different lens."""
+        return CameraPoseEstimator(
+            marker_size_cm=self._marker_size_m * 100.0, hfov_deg=hfov_deg,
+        )
+
     # ── Public API ────────────────────────────────────────────────────────
 
     def estimate(
@@ -335,11 +632,10 @@ class CameraPoseEstimator:
         horizontal offset the bearing — which is what makes the furniture sit
         at a believable size rather than a constant guessed distance.
 
-        `horizon_y` should be the floor/wall boundary row when the caller knows
-        it (the top of the floor mask is a good estimate). Without it a modest
-        downward tilt is assumed, because a level camera at chest height cannot
-        see floor closer than about 3.5 m — far behind where room photos
-        actually frame it.
+        `horizon_y` should come from the image — `estimate_horizon_from_lines`
+        or `estimate_horizon_row`. Note it is the horizon, not the floor/wall
+        boundary, which sits below it. Without one the camera is taken as
+        tilted by `ASSUMED_DOWNTILT_DEG`.
 
         The result is a plausible pose, not a measurement: `source` is tagged
         "assumed" so callers never present it as metric truth. Returns None if
