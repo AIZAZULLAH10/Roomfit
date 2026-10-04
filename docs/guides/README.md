@@ -25,6 +25,7 @@ that any team member can explain, demo and defend every part of it in the FYP vi
 | 12 | [glossary.md](glossary.md) | Plain-English definitions of every technical term |
 | – | [ROOM_STAGING_FEASIBILITY.md](ROOM_STAGING_FEASIBILITY.md) | Why the old 2D "paste a photo into the room" idea failed and what replaced it |
 | – | [legacy/](legacy/) | Superseded documents (30%-milestone era). Historical only — do not quote in the viva |
+| – | [../dev-notes/](../dev-notes/README.md) | Developer notes for changing the code: code map, coordinate frames, conventions, known issues, change log |
 
 ## One-paragraph pitch (memorise this)
 
@@ -41,8 +42,8 @@ physical fit. A full guest-checkout store and an admin dashboard complete the pr
 |------|-------|
 | Catalog | 153 3D models (`.glb`), 26 furniture types, 7 room categories |
 | Rooms | Living Room 61, Bedroom 36, Outdoor 21, Office 15, Dining Room 11, Kitchen 7, Bathroom 2 |
-| Code size | ~13,000 lines Python (`backend/app` + `scripts`), ~900 lines of tests, ~6,200 lines JS/HTML, ~5,000 lines CSS |
-| Automated tests | 97 collected: 96 pass, 1 stale (see [setup-and-testing.md](setup-and-testing.md)) |
+| Code size | ~13,000 lines Python (`backend/app` + `scripts`), ~1,100 lines of tests, ~6,200 lines JS/HTML, ~5,000 lines CSS |
+| Automated tests | 112 collected: 111 pass, 1 stale (see [setup-and-testing.md](setup-and-testing.md)); plus a browser check of the scanner |
 | Marker | ArUco `DICT_4X4_50`, printed black square **20 cm** (`MARKER_SIZE_CM`) |
 | Models | YOLOv8n-seg, SegFormer-B0 (ADE20K), MiDaS-small, CLIP ViT-B/32, ResNet18 (custom), 3 LLMs |
 

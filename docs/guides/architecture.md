@@ -62,12 +62,14 @@ plain static files — any web server works (`frontend/dev_server.py` is a no-ca
 14  Re-pose          aim the pose at the chosen spot (cheap second pass)
 15  Room style       palette (k-means in Lab), luminance, warmth
 16  Recommend        CLIP + colour + lighting + space (+ feedback) → hard filters → fit labels
-17  Occlusion        MiDaS depth → cut-out of whatever is nearer than the placement spot
+17  Occlusion        MiDaS depth → cut-out of whatever is nearer than the placement spot (depth cached for recuts)
+17b Placement frame  floor homography + free grid exported so the browser can move the piece safely
 18  Debug grid       1 m grid drawn on the solved floor
 19  Respond          JSON: recommendations, camera_pose, free_space, room_space, room_style, URLs
 ```
-The browser then places a `<model-viewer>` over the photo using `camera_pose`, and lays the
-occlusion PNG on top. Full detail in [computer-vision.md](computer-vision.md).
+The browser then places a `<model-viewer>` over the photo using `camera_pose`, lays the
+occlusion PNG on top, and (with the Rotate/Move toggles) lets the shopper turn and move the piece —
+checked locally against the same free-floor grid, with `POST /api/occlusion` recutting the layer after a move. Full detail in [computer-vision.md](computer-vision.md).
 
 ## 4. Design patterns and engineering decisions (and why)
 

@@ -111,7 +111,14 @@ So the **horizon row** and the **focal length** decide every distance. Both are 
 If no horizon can be read at all, a **level camera** is assumed (an earlier 12° down-tilt guess drew furniture ~2× too large on real photos).
 The pose is tagged `source = "assumed"` and the UI says "estimated scale".
 
-### 2.3 Debug grid (`floor_debug.py`)
+### 2.3 The view frame (camera-centred floor coordinates)
+The free-space grid and the debug grid walk a fixed window: **X ±4 m, Z 0.5–8 m ahead**. That window only means
+something measured from the camera. Markerless poses already put the camera at the origin; marker poses are centred
+on the *marker*, so the window used to start half a metre past the marker and ignore all floor between the camera and
+the marker. `CameraPose.view_to_floor` now maps camera-centred coordinates (X across the picture, Z ahead) into the
+marker's frame, derived from the camera's right-hand axis laid flat on the floor. Markerless behaviour is unchanged.
+
+### 2.4 Debug grid (`floor_debug.py`)
 Draws a **1 m grid on the solved floor** using the same homography the placement uses. If the grid lies flat and its squares look
 square, the pose is sound. It is exposed as the "Show floor grid" button — a built-in way to *prove* the geometry in a demo.
 
@@ -175,6 +182,20 @@ bounding box is not the blob (free floor is L- or crescent-shaped).
 * **Occlusion** (`depth.py`): MiDaS-small gives *relative inverse depth* (nearer = larger). Pixels nearer than the placement point (by 4 % of the depth range) and
   not floor become an RGBA cut-out of the **photo's own pixels**, drawn above the 3-D layer. So a sofa nearer the camera than the placement spot correctly covers the model.
   Depth is *only* used for this ordering decision — earlier attempts to extract the horizon or classify floor from depth were proven unidentifiable/ineffective (see the module docstring).
+
+### 5.1 Letting the shopper move and turn the piece
+The backend exports its floor geometry (`placement`: homography, view frame, camera position, the free-floor grid,
+the margin). The browser repeats the server's own checks at pointer speed:
+* pointer pixel → floor metres (inverse homography); re-aim `orbit = camera − target`;
+* the whole footprint, turned by the current yaw and inflated by the margin, must cover only free grid cells;
+* a blocked move slides along X or Z alone; an oversized piece may turn but not move until it fits;
+* the floor frame of a markerless pose is a *mirror image* of glTF's, so the footprint's turn uses the detected handedness.
+
+### 5.2 Two rendering bugs found by testing in a real browser
+* `<model-viewer>` silently rejects long decimals (`75.81804206091472deg`) and fell back to an elevation of **180°** —
+  every piece was drawn from beneath the floor. Values are now rounded to 3 decimals.
+* It clamps the field of view to **30°** unless `min/max-field-of-view` are set, which drew furniture ~1.5× too large
+  against a ~46° phone photo. Both are now set to the photo's value.
 
 ---
 

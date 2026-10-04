@@ -77,18 +77,25 @@ cd backend
 .\venv\Scripts\Activate.ps1
 pytest                # uses pytest.ini (testpaths = tests, asyncio_mode = auto)
 ```
-Current result: **97 collected, 96 pass, 1 fails.**
+Current result: **112 collected, 111 pass, 1 fails** (the stale test below).
 
 | File | Tests | Covers |
 |------|-------|--------|
-| `tests/test_camera_pose.py` | 52 (parametrised) | PnP recovers a **known** camera position; marker→world rotation validity; camera-below-floor rejection (two-fold ambiguity); malformed/far inputs return `None`; assumed pose (distance vs row, bearing, horizon clamps); upright filter (lying person ignored); horizon from lines (one-point, corner, clutter, blank, resolution); camera-height estimation; lens/EXIF logic |
-| `tests/test_free_space.py` | 21 | Occupancy grid, placement away from obstacles, clearance in real metres, area in m² (not pixels), largest rectangle, `fits`, `fit_status` (fits/tight/too_large, marker vs assumed tolerance) |
+| `tests/test_camera_pose.py` | 59 (parametrised) | PnP recovers a **known** camera position; the browser's re-aim maths reproduces the server's orbit; the camera-centred view frame; marker→world rotation validity; camera-below-floor rejection (two-fold ambiguity); malformed/far inputs return `None`; assumed pose (distance vs row, bearing, horizon clamps); upright filter (lying person ignored); horizon from lines (one-point, corner, clutter, blank, resolution); camera-height estimation; lens/EXIF logic |
+| `tests/test_free_space.py` | 24 | Occupancy grid, placement away from obstacles, clearance in real metres, area in m² (not pixels), largest rectangle, `fits`, `fit_status` (fits/tight/too_large, marker vs assumed tolerance), the exported placement grid, marker-scene floor coverage |
+| `tests/test_occlusion_refresh.py` | 5 | Scan cache (LRU), occlusion recut after a move |
 | `tests/test_30_percent.py` | 24 | Image validator rules, static (legacy) catalog integrity, ArUco detector on blank image, RoomAnalyser smoke tests |
 
 The geometry tests build **synthetic rooms with a known pose**, so the expected answer is known in metres and asserted, not eyeballed — a strong point to make.
 
 **Known failing test:** `test_30_percent.py::TestImageValidator::test_rejects_too_small_image` expects a 50×50 image to be rejected, but the validator no longer enforces a minimum
 resolution. The test is stale (the behaviour changed), not the validator broken. Either delete the test or re-add a minimum-size check — decide before the viva so the suite is fully green.
+
+**Browser check of the scanner** (both servers running; uses the Edge built into Windows):
+```powershell
+python scripts/e2e_scanner_placement.py storage/uploads/<room photo>.jpg --out shots
+```
+Scans a room, then checks the viewer really uses the solved camera, that Rotate/Move/Reset work, that moves refresh occlusion, and that there are no console errors. Screenshots go to `shots/`.
 
 **Other checks**
 * `python scripts/verify_metrology.py --synthetic` — synthetic ground-truth checks for the metrology maths.

@@ -249,6 +249,20 @@ Because it says it's estimated, ranks rather than deletes in that mode, and offe
 
 ---
 
+## J2. The Rotate / Move feature
+
+**Q63. Can the shopper move the furniture? How do you stop it overlapping things?**
+Yes — two toggles (off by default). Every move or turn is checked against the free-floor grid the server measured: the piece's whole turned footprint plus a 10 cm margin must lie on free floor; floor the photo doesn't show counts as blocked, so it can't leave the picture. A blocked drag slides along the obstacle.
+
+**Q64. Why not just move the picture of the sofa with CSS?**
+Moving away from the camera must make it smaller and change the viewing angle. We move it in **floor metres** and re-aim the camera (`orbit = camera − target`), so perspective stays correct. A CSS shift would look like a floating sticker.
+
+**Q65. Isn't a server round-trip per mouse move too slow?**
+There is none: the server sends its homography and the 5 cm free-space grid once; the browser does the same maths locally. Unit tests prove the browser's re-aim reproduces the server's camera orbit exactly. Only the occlusion cut-out is recomputed on the server, once, when the drag ends.
+
+**Q66. What did testing in a real browser reveal?**
+Two pre-existing bugs invisible in unit tests: `<model-viewer>` silently rejected long decimal angles and viewed the furniture from beneath the floor, and it clamped the field of view to 30°, drawing furniture ~1.5× too large. Also, marker scans ignored the floor between the camera and the marker. All fixed and covered by tests and a browser check.
+
 ## K. Curveball questions
 
 * **"Can you change the marker size?"** Yes: set `MARKER_SIZE_CM`; every metric depends on it.
@@ -262,4 +276,4 @@ Because it says it's estimated, ranks rather than deletes in that mode, and offe
 
 ## L. Cheat-sheet of numbers
 `20 cm` marker · `DICT_4X4_50` · `≤4 px` reprojection · `0.2–6 m` plausible camera height · `1.5 m` assumed height · `65°` default FOV (long side) · `5 cm` grid cells · `10 cm` safety margin · `0.25 m` min clearance ·
-`+25 %` assumed-scale tolerance · weights `0.35/0.30/0.20/0.15` · feedback `±0.20` · prior `3` · `33 %` ideal coverage · CLIP `512-d` · classifier `24` classes · catalog `153` models / `26` types / `7` rooms · `20 s` LLM step budget · `10 MB` upload cap · `8 h` admin token.
+`+25 %` assumed-scale tolerance · weights `0.35/0.30/0.20/0.15` · feedback `±0.20` · prior `3` · `33 %` ideal coverage · CLIP `512-d` · classifier `24` classes · catalog `153` models / `26` types / `7` rooms · `20 s` LLM step budget · `10 MB` upload cap · `8 h` admin token · last `8` scans cached for occlusion recuts · one stage width of drag = `360°`.

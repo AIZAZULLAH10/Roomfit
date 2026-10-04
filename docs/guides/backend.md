@@ -63,6 +63,7 @@ Static mounts: `/uploads`, `/processed`, `/product-images`. Health: `GET /` and 
 | `recommendation_service.py` | Ranking engine — [recommendation.md](recommendation.md). |
 | `room_style.py` | Palette, luminance, warmth, colour/lighting scores and the compatibility gate. |
 | `furniture_classifier_service.py` | Fine-tuned ResNet18. |
+| `scene_cache.py` | Keeps the last 8 scans' photo + depth (float16) in memory so `POST /api/occlusion` can recut the occlusion layer after the shopper moves a piece. |
 | `mailer.py` | SMTP e-mails: order confirmation, status update, payment update. Best-effort; returns `True/False`. |
 | `ai_ensemble.py`, `marker_detector.py` | Legacy, unused by the pipeline. |
 
@@ -109,6 +110,7 @@ All follow one rule: **never raise** — failure returns `None` and the caller d
 | `set_stock.py` | Set opening stock (`--show`, `--all N`, `--missing N`, `--type sofas=4`, `--id 35=6`, `--csv file`) |
 | `verify_metrology.py` | Synthetic ground-truth checks for the metrology maths (+ real-image run) |
 | `test_ai_apis.py` | Smoke test of LLM keys/quotas (legacy `describe()`) |
+| `e2e_scanner_placement.py` | Browser check (Edge) of a real scan + the Rotate/Move/Reset controls; needs both servers running |
 | `debug/` | One-off investigation scripts for window/door/floor detection — **not tests** |
 
 Details of the catalog pipeline: [database.md](database.md).

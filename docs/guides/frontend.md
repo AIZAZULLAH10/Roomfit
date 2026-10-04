@@ -52,15 +52,17 @@ The **Analyze** button stays disabled and a status line says exactly what is sti
 **Rendering the result**
 1. **Room readout** — tiles: floor visible, free m², occupied m², largest piece that fits (W×D cm), room light (dim/balanced/bright + warm/cool/neutral), palette swatches, and a sentence saying whether scale was *measured from the marker* or *estimated*.
 2. **3D staging** — the room photo is the backdrop; `model3dStage.js` overlays a `<model-viewer>` using `camera_pose`:
-   * `field-of-view = fov_deg`; orbit locked to the solved `phi` and `radius`, only yaw (rotate buttons) changes;
+   * `field-of-view = fov_deg` (with `min/max-field-of-view` set too, or `<model-viewer>` clamps it to 30°); orbit locked to the solved `phi` and `radius`; numbers rounded to 3 decimals (long decimals are silently rejected — the bug that drew furniture from beneath the floor);
+   * the piece starts **facing the camera**;
    * the layer is translated by `target_pixel_pct` so the model's floor point lands on the chosen floor spot;
    * `fitStageToImage` keeps stage and photo pixel-aligned (and re-aligns on resize).
 3. **Occlusion layer** — `<img id="staged-occlusion">` (the RGBA cut-out of nearer objects) sits above the 3D layer.
 4. **Fit chip & note** — "Too large for this space" / "Tight fit — measure first", with needed size vs largest free floor; a piece that fits gets no warning.
-5. **Floor grid toggle** — swaps the backdrop to the 1 m grid image (hides the model while checking the plane).
-6. **Recommendation cards** — product cards with fit badge and a 👍/👎 bar (`feedbackBar.js`). Votes are keyed by `upload_id`; the same piece can appear twice (3D hero + card) so bars are kept in sync.
-7. **Honest empty states** — the UI explains *why* nothing was shown: out of stock, nothing fits the floor, clashes with colours/light, or budget/colour too narrow (`_emptyReason`, driven by `recommendation_filter`).
-8. If no usable pose exists, it shows catalog images with the caption "no floor area could be measured".
+5. **Rotate 360° / Move toggles** (`placementControls.js` + `utils/floorFrame.js`) — both off by default, one at a time. Rotate: drag sideways to turn the piece a full turn. Move: drag it across the floor. Every change is checked against the free-floor grid the backend measured — the whole turned footprint plus a 10 cm margin must be on free floor — so the piece can neither overlap furniture nor leave the photo; a blocked drag slides along the obstacle. Position is kept in metres and the camera re-aimed, so the piece shrinks as it moves away. After a move the occlusion layer is recut (`POST /api/occlusion`).
+6. **Floor grid toggle** — swaps the backdrop to the 1 m grid image (hides the model while checking the plane).
+7. **Recommendation cards** — product cards with fit badge and a 👍/👎 bar (`feedbackBar.js`). Votes are keyed by `upload_id`; the same piece can appear twice (3D hero + card) so bars are kept in sync.
+8. **Honest empty states** — the UI explains *why* nothing was shown: out of stock, nothing fits the floor, clashes with colours/light, or budget/colour too narrow (`_emptyReason`, driven by `recommendation_filter`).
+9. If no usable pose exists, it shows catalog images with the caption "no floor area could be measured".
 
 ## 4. Shared behaviour
 

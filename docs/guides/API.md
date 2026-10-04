@@ -80,6 +80,11 @@ Admin routes need `Authorization: Bearer <token>` (from `/api/admin/login`).
       "scale_reference": {"source_label":"Door","cm_per_px":…,"confidence":…,…}, "warnings": []
     },
     "room_style": {"palette": [[r,g,b],…], "luminance": 0.55, "warmth": 0.12, "surfaces_detected": true},
+    "placement": {                                       // floor geometry for Rotate/Move; null when free_space is
+      "homography": [[…],[…],[…]], "view_to_floor": [[…],[…]], "camera_xyz": [x,h,z],
+      "image_size": [w,h], "margin_m": 0.1,
+      "grid": {"origin_x": -4.0, "origin_z": 0.5, "cell_m": 0.05, "cols": 161, "rows": 151, "free_bits": "base64…"}
+    },
     "floor_debug_url": "/processed/9f2c…_floor.jpg",      // 1 m grid on the solved floor
     "occlusion_url": "/processed/9f2c…_occlusion.png"     // RGBA cut-out drawn above the 3D layer; null if no depth
   }
@@ -89,6 +94,10 @@ Admin routes need `Authorization: Bearer <token>` (from `/api/admin/login`).
 fits, fit_confidence, fit_warning, oversized, fit_status ("fits"|"tight"|"too_large"), free_space_cm [w,d], color, color_hex, stock`.
 
 Typical status codes: `200`, `422` (unsupported type/too large/not an image — envelope), `500` (storage/processing). A scan takes roughly 10–30 s on CPU (the UI says "about 30 seconds").
+
+### `POST /api/occlusion` — recut occlusion after the shopper moves a piece
+JSON `{"upload_id": "<32 hex>", "x": 640.0, "y": 600.0}` (where the piece now stands, in analysed-image pixels) → `{"occlusion_url": "/processed/…_occlusion.png?v=…" | null}`.
+`null` means nothing stands in front of that spot, or the scan is no longer cached (the last 8 scans are kept in memory).
 
 ## 4. Furniture classifier — `POST /api/classify-furniture`
 `multipart/form-data` `file` → `[{"subcategory":"sofas","confidence":0.62}, …]` (top 3). `503` if the trained weights are not installed, `400` unreadable image.
