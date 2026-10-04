@@ -22,6 +22,7 @@ export const ROUTES = {
   featuredReviews:  `${API_BASE}/api/reviews/featured`,
   productReviews: (id) => `${API_BASE}/api/products/${id}/reviews`,
   upload:           `${API_BASE}/api/upload`,
+  occlusion:        `${API_BASE}/api/occlusion`,
   uploads:      (name) => `${API_BASE}/uploads/${name}`,
   processed:    (name) => `${API_BASE}/processed/${name}`,
 };

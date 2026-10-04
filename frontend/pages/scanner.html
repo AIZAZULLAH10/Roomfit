@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
   <link rel="stylesheet" href="../assets/css/main.css?v=20" />
   <link rel="stylesheet" href="../assets/css/products.css?v=5" />
-  <link rel="stylesheet" href="../assets/css/scanner.css?v=29" />
+  <link rel="stylesheet" href="../assets/css/scanner.css?v=30" />
 </head>
 <body>
 
@@ -140,11 +140,18 @@
             <span id="staged-fit-chip" class="staged-fit-chip" hidden></span>
           </div>
           <div class="staged-toolbar">
+            <!-- Drag modes: off until chosen, one at a time. Shown only when the
+                 scan returned floor geometry to move the piece on. -->
+            <button type="button" id="staged-mode-rotate" class="btn btn--outline btn--sm staged-mode"
+                    aria-pressed="false" hidden>⟳ Rotate 360°</button>
+            <button type="button" id="staged-mode-move" class="btn btn--outline btn--sm staged-mode"
+                    aria-pressed="false" hidden>✥ Move</button>
             <button type="button" id="staged-rot-left" class="btn btn--outline btn--sm">Rotate left</button>
             <button type="button" id="staged-rot-right" class="btn btn--outline btn--sm">Rotate right</button>
             <button type="button" id="staged-reset" class="btn btn--outline btn--sm">Reset</button>
             <button type="button" id="staged-floor-debug" class="btn btn--outline btn--sm" hidden>Show floor grid</button>
           </div>
+          <p id="staged-mode-hint" class="staged-mode-hint" role="status" hidden></p>
           <figcaption class="staged-hero__meta">
             <span class="staged-card__badge">In your room — 3D preview</span>
             <div class="staged-hero__row">
@@ -183,7 +190,7 @@
     import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
     import { initTheme }              from "../assets/js/utils/theme.js";
     import { renderFooter }            from "../assets/js/components/footer.js";
-    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=28";
+    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=29";
     import { initScrollReveal }        from "../assets/js/utils/scrollReveal.js";
 
     initTheme();

@@ -852,8 +852,18 @@
   margin: 0 auto;
   line-height: 0;
   background: var(--espresso-800);
+  /* The page scrolls over the photo until a drag mode is switched on. */
+  touch-action: pan-y pinch-zoom;
+}
+/* A drag mode is on: the stage owns the gesture, and the cursor says what a
+   drag will do. */
+.staged-stage.is-placing,
+.staged-stage.is-placing .staged-model3d {
   touch-action: none;
 }
+.staged-stage[data-place-mode="rotate"] { cursor: ew-resize; }
+.staged-stage[data-place-mode="move"] { cursor: grab; }
+.staged-stage[data-place-mode="move"].is-dragging { cursor: grabbing; }
 .staged-stage__room {
   display: block;
   width: auto;
@@ -874,7 +884,7 @@
   height: 100%;
   background-color: transparent;
   --poster-color: transparent;
-  touch-action: none;
+  touch-action: pan-y pinch-zoom;
   outline: none;
 }
 /* The layer is shifted to line the model up with its floor spot, so its box
@@ -914,6 +924,20 @@
   pointer-events: auto;
   cursor: pointer;
 }
+/* Drag-mode toggles: filled while on, so the active mode reads at a glance. */
+.staged-mode.is-active {
+  /* Same treatment as .btn--primary: dark ink on the light brass accent. */
+  color: var(--espresso-950);
+  background: var(--gradient-brand);
+  border-color: var(--primary);
+}
+.staged-mode-hint {
+  margin: 0;
+  padding: .45rem 1rem 0;
+  font-size: .82rem;
+  color: var(--neutral-500);
+}
+.staged-mode-hint[hidden] { display: none; }
 .staged-hero__meta {
   padding: 0.95rem 1.15rem 1.1rem;
 }

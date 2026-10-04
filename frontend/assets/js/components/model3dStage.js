@@ -8,13 +8,19 @@
  * stands on, they can be handed to <model-viewer> directly: the model's own
  * origin sits at that floor point.
  *
+ * The stage only *shows* a placement: an orbit (where the camera is, relative
+ * to the floor point) plus a yaw (how far the piece is turned). Deciding where
+ * the piece may go is placementControls.js's job; this module never checks a
+ * floor or reads the pointer, so it also works on its own when a scan has no
+ * floor geometry to move the piece with.
+ *
  * This replaced an earlier 2D path that cut the product out of its catalog
  * photo and pasted it in. Segmentation failed often enough to ship visible
  * garbage, and a flat sprite cannot be rotated; a mesh has real alpha and real
  * geometry, so both problems disappear rather than being tuned around.
  *
  * Model size is not corrected here. The meshes are rescaled to their real
- * dimensions offline (scripts/rescale_models.py), because the only runtime
+ * dimensions offline (scripts/build_catalog.py), because the only runtime
  * lever <model-viewer> offers is camera distance, and moving the camera to
  * resize a model also changes its perspective — furniture would read as
  * telephoto against a wide-angle room.
@@ -85,45 +91,58 @@ export function bindModel3dStage({ stageEl, pose }) {
   const viewer = document.createElement("model-viewer");
   viewer.className = "staged-model3d";
   viewer.setAttribute("camera-target", "0m 0m 0m");
-  viewer.setAttribute("field-of-view", `${pose.fov_deg}deg`);
+  // The lens must match the photo's exactly. <model-viewer> clamps the field
+  // of view to its own limits (30deg by default) unless they are set too, and
+  // a phone's ~46deg vertical view clamped to 30 drew furniture 1.5x too big.
+  const fov = `${num(pose.fov_deg)}deg`;
+  viewer.setAttribute("field-of-view", fov);
+  viewer.setAttribute("min-field-of-view", fov);
+  viewer.setAttribute("max-field-of-view", fov);
   viewer.setAttribute("disable-zoom", "");
   viewer.setAttribute("interaction-prompt", "none");
   viewer.setAttribute("shadow-intensity", "1");
   viewer.setAttribute("shadow-softness", "0.9");
   viewer.setAttribute("exposure", "1");
   viewer.setAttribute("environment-image", "neutral");
-  viewer.setAttribute("camera-controls", "");
-  // Lock the vertical angle and distance: the floor only lines up with the
-  // photo at the solved elevation, so only yaw is user-adjustable.
-  viewer.setAttribute("min-camera-orbit", `-Infinity ${pose.orbit_phi_deg}deg ${pose.orbit_radius_m}m`);
-  viewer.setAttribute("max-camera-orbit", `Infinity ${pose.orbit_phi_deg}deg ${pose.orbit_radius_m}m`);
+  // No `camera-controls`: a drag on the stage means whatever the placement
+  // toggles say it means, and nothing at all when they are off.
   viewer.hidden = true;
   stageEl.appendChild(viewer);
 
-  const baseTheta = pose.orbit_theta_deg;
-  const basePhi = pose.orbit_phi_deg;
-  const baseRadius = pose.orbit_radius_m;
-
-  // <model-viewer> always draws camera-target at the centre of its own
-  // viewport. The furniture stands on a specific patch of floor, which is
-  // rarely the middle of the photo, so the whole layer is shifted by that
-  // difference — otherwise the model appears to hover mid-frame.
-  const [targetXPct, targetYPct] = pose.target_pixel_pct || [0.5, 0.5];
-
-  viewer.style.transform =
-    `translate(${((targetXPct - 0.5) * 100).toFixed(3)}%, ${((targetYPct - 0.5) * 100).toFixed(3)}%)`;
-
-  let yaw = 0;
-  const radius = baseRadius;
+  /** Where the backend placed the piece — what Reset returns to. */
+  const home = Object.freeze({
+    thetaDeg: pose.orbit_theta_deg,
+    phiDeg: pose.orbit_phi_deg,
+    radiusM: pose.orbit_radius_m,
+    targetPct: pose.target_pixel_pct || [0.5, 0.5],
+    yawDeg: facingYawDeg(pose.orbit_theta_deg),
+  });
+  let placement = { ...home };
   let destroyed = false;
 
-  function applyOrbit(animate) {
+  function apply(animate) {
     if (destroyed) return;
-    viewer.setAttribute("min-camera-orbit", `-Infinity ${basePhi}deg ${radius}m`);
-    viewer.setAttribute("max-camera-orbit", `Infinity ${basePhi}deg ${radius}m`);
-    const orbit = `${baseTheta + yaw}deg ${basePhi}deg ${radius}m`;
+    const { thetaDeg, phiDeg, radiusM, targetPct, yawDeg } = placement;
+
+    // Elevation and distance are locked: the floor only lines up with the
+    // photo at the solved values, so only the yaw may differ from them.
+    const phi = `${num(phiDeg)}deg`;
+    const radius = `${num(radiusM)}m`;
+    viewer.setAttribute("min-camera-orbit", `-Infinity ${phi} ${radius}`);
+    viewer.setAttribute("max-camera-orbit", `Infinity ${phi} ${radius}`);
+
+    // <model-viewer> always draws camera-target at the centre of its own
+    // viewport. The furniture stands on a specific patch of floor, which is
+    // rarely the middle of the photo, so the whole layer is shifted by that
+    // difference — otherwise the model appears to hover mid-frame.
+    const [xPct, yPct] = targetPct;
+    viewer.style.transform =
+      `translate(${((xPct - 0.5) * 100).toFixed(3)}%, ${((yPct - 0.5) * 100).toFixed(3)}%)`;
+
+    // Turning the camera about the piece is how the piece is turned: the
+    // room photo behind it does not move, so the two are indistinguishable.
     if (!animate) viewer.setAttribute("interpolation-decay", "0");
-    viewer.setAttribute("camera-orbit", orbit);
+    viewer.setAttribute("camera-orbit", `${num(thetaDeg + yawDeg)}deg ${phi} ${radius}`);
     if (!animate) {
       // Restore the default easing after the jump has been applied.
       requestAnimationFrame(() => viewer.removeAttribute("interpolation-decay"));
@@ -141,23 +160,34 @@ export function bindModel3dStage({ stageEl, pose }) {
       const ok = await ensureModelViewer();
       if (!ok || destroyed) return false;
 
-      yaw = 0;
       viewer.setAttribute("alt", product.name || "Furniture model");
       viewer.src = _resolveModelUrl(url);
       viewer.hidden = false;
-      applyOrbit(false);
+      // A new piece starts facing the camera; a turn chosen for the last one
+      // is not a property of this one.
+      placement = { ...placement, yawDeg: facingYawDeg(placement.thetaDeg) };
+      apply(false);
       return true;
     },
+    /**
+     * Show the piece at a new placement. Any field left out keeps its value.
+     * @param {{thetaDeg?, phiDeg?, radiusM?, targetPct?, yawDeg?}} next
+     */
+    setPlacement(next, { animate = false } = {}) {
+      placement = { ...placement, ...next };
+      apply(animate);
+    },
+    /** Turn the piece by `delta` degrees, for callers with no floor to check. */
     rotate(delta = 30) {
-      yaw += Number(delta) || 0;
-      applyOrbit(true);
+      placement = { ...placement, yawDeg: placement.yawDeg + (Number(delta) || 0) };
+      apply(true);
     },
     reset() {
-      yaw = 0;
-      applyOrbit(true);
+      placement = { ...home };
+      apply(true);
     },
     relayout() {
-      applyOrbit(false);
+      apply(false);
     },
     hide() {
       viewer.hidden = true;
@@ -169,6 +199,32 @@ export function bindModel3dStage({ stageEl, pose }) {
   };
 }
 
+
+/**
+ * A number as <model-viewer> attributes need it.
+ *
+ * Its attribute parser silently rejects long decimals: "75.81804206091472deg"
+ * is dropped and the elevation falls back to 180deg — the camera looking
+ * straight up from beneath the floor, so every piece showed its underside.
+ * Three decimals is a thousandth of a degree or a millimetre, far finer than
+ * anything the pose is accurate to.
+ */
+function num(value) {
+  return Number(Number(value).toFixed(3));
+}
+
+/**
+ * The yaw that turns a piece to face the camera from an orbit of `thetaDeg`.
+ *
+ * glTF models face +Z, and <model-viewer> shows a model's front when the
+ * camera's orbit angle is 0. The solved orbit is wherever the photographer
+ * stood — usually behind the piece's +Z side, since the camera looks along
+ * the floor — so with no correction every piece showed the shopper its back.
+ * Turning by -theta brings the displayed angle to 0: front on.
+ */
+export function facingYawDeg(thetaDeg) {
+  return -(Number(thetaDeg) || 0);
+}
 
 /** Catalog URLs are stored "./assets/models/x.glb", relative to the site root. */
 function _resolveModelUrl(url) {

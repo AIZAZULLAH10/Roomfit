@@ -3,12 +3,14 @@
  * Works with the updated scanner.html structure.
  */
 
-import { uploadImage } from "../api/uploadApi.js";
+import { uploadImage, refreshOcclusion } from "../api/uploadApi.js?v=2";
 import { fetchCategories, fetchSubcategories, fetchColors } from "../api/productsApi.js";
 import { ApiError } from "../api/apiClient.js";
 import { toast, toastError, toastSuccess } from "../components/toast.js";
 import { productCard, initCartButtons } from "../components/productCard.js";
-import { bindModel3dStage, fitStageToImage, isPoseUsable } from "../components/model3dStage.js?v=6";
+import { bindModel3dStage, fitStageToImage, isPoseUsable } from "../components/model3dStage.js?v=7";
+import { bindPlacementControls } from "../components/placementControls.js?v=1";
+import { createFloorFrame } from "../utils/floorFrame.js?v=1";
 import { cart } from "../components/cart.js";
 import { feedbackBarHTML, setFeedbackContext, syncFeedbackBars } from "../components/feedbackBar.js?v=1";
 import { API_BASE } from "../../../config.js";
@@ -339,6 +341,7 @@ function _renderResults(r, previewSrc, category, filters = {}) {
   _renderRoomReadout(scene);
   _renderStagedPreviews(
     scene.recommendations || [], r.original_image_url, previewSrc, scene.camera_pose,
+    { placement: scene.placement, uploadId: r.upload_id },
   );
   _bindFloorDebugToggle(scene.floor_debug_url);
   _applyOcclusionLayer(scene.occlusion_url);
@@ -390,7 +393,7 @@ function _setImg(img, urls) {
   next();
 }
 
-function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cameraPose) {
+function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cameraPose, placementCtx = {}) {
   const section = document.getElementById("staged-section");
   const hero = document.getElementById("staged-hero");
   const roomImg = document.getElementById("staged-room-img");
@@ -412,7 +415,7 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
   section.classList.remove("hidden");
   hero.classList.remove("hidden");
 
-  const model3d = _rebuildModel3dStage(cameraPose);
+  const model3d = _rebuildModel3dStage(cameraPose, placementCtx);
   const roomFallbacks = [previewSrc, _processedUrl(originalRoomUrl)];
   if (caption) {
     caption.textContent = model3d
@@ -423,6 +426,8 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
   }
 
   const show = (p) => {
+    _stagedProduct = p;
+    const showToken = ++_showToken;
     if (heroTitle) heroTitle.textContent = p.name;
     if (heroDims) {
       heroDims.textContent = (p.width_cm && p.depth_cm)
@@ -451,6 +456,7 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
 
     _showFit(p);
 
+    _setPlacementAvailable(false);
     if (!model3d || !p.model_url) {
       // No pose, or no mesh for this product — show the catalog image alone
       // rather than compositing something that cannot be placed correctly.
@@ -462,7 +468,15 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
     // the fit label says so in words. Shrinking it to look tidy would show
     // the shopper a piece that does not exist.
     model3d.load(p).then((ok) => {
-      if (!ok) model3d.hide();
+      // A later click may have replaced this piece while its mesh loaded.
+      if (showToken !== _showToken) return;
+      if (!ok) {
+        model3d.hide();
+        return;
+      }
+      // Each piece starts where the backend placed it, unturned.
+      _placementCtl?.setProduct(p);
+      _setPlacementAvailable(Boolean(_placementCtl));
     });
   };
 
@@ -523,8 +537,26 @@ function _showFit(p) {
   }
 }
 
+/**
+ * The fit line once the shopper has moved or turned the piece.
+ *
+ * The backend's label describes the spot it chose. After a move, the piece is
+ * wherever the shopper left it — and the controls only let it rest where its
+ * whole footprint is on free floor, so there it fits. An oversized piece that
+ * has only been turned keeps the backend's label until a turn makes it fit.
+ */
+function _showPlacementFit({ fitsHere, changed }) {
+  if (!_stagedProduct) return;
+  _showFit(changed && fitsHere ? { ..._stagedProduct, fit_status: "fits" } : _stagedProduct);
+}
+
 let _model3dCtl = null;
+let _placementCtl = null;
 let _floorDebugUrl = null;
+/** The piece on the 3D stage, and a counter so a slow mesh load cannot
+ *  overwrite a piece the shopper has since switched to. */
+let _stagedProduct = null;
+let _showToken = 0;
 
 /**
  * Diagnostic view: the 1m grid the backend drew on the solved floor.
@@ -554,7 +586,9 @@ function _bindFloorDebugToggle(url) {
       btn.dataset.showing = '1';
       btn.textContent = 'Hide floor grid';
       // The model would sit on top of the grid it is meant to be checked
-      // against, so it is hidden while the diagnostic is up.
+      // against, so it is hidden while the diagnostic is up — and a drag
+      // mode would act on a piece nobody can see.
+      _placementCtl?.setMode('off');
       if (viewer) viewer.hidden = true;
       if (occl) occl.hidden = true;
       _setImg(roomImg, [_processedUrl(_floorDebugUrl)]);
@@ -586,23 +620,98 @@ function _applyOcclusionLayer(url) {
   layer.hidden = false;
 }
 
+/** Show or hide the occlusion layer without forgetting whether one exists. */
+function _setOcclusionVisible(visible) {
+  const layer = document.getElementById('staged-occlusion');
+  if (layer) layer.hidden = !visible || layer.dataset.available !== '1';
+}
+
 let _stageResizeBound = false;
 
 /** The pose is per-photo, so the 3D stage is rebuilt on every analysis. */
-function _rebuildModel3dStage(cameraPose) {
+function _rebuildModel3dStage(cameraPose, { placement, uploadId } = {}) {
+  _placementCtl?.destroy();
+  _placementCtl = null;
   _model3dCtl?.destroy();
   _model3dCtl = null;
+  _setPlacementAvailable(false);
   if (!isPoseUsable(cameraPose)) return null;
+
+  const stageEl = document.getElementById("staged-stage");
   try {
-    _model3dCtl = bindModel3dStage({
-      stageEl: document.getElementById("staged-stage"),
-      pose: cameraPose,
-    });
+    _model3dCtl = bindModel3dStage({ stageEl, pose: cameraPose });
   } catch (err) {
     console.error("3D stage init failed", err);
     _model3dCtl = null;
   }
+  if (_model3dCtl) {
+    _placementCtl = _bindPlacement(stageEl, _model3dCtl, cameraPose, placement, uploadId);
+  }
   return _model3dCtl;
+}
+
+const MODE_HINTS = {
+  rotate: "Drag left or right across the photo to turn the piece.",
+  move: "Drag the piece across the floor — it stays clear of everything in the room.",
+};
+
+/**
+ * Rotate / Move toggles for this scan. Null when the scan returned no floor
+ * geometry (no free floor was measured), in which case the toggles stay
+ * hidden and the preview keeps only the step buttons.
+ */
+function _bindPlacement(stageEl, stage, cameraPose, placement, uploadId) {
+  const frame = createFloorFrame(placement);
+  if (!frame) return null;
+
+  const hint = document.getElementById("staged-mode-hint");
+  // Only the newest recut may land: an older one finishing late would put the
+  // occlusion for a spot the piece has already left.
+  let occlusionRequest = 0;
+
+  return bindPlacementControls({
+    stageEl,
+    stage,
+    frame,
+    homePct: cameraPose.target_pixel_pct || [0.5, 0.5],
+    buttons: {
+      rotate: document.getElementById("staged-mode-rotate"),
+      move: document.getElementById("staged-mode-move"),
+    },
+    onModeChange: (mode) => {
+      if (!hint) return;
+      hint.textContent = MODE_HINTS[mode] || "";
+      hint.hidden = !MODE_HINTS[mode];
+    },
+    onChange: _showPlacementFit,
+    // The cut-out belongs to the spot the piece is leaving.
+    onMoveStart: () => _setOcclusionVisible(false),
+    onMoved: async (pixel) => {
+      const request = ++occlusionRequest;
+      if (!pixel) {
+        _setOcclusionVisible(true);
+        return;
+      }
+      let url = null;
+      try {
+        ({ occlusion_url: url } = await refreshOcclusion(uploadId, pixel.px, pixel.py));
+      } catch (err) {
+        // No cut-out is the safe failure: the piece is simply drawn in front.
+        console.warn("Occlusion refresh failed", err);
+      }
+      if (request === occlusionRequest) _applyOcclusionLayer(url);
+    },
+    onBlocked: (message) => toast(message, "info", 2500),
+  });
+}
+
+/** The Rotate / Move toggles only make sense while a movable piece is shown. */
+function _setPlacementAvailable(available) {
+  for (const id of ["staged-mode-rotate", "staged-mode-move"]) {
+    const btn = document.getElementById(id);
+    if (btn) btn.hidden = !available;
+  }
+  if (!available) _placementCtl?.setMode("off");
 }
 
 /** The stage currently showing the product, if any. */
@@ -623,12 +732,13 @@ function _bindStageResize() {
 }
 
 function _bindToolbarButtons() {
-  // Resolved per click, not captured: the same toolbar drives the 2D sprite
-  // or the 3D model depending on which one is on screen for this product.
+  // Resolved per click, not captured: the stage and its placement controls
+  // are rebuilt for every scan. With placement controls, turns are checked
+  // against the free floor; without them, the stage simply turns.
   const actions = [
-    ["staged-rot-left", (s) => s?.rotate(-30)],
-    ["staged-rot-right", (s) => s?.rotate(30)],
-    ["staged-reset", (s) => s?.reset()],
+    ["staged-rot-left", (s, p) => (p ? p.rotateBy(-30) : s.rotate(-30))],
+    ["staged-rot-right", (s, p) => (p ? p.rotateBy(30) : s.rotate(30))],
+    ["staged-reset", (s, p) => (p ? p.reset() : s.reset())],
   ];
   for (const [id, run] of actions) {
     const btn = document.getElementById(id);
@@ -637,7 +747,8 @@ function _bindToolbarButtons() {
     btn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      run(_activeStage());
+      const stage = _activeStage();
+      if (stage) run(stage, _placementCtl);
     });
   }
 }
