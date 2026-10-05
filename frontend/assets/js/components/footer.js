@@ -31,7 +31,6 @@ export function renderFooter(depth = "root") {
               <li><a href="${b}pages/products.html?category=Dining+Room">Dining Room</a></li>
               <li><a href="${b}pages/products.html?category=Office">Office</a></li>
               <li><a href="${b}pages/products.html?category=Kitchen">Kitchen</a></li>
-              <li><a href="${b}pages/products.html?category=Bathroom">Bathroom</a></li>
               <li><a href="${b}pages/products.html?category=Outdoor">Outdoor</a></li>
             </ul>
           </div>

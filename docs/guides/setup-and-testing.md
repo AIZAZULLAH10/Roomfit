@@ -4,7 +4,7 @@ Tested layout: Windows 11, Python 3.12, PostgreSQL, a modern Chrome/Edge. Run co
 
 ## 1. Prerequisites
 * **Python 3.12** and **PostgreSQL** (any recent version)
-* ~5 GB free disk (PyTorch, models, 153 `.glb` files of tens of MB each)
+* ~5 GB free disk (PyTorch, models, 151 `.glb` files of tens of MB each)
 * Internet on the **first** run (model downloads: CLIP, SegFormer, MiDaS, YOLO) and for the `<model-viewer>` CDN script
 * Optional: API keys for Gemini / Groq / Hugging Face (only for the supplementary scene LLM steps)
 

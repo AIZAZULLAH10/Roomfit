@@ -64,7 +64,7 @@ Grouped by topic. Each entry says what it is **and where it appears in this proj
 ## 3D & web
 | Term | Meaning | In this project |
 |------|---------|-----------------|
-| **glTF / GLB** | Standard 3-D file format (binary single-file = GLB) | The 153 furniture models |
+| **glTF / GLB** | Standard 3-D file format (binary single-file = GLB) | The 151 furniture models |
 | **`<model-viewer>`** | Google web component that displays glTF | Scanner stage, View in 3D, thumbnails |
 | **PBR / IBL** | Physically-based rendering / image-based lighting | Why thumbnails are viewer screenshots |
 | **Orbit (theta/phi/radius)** | Spherical camera position around a target | `camera_pose` |

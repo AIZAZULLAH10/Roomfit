@@ -988,19 +988,6 @@
     "source_file": "v2/cabints/Modern Flat-Panel Kitchen Cabinet 3D Model.glb"
   },
   {
-    "slug": "modern-light-wood-vanity",
-    "name": "Modern Light Wood Vanity",
-    "type": "Vanity",
-    "subcategory": "vanities",
-    "category": "Bathroom",
-    "price": 96000.0,
-    "width_cm": 131.0,
-    "depth_cm": 43.9,
-    "height_cm": 66.6,
-    "model_url": "./assets/models/vanities/modern-light-wood-vanity.glb",
-    "source_file": "v2/cabints/Modern Light Wood Vanity 3D Model.glb"
-  },
-  {
     "slug": "modern-matte-black-bookshelf",
     "name": "Modern Matte Black Bookshelf",
     "type": "Bookshelf",
@@ -1194,19 +1181,6 @@
     "height_cm": 250.7,
     "model_url": "./assets/models/kitchen_sets/white-shaker-kitchen-cabinet.glb",
     "source_file": "v2/cabints/White Shaker Kitchen Cabinet 3D Model.glb"
-  },
-  {
-    "slug": "white-shaker-vanity",
-    "name": "White Shaker Vanity",
-    "type": "Vanity",
-    "subcategory": "vanities",
-    "category": "Bathroom",
-    "price": 92500.0,
-    "width_cm": 123.2,
-    "depth_cm": 43.4,
-    "height_cm": 71.6,
-    "model_url": "./assets/models/vanities/white-shaker-vanity.glb",
-    "source_file": "v2/cabints/White Shaker Vanity 3D Model.glb"
   },
   {
     "slug": "white-shaker-wood-kitchen-cabinet",

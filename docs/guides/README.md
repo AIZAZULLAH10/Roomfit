@@ -33,15 +33,15 @@ SmartRoomMatch lets a shopper upload **one photo of their room** and see furnitu
 **standing on their actual floor in 3D**, at the right size, with an honest verdict on whether it
 **fits**. The backend segments the floor with a semantic model, recovers the camera's
 geometry (exactly, from a printed ArUco marker, or approximately without one), measures the
-free floor in **metres**, and ranks a 153-piece 3D catalog by style (CLIP), colour, lighting and
+free floor in **metres**, and ranks a 151-piece 3D catalog by style (CLIP), colour, lighting and
 physical fit. A full guest-checkout store and an admin dashboard complete the product.
 
 ## Numbers worth knowing (verified from the repo)
 
 | Fact | Value |
 |------|-------|
-| Catalog | 153 3D models (`.glb`), 26 furniture types, 7 room categories |
-| Rooms | Living Room 61, Bedroom 36, Outdoor 21, Office 15, Dining Room 11, Kitchen 7, Bathroom 2 |
+| Catalog | 151 3D models (`.glb`), 25 furniture types, 6 room categories |
+| Rooms | Living Room 61, Bedroom 36, Outdoor 21, Office 15, Dining Room 11, Kitchen 7 |
 | Code size | ~13,000 lines Python (`backend/app` + `scripts`), ~1,100 lines of tests, ~6,200 lines JS/HTML, ~5,000 lines CSS |
 | Automated tests | 112 collected: 111 pass, 1 stale (see [setup-and-testing.md](setup-and-testing.md)); plus a browser check of the scanner |
 | Marker | ArUco `DICT_4X4_50`, printed black square **20 cm** (`MARKER_SIZE_CM`) |

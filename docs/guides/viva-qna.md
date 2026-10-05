@@ -9,7 +9,7 @@ Where an answer admits a limitation, **say it confidently** — "this is a known
 
 > "Buying furniture online, you can't tell if it will fit or suit your room. SmartRoomMatch is a furniture store with a room scanner. You upload one photo of your room.
 > We segment the floor with a semantic model, recover the camera's geometry — exactly from a printed ArUco marker, or approximately from the room's own lines and objects when there's no marker —
-> and measure the free floor in metres. Then we rank our 153-piece 3D catalog by style using CLIP, colour, lighting and physical fit, and render each piece as a 3D model standing on your actual floor,
+> and measure the free floor in metres. Then we rank our 151-piece 3D catalog by style using CLIP, colour, lighting and physical fit, and render each piece as a 3D model standing on your actual floor,
 > at the right scale, with a clear Fits / Tight / Too-large verdict. Around that is a complete store: search, reviews, guest checkout, order tracking, and an admin dashboard."
 
 ## B. Five-minute demo script
@@ -207,7 +207,7 @@ Compatibility gate: dark furniture in a dim room, or a coloured piece whose hue 
 ## H. Data & catalog
 
 **Q52. Where did the 3D models come from and how are sizes real?**
-153 `.glb` models. They arrive normalised to a 100 cm box (proportions only). Each type has a typical real size (sofa 220×95×80 cm…); `build_catalog.py` rescales each mesh uniformly (log-space best fit), preserving proportions. *Be honest:* sizes are typical-for-type, not manufacturer-measured.
+151 `.glb` models. They arrive normalised to a 100 cm box (proportions only). Each type has a typical real size (sofa 220×95×80 cm…); `build_catalog.py` rescales each mesh uniformly (log-space best fit), preserving proportions. *Be honest:* sizes are typical-for-type, not manufacturer-measured.
 
 **Q53. How are prices set?**
 Type base price × √(footprint ratio), rounded to Rs. 500 — an area-law that keeps relative prices plausible. They are illustrative.
@@ -276,4 +276,4 @@ Two pre-existing bugs invisible in unit tests: `<model-viewer>` silently rejecte
 
 ## L. Cheat-sheet of numbers
 `20 cm` marker · `DICT_4X4_50` · `≤4 px` reprojection · `0.2–6 m` plausible camera height · `1.5 m` assumed height · `65°` default FOV (long side) · `5 cm` grid cells · `10 cm` safety margin · `0.25 m` min clearance ·
-`+25 %` assumed-scale tolerance · weights `0.35/0.30/0.20/0.15` · feedback `±0.20` · prior `3` · `33 %` ideal coverage · CLIP `512-d` · classifier `24` classes · catalog `153` models / `26` types / `7` rooms · `20 s` LLM step budget · `10 MB` upload cap · `8 h` admin token · last `8` scans cached for occlusion recuts · one stage width of drag = `360°`.
+`+25 %` assumed-scale tolerance · weights `0.35/0.30/0.20/0.15` · feedback `±0.20` · prior `3` · `33 %` ideal coverage · CLIP `512-d` · classifier `24` classes · catalog `151` models / `25` types / `6` rooms · `20 s` LLM step budget · `10 MB` upload cap · `8 h` admin token · last `8` scans cached for occlusion recuts · one stage width of drag = `360°`.

@@ -115,7 +115,7 @@ Things deliberately *not* done are listed in §9 — know them before the examin
 7. **Metrology error budget is a placeholder.** `CALIBRATED_ERROR_PCT = 8 %` is a stated estimate,
    not yet validated by tape-measure ground truth (called out in the code).
 8. **Classifier mismatch.** The ResNet18 classifier was trained on the *earlier* 480-photo, 24-class
-   catalog; the live catalog is now 153 3D models in 26 types. It still serves `/api/classify-furniture`
+   catalog; the live catalog is now 151 3D models in 25 types. It still serves `/api/classify-furniture`
    but is not part of the recommendation path.
 9. **No user accounts.** Checkout/reviews/feedback are guest-only by product decision; admin is a single
    shared password.
@@ -133,4 +133,4 @@ Things deliberately *not* done are listed in §9 — know them before the examin
 * Mobile capture flow that guides the user to place the marker and hold the phone correctly
 
 > Verify before the viva: the home page hero shows a hard-coded **"61 Products"** stat, but the
-> catalog now holds **153**. Update `frontend/index.html` (or make it dynamic) so the numbers match.
+> catalog now holds **151**. Update `frontend/index.html` (or make it dynamic) so the numbers match.

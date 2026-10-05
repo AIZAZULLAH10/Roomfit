@@ -70,7 +70,7 @@ and the team measured that LLM bounding boxes are coarse (sometimes whole-image)
 * **Classes (24):** adirondack chairs, armchairs, bar stools, beds, chaise lounges, chest of drawers, coffee tables, credenzas, desks, dining chairs, dining tables, end tables, filing cabinets, hammocks, kitchen islands, nightstands, office chairs, patio dining sets, sectionals, sideboards, sofas, TV stands, vanities, wardrobes.
 * **Endpoint:** `POST /api/classify-furniture` (503 if weights absent).
 * **Be ready to say:** what loss/optimiser/epochs/validation accuracy you used — **those numbers are not stored in the repo**; pull them from the Colab notebook before the viva.
-  Also: it was trained on the older photo catalog; the live catalog is now 3D renders in 26 types, so it is a standalone demonstrator, not part of the recommendation path.
+  Also: it was trained on the older photo catalog; the live catalog is now 3D renders in 25 types, so it is a standalone demonstrator, not part of the recommendation path.
 
 ## 5. The LLM scene pipeline (supplementary)
 

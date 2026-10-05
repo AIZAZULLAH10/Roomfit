@@ -5,7 +5,7 @@ Source: `backend/app/services/recommendation_service.py`, `room_style.py`, `clip
 
 ## 1. The question it answers
 
-> "Of the 153 pieces in the catalog, which ones **suit this room's look, colours and light**, **physically fit** the free floor,
+> "Of the 151 pieces in the catalog, which ones **suit this room's look, colours and light**, **physically fit** the free floor,
 > are **in stock**, match **what the shopper asked for**, and are not things people already rated badly in similar rooms?"
 
 There is **no labelled training data** for "room → best furniture", so the engine combines a *pretrained* model (CLIP) with *explicit,

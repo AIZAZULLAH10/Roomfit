@@ -10,7 +10,7 @@ PostgreSQL via SQLAlchemy 2 (`app/db/`). Default URL (config): `postgresql+psyco
 |--------|------|-------|
 | `id` | int PK | auto |
 | `name` | varchar(200) | cleaned display name (export noise like "3D Model" stripped) |
-| `category` | varchar(100), index | room: Living Room, Bedroom, Dining Room, Office, Kitchen, Bathroom, Outdoor |
+| `category` | varchar(100), index | room: Living Room, Bedroom, Dining Room, Office, Kitchen, Outdoor |
 | `subcategory` | varchar(100), index | slug, e.g. `sofas`, `coffee_tables` |
 | `price` | float | PKR, derived from type + footprint |
 | `tags` | text[] | `[subcategory, type, "3d"]` |
@@ -75,7 +75,7 @@ raw .glb models in  frontend/assets/images/<Type>/ …            (the "drop fol
 
 ## 4. Current catalog (from `catalog_manifest.json`)
 
-153 models. By room: Living Room 61 · Bedroom 36 · Outdoor 21 · Office 15 · Dining Room 11 · Kitchen 7 · Bathroom 2.
+151 models. By room: Living Room 61 · Bedroom 36 · Outdoor 21 · Office 15 · Dining Room 11 · Kitchen 7.
 Largest types: beds 34, coffee tables 16, end tables 14, sofas 11, office chairs 10, TV stands 8, bookshelves 7, outdoor armchairs 7.
 Prices are PKR (e.g. a bed ≈ Rs. 159,500; base prices range from Rs. 26,000 side table to Rs. 350,000 kitchen set).
 

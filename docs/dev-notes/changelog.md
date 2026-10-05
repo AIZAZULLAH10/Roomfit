@@ -2,6 +2,15 @@
 
 Newest first. One entry per meaningful change: what, why, and where to look.
 
+## 2026-10-05 — Bathroom category removed
+- **Bathroom is no longer a room.** Its only products, the two vanities (ids 79, 95), were deleted
+  from `products`, from `catalog_manifest.json`, and with their GLBs, thumbnails and source models.
+  No order, review, feedback or event referenced them.
+- `furniture_types.py`: the `vanities` type and its `v2/cabints` "vanity" rule are gone, so a
+  catalogue rebuild skips any vanity model ("no matching furniture type") instead of restoring it.
+- Footer link and home-page Bedroom card updated. Catalogue is now 151 models / 25 types / 6 rooms.
+- The ResNet18 classifier still lists `vanities` among its 24 classes; removing it needs retraining.
+
 ## 2026-10-04 — branch `feature/placement-controls`
 - **Rotate 360 / Move toggles** in the scanner's 3D preview, constrained to free floor.
   See [placement-controls.md](placement-controls.md). Commits `bca89da`, `6abf2fd`.

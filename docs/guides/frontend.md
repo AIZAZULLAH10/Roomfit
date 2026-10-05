@@ -35,8 +35,8 @@ frontend/
     │   │                model3dStage (scanner) · model3dViewer (View-in-3D dialog) · revealShot · announcement · backToTop · logo · testimonial*
     │   ├── pages/       one module per page
     │   └── utils/       theme · track (analytics) · scrollReveal · pageTransition · placeholder
-    ├── models/      153 .glb files, grouped by furniture type
-    ├── thumbnails/  153 PNG renders (transparent background)
+    ├── models/      151 .glb files, grouped by furniture type
+    ├── thumbnails/  151 PNG renders (transparent background)
     ├── images/      icons, drop folders, team photo
     └── hero/        before/after images for the home hero
 ```
@@ -84,5 +84,5 @@ Typography (tokens `--font-heading` / `--font-body`): **Playfair Display** serif
 
 * `config.js` hard-codes `API_BASE = http://127.0.0.1:8000` — one line to change for deployment.
 * `<model-viewer>` is loaded from the jsDelivr CDN (v3.5.0); a fully offline demo needs it vendored locally.
-* The home hero statistic "61 Products" is hard-coded and now out of date (catalog = 153) — update before presenting.
+* The home hero statistic "61 Products" is hard-coded and now out of date (catalog = 151) — update before presenting.
 * `EasyPaisa` still appears in the frontend/email label maps, but the backend only accepts `cod` and `nayapay`.

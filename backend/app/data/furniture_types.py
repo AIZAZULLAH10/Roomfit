@@ -110,7 +110,6 @@ FOLDER_KEYWORDS: Final[dict[str, tuple[tuple[str, str], ...]]] = {
         ("shelving", "bookshelves"),
         ("kitchen cabinet", "kitchen_sets"),
         ("kitchen island", "kitchen_islands"),
-        ("vanity", "vanities"),
         ("side table", "end_tables"),
         ("desk", "desks"),
     ),
@@ -154,7 +153,6 @@ TYPES: Final[dict[str, FurnitureType]] = {
     "bookshelves":   FurnitureType("Bookshelf",    "bookshelves",   "Living Room", ( 90.0,  32.0, 180.0),  70_000, True),
     "sideboards":    FurnitureType("Sideboard",    "sideboards",    "Dining Room", (150.0,  42.0,  80.0), 105_000, True),
     "bars":          FurnitureType("Bar Unit",     "bars",          "Dining Room", (150.0,  60.0, 105.0), 120_000, True),
-    "vanities":      FurnitureType("Vanity",       "vanities",      "Bathroom",    (100.0,  45.0,  85.0),  85_000, True),
     # Despite the filenames ("Kitchen Cabinet") these are complete kitchen
     # layouts: worktops, sink, base and wall units in one mesh. Sized as a
     # single 90cm cabinet they would render as a doll's house.
