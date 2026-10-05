@@ -19,12 +19,21 @@
  * garbage, and a flat sprite cannot be rotated; a mesh has real alpha and real
  * geometry, so both problems disappear rather than being tuned around.
  *
- * Model size is not corrected here. The meshes are rescaled to their real
- * dimensions offline (scripts/build_catalog.py), because the only runtime
- * lever <model-viewer> offers is camera distance, and moving the camera to
- * resize a model also changes its perspective — furniture would read as
- * telephoto against a wide-angle room.
+ * The meshes are rescaled to their real dimensions offline
+ * (scripts/build_catalog.py). With a measured (marker) scale they are shown at
+ * exactly that size. With an estimated scale a wrong guess at the camera
+ * height draws every piece too big or too small, so the preview is clamped to
+ * a comfortable share of the photo width (see `displayScaleFor`). Only the
+ * picture changes: dimensions, fit labels and the floor checks in
+ * placementControls.js all keep using the real size.
  */
+
+/** Narrowest a piece may appear, as a share of the photo width, when the
+ *  scale is estimated. Smaller than this reads as a speck on the floor. */
+export const MIN_DISPLAY_WIDTH_FRAC = 0.15;
+/** Widest a piece may appear when the scale is estimated. Wider than this
+ *  swamps the room it is meant to be judged against. */
+export const MAX_DISPLAY_WIDTH_FRAC = 0.45;
 
 const MODEL_VIEWER_SRC =
   "https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js";
@@ -84,20 +93,15 @@ export function isPoseUsable(pose) {
  * @param {object}  opts
  * @param {Element} opts.stageEl  positioned container matching the room photo
  * @param {object}  opts.pose     camera_pose from the upload response
+ * @param {(scale:number)=>void} [opts.onDisplayScale]  told the preview scale
+ *        once each piece has loaded (1 = real size)
  */
-export function bindModel3dStage({ stageEl, pose }) {
+export function bindModel3dStage({ stageEl, pose, onDisplayScale }) {
   if (!stageEl || !isPoseUsable(pose)) return null;
 
   const viewer = document.createElement("model-viewer");
   viewer.className = "staged-model3d";
   viewer.setAttribute("camera-target", "0m 0m 0m");
-  // The lens must match the photo's exactly. <model-viewer> clamps the field
-  // of view to its own limits (30deg by default) unless they are set too, and
-  // a phone's ~46deg vertical view clamped to 30 drew furniture 1.5x too big.
-  const fov = `${num(pose.fov_deg)}deg`;
-  viewer.setAttribute("field-of-view", fov);
-  viewer.setAttribute("min-field-of-view", fov);
-  viewer.setAttribute("max-field-of-view", fov);
   viewer.setAttribute("disable-zoom", "");
   viewer.setAttribute("interaction-prompt", "none");
   viewer.setAttribute("shadow-intensity", "1");
@@ -119,9 +123,42 @@ export function bindModel3dStage({ stageEl, pose }) {
   });
   let placement = { ...home };
   let destroyed = false;
+  let displayScale = 1;
+
+  /**
+   * Match the photo's lens exactly. <model-viewer> clamps the field of view
+   * to its own limits (30deg by default) unless they are set too — a phone's
+   * ~46deg vertical view clamped to 30 drew furniture 1.5x too big.
+   *
+   * It also applies the angle to the *narrower* side of the viewport, so a
+   * portrait photo needs its horizontal angle: handed the vertical one, the
+   * view came out 1.33x too wide and every piece 25% too small. Set on each
+   * layout because the stage's shape is only known once the photo is sized.
+   */
+  function setLens() {
+    const deg = `${num(narrowSideFovDeg(pose.fov_deg, stageEl))}deg`;
+    viewer.setAttribute("field-of-view", deg);
+    viewer.setAttribute("min-field-of-view", deg);
+    viewer.setAttribute("max-field-of-view", deg);
+  }
+
+  // The size can only be judged once the mesh is in: its real dimensions
+  // come from the file. The piece stays invisible until then so it never
+  // flashes at the wrong size.
+  viewer.addEventListener("load", () => {
+    if (destroyed) return;
+    const dims = viewer.getDimensions?.();
+    const viewW = viewWidthAtM(pose, placement.radiusM, stageEl);
+    displayScale = displayScaleFor(pose, dims?.x, viewW);
+    viewer.setAttribute("scale", `${num(displayScale)} ${num(displayScale)} ${num(displayScale)}`);
+    viewer.style.visibility = "";
+    onDisplayScale?.(displayScale);
+  });
+  viewer.addEventListener("error", () => { viewer.style.visibility = ""; });
 
   function apply(animate) {
     if (destroyed) return;
+    setLens();
     const { thetaDeg, phiDeg, radiusM, targetPct, yawDeg } = placement;
 
     // Elevation and distance are locked: the floor only lines up with the
@@ -161,6 +198,8 @@ export function bindModel3dStage({ stageEl, pose }) {
       if (!ok || destroyed) return false;
 
       viewer.setAttribute("alt", product.name || "Furniture model");
+      viewer.style.visibility = "hidden";
+      viewer.setAttribute("scale", "1 1 1");
       viewer.src = _resolveModelUrl(url);
       viewer.hidden = false;
       // A new piece starts facing the camera; a turn chosen for the last one
@@ -186,6 +225,10 @@ export function bindModel3dStage({ stageEl, pose }) {
       placement = { ...home };
       apply(true);
     },
+    /** 1 when the piece is shown at its real size. */
+    displayScale() {
+      return displayScale;
+    },
     relayout() {
       apply(false);
     },
@@ -199,6 +242,55 @@ export function bindModel3dStage({ stageEl, pose }) {
   };
 }
 
+
+/**
+ * How much to scale a piece so it reads at a comfortable size in the photo.
+ *
+ * Returns 1 (real size) for a marker scan — that size is measured, and
+ * shrinking a piece there would misreport it — and whenever the inputs are
+ * missing. Otherwise the piece's on-screen width share is clamped to
+ * [MIN_DISPLAY_WIDTH_FRAC, MAX_DISPLAY_WIDTH_FRAC].
+ *
+ * @param {object} pose        camera_pose from the upload response
+ * @param {number} widthM      the mesh's real width (metres)
+ * @param {number} viewWidthM  the photo's width at the piece's distance (metres)
+ */
+export function displayScaleFor(pose, widthM, viewWidthM) {
+  if (pose?.source === "marker") return 1;
+  if (!(widthM > 0) || !(viewWidthM > 0)) return 1;
+  const frac = widthM / viewWidthM;
+  if (frac > MAX_DISPLAY_WIDTH_FRAC) return MAX_DISPLAY_WIDTH_FRAC / frac;
+  if (frac < MIN_DISPLAY_WIDTH_FRAC) return MIN_DISPLAY_WIDTH_FRAC / frac;
+  return 1;
+}
+
+/**
+ * The field of view across the stage's narrower side, which is what
+ * <model-viewer> expects. `vfovDeg` is the photo's vertical angle; for a
+ * landscape (or unsized) stage that is already the narrower side.
+ */
+export function narrowSideFovDeg(vfovDeg, stageEl) {
+  const w = stageEl?.clientWidth;
+  const h = stageEl?.clientHeight;
+  const v = Number(vfovDeg);
+  if (!(w > 0) || !(h > 0) || w >= h) return v;
+  const halfV = (v * Math.PI) / 360;
+  return (360 / Math.PI) * Math.atan(Math.tan(halfV) * (w / h));
+}
+
+/**
+ * Width of the photo, in metres, at `radiusM` from the camera.
+ *
+ * `fov_deg` is the vertical field of view (what <model-viewer> takes), so the
+ * horizontal span follows from the stage's aspect ratio.
+ */
+function viewWidthAtM(pose, radiusM, stageEl) {
+  const w = stageEl?.clientWidth;
+  const h = stageEl?.clientHeight;
+  if (!(w > 0) || !(h > 0) || !(radiusM > 0)) return NaN;
+  const halfV = (Number(pose.fov_deg) * Math.PI) / 360;
+  return 2 * radiusM * Math.tan(halfV) * (w / h);
+}
 
 /**
  * A number as <model-viewer> attributes need it.

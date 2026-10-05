@@ -2,6 +2,16 @@
 
 Newest first. One entry per meaningful change: what, why, and where to look.
 
+## 2026-10-05 — Comfortable preview size; portrait field of view
+- **Fix: furniture 25 % too small in portrait photos.** `<model-viewer>` applies `field-of-view` to the
+  narrower side of the viewport, so a portrait stage needs the horizontal angle (`narrowSideFovDeg` in
+  `model3dStage.js`, set on every layout). The browser check now compares the viewer's vertical angle
+  with the backend's `fov_deg` instead of with the attribute.
+- **Preview clamped to 15–45 % of the photo width when the scale is estimated** (`displayScaleFor`,
+  `MIN/MAX_DISPLAY_WIDTH_FRAC`), via the `scale` attribute. A "Preview size adjusted for viewing" note
+  (`#staged-size-note`) shows when it applies. Marker scans are never resized; dimensions, fit labels
+  and placement checks keep the real size. Browser check asserts the share and the note.
+
 ## 2026-10-05 — Bathroom category removed
 - **Bathroom is no longer a room.** Its only products, the two vanities (ids 79, 95), were deleted
   from `products`, from `catalog_manifest.json`, and with their GLBs, thumbnails and source models.

@@ -8,7 +8,7 @@ import { fetchCategories, fetchSubcategories, fetchColors } from "../api/product
 import { ApiError } from "../api/apiClient.js";
 import { toast, toastError, toastSuccess } from "../components/toast.js";
 import { productCard, initCartButtons } from "../components/productCard.js";
-import { bindModel3dStage, fitStageToImage, isPoseUsable } from "../components/model3dStage.js?v=7";
+import { bindModel3dStage, fitStageToImage, isPoseUsable } from "../components/model3dStage.js?v=8";
 import { bindPlacementControls } from "../components/placementControls.js?v=1";
 import { createFloorFrame } from "../utils/floorFrame.js?v=1";
 import { cart } from "../components/cart.js";
@@ -457,16 +457,17 @@ function _renderStagedPreviews(recommendations, originalRoomUrl, previewSrc, cam
     _showFit(p);
 
     _setPlacementAvailable(false);
+    _showSizeNote(1);
     if (!model3d || !p.model_url) {
       // No pose, or no mesh for this product — show the catalog image alone
       // rather than compositing something that cannot be placed correctly.
       model3d?.hide();
       return;
     }
-    // An oversized piece is still stood in the room, at its real size: seeing
-    // it overrun the free floor is the honest answer to "will it fit?", and
-    // the fit label says so in words. Shrinking it to look tidy would show
-    // the shopper a piece that does not exist.
+    // An oversized piece is still stood in the room and the fit label says
+    // in words that it will not fit. With an estimated scale the stage may
+    // resize the picture to a comfortable size (model3dStage.js); the note
+    // over the render says so, and the dimensions and label stay real.
     model3d.load(p).then((ok) => {
       // A later click may have replaced this piece while its mesh loaded.
       if (showToken !== _showToken) return;
@@ -516,6 +517,12 @@ function _fitLabel(p) {
     return { kind: "tight", short: "Tight fit — measure first", detail: `${detail} Scale is estimated.` };
   }
   return { kind: "fits", short: "Fits this space", detail: "" };
+}
+
+/** Flag a preview drawn at other than real size (scale 1 = real). */
+function _showSizeNote(scale) {
+  const note = document.getElementById("staged-size-note");
+  if (note) note.hidden = Math.abs(scale - 1) < 0.01;
 }
 
 function _showFit(p) {
@@ -639,7 +646,7 @@ function _rebuildModel3dStage(cameraPose, { placement, uploadId } = {}) {
 
   const stageEl = document.getElementById("staged-stage");
   try {
-    _model3dCtl = bindModel3dStage({ stageEl, pose: cameraPose });
+    _model3dCtl = bindModel3dStage({ stageEl, pose: cameraPose, onDisplayScale: _showSizeNote });
   } catch (err) {
     console.error("3D stage init failed", err);
     _model3dCtl = null;

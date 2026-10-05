@@ -261,7 +261,10 @@ Moving away from the camera must make it smaller and change the viewing angle. W
 There is none: the server sends its homography and the 5 cm free-space grid once; the browser does the same maths locally. Unit tests prove the browser's re-aim reproduces the server's camera orbit exactly. Only the occlusion cut-out is recomputed on the server, once, when the drag ends.
 
 **Q66. What did testing in a real browser reveal?**
-Two pre-existing bugs invisible in unit tests: `<model-viewer>` silently rejected long decimal angles and viewed the furniture from beneath the floor, and it clamped the field of view to 30°, drawing furniture ~1.5× too large. Also, marker scans ignored the floor between the camera and the marker. All fixed and covered by tests and a browser check.
+Two pre-existing bugs invisible in unit tests: `<model-viewer>` silently rejected long decimal angles and viewed the furniture from beneath the floor, it clamped the field of view to 30°, drawing furniture ~1.5× too large, and for portrait photos it read our vertical angle as the horizontal one, drawing furniture 25 % too small. Also, marker scans ignored the floor between the camera and the marker. All fixed and covered by tests and a browser check.
+
+**Q67. Without a marker, isn't a resized preview dishonest?**
+Only the picture changes. Without a marker the scale is a guess, so a bad guess would draw a sofa filling the whole photo or as a speck. We keep the preview between 15 % and 45 % of the photo width and say so on screen ("Preview size adjusted for viewing"). The card still shows the real W×D, and the fit label and the move checks use the real size. With the marker, the size is measured and never adjusted.
 
 ## K. Curveball questions
 

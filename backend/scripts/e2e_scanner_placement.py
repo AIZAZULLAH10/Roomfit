@@ -41,6 +41,20 @@ def check(name: str, ok: bool, detail: str = "") -> None:
     print(f"  [{'PASS' if ok else 'FAIL'}] {name}" + (f"  ({detail})" if detail else ""))
 
 
+def _find_key(obj, key: str):
+    """First value stored under `key` anywhere in a JSON document."""
+    if isinstance(obj, dict):
+        if key in obj:
+            return obj[key]
+        obj = list(obj.values())
+    if isinstance(obj, list):
+        for item in obj:
+            found = _find_key(item, key)
+            if found is not None:
+                return found
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("photo", help="room photo to scan")
@@ -59,6 +73,8 @@ def main() -> int:
         page.on("pageerror", lambda e: errors.append(str(e)))
         occlusion_calls: list[int] = []
         page.on("response", lambda r: "/api/occlusion" in r.url and occlusion_calls.append(r.status))
+        uploads: list = []
+        page.on("response", lambda r: r.url.endswith("/api/upload") and r.ok and uploads.append(r))
 
         print(f"Scanning {args.photo} as {args.room} / {args.type} ...")
         page.goto(SITE)
@@ -100,8 +116,23 @@ def main() -> int:
         start = camera()
         check("viewer uses the solved elevation", abs(start["phi"] - float(start["attr"].split()[1][:-3])) < 0.01,
               f"{start['phi']:.2f} deg")
-        check("viewer uses the photo's field of view", abs(start["fov"] - start["fovAttr"]) < 0.01,
-              f"{start['fov']:.2f} deg")
+        photo_fov = _find_key(uploads[-1].json(), "camera_pose")["fov_deg"] if uploads else float("nan")
+        check("viewer uses the photo's vertical field of view", abs(start["fov"] - photo_fov) < 0.05,
+              f"{start['fov']:.2f} vs {photo_fov:.2f} deg")
+        size = page.evaluate("""() => {
+            const v = document.querySelector('.staged-model3d');
+            const st = document.getElementById('staged-stage');
+            const scale = parseFloat((v.getAttribute('scale') || '1').split(' ')[0]);
+            const r = v.getCameraOrbit().radius;
+            const viewW = 2 * r * Math.tan(v.getFieldOfView() * Math.PI / 360) * st.clientWidth / st.clientHeight;
+            // getDimensions() already includes the scale attribute.
+            return { scale, frac: v.getDimensions().x / viewW,
+                     note: !document.getElementById('staged-size-note').hidden };
+        }""")
+        check("preview width is a comfortable share of the photo",
+              0.149 <= size["frac"] <= 0.451 or size["scale"] == 1,
+              f"{size['frac']:.0%} of the width at x{size['scale']:.2f}")
+        check("size note shown exactly when resized", size["note"] == (abs(size["scale"] - 1) >= 0.01))
         stage.screenshot(path=str(out / "1_start.png"))
 
         x, y = piece_on_screen()

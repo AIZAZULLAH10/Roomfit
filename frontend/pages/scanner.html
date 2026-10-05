@@ -10,7 +10,7 @@
   <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
   <link rel="stylesheet" href="../assets/css/main.css?v=20" />
   <link rel="stylesheet" href="../assets/css/products.css?v=5" />
-  <link rel="stylesheet" href="../assets/css/scanner.css?v=30" />
+  <link rel="stylesheet" href="../assets/css/scanner.css?v=31" />
 </head>
 <body>
 
@@ -138,6 +138,9 @@
             <!-- Fit against the free floor, shown over the render so a piece
                  that is too big is never mistaken for one that fits. -->
             <span id="staged-fit-chip" class="staged-fit-chip" hidden></span>
+            <!-- Shown when an estimated-scale preview was resized to a
+                 comfortable size, so the picture is not taken as exact. -->
+            <span id="staged-size-note" class="staged-size-note" hidden>Preview size adjusted for viewing</span>
           </div>
           <div class="staged-toolbar">
             <!-- Drag modes: off until chosen, one at a time. Shown only when the
@@ -190,7 +193,7 @@
     import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
     import { initTheme }              from "../assets/js/utils/theme.js";
     import { renderFooter }            from "../assets/js/components/footer.js";
-    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=29";
+    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=30";
     import { initScrollReveal }        from "../assets/js/utils/scrollReveal.js";
 
     initTheme();

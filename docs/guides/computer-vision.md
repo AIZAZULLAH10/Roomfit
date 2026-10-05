@@ -178,7 +178,10 @@ bounding box is not the blob (free floor is L- or crescent-shaped).
 * The backend returns `camera_pose`: orbit angles `theta/phi/radius`, `fov_deg`, `target_pixel_pct` (where on the photo the furniture stands), height, source.
 * `model3dStage.js` creates a `<model-viewer>`: `field-of-view = fov_deg`; orbit locked to the solved **phi and radius** (only yaw is user-adjustable —
   the floor only lines up at the solved elevation); the layer is shifted so the model's floor point lands on the chosen floor pixel.
-* Models are **rescaled offline** to real centimetres (`build_catalog.py`) because the only runtime lever is camera distance, and changing it changes perspective.
+* Models are **rescaled offline** to real centimetres (`build_catalog.py`). With a marker they are drawn at exactly that size.
+* **Comfortable preview size (estimated scale only).** A wrong camera-height guess draws every piece too big or too small, so the
+  preview is clamped to **15–45 % of the photo width** with `<model-viewer>`'s `scale` (about the floor point, so perspective is unchanged).
+  A note *"Preview size adjusted for viewing"* appears when this happens; dimensions, fit labels and the move/turn floor checks keep the real size.
 * **Occlusion** (`depth.py`): MiDaS-small gives *relative inverse depth* (nearer = larger). Pixels nearer than the placement point (by 4 % of the depth range) and
   not floor become an RGBA cut-out of the **photo's own pixels**, drawn above the 3-D layer. So a sofa nearer the camera than the placement spot correctly covers the model.
   Depth is *only* used for this ordering decision — earlier attempts to extract the horizon or classify floor from depth were proven unidentifiable/ineffective (see the module docstring).
@@ -196,6 +199,8 @@ the margin). The browser repeats the server's own checks at pointer speed:
   every piece was drawn from beneath the floor. Values are now rounded to 3 decimals.
 * It clamps the field of view to **30°** unless `min/max-field-of-view` are set, which drew furniture ~1.5× too large
   against a ~46° phone photo. Both are now set to the photo's value.
+* It applies the field of view to the viewport's **narrower** side. For a portrait photo that is the width, so passing the
+  vertical angle made the view 1.33× too wide and every piece **25 % too small**. Portrait photos now get the horizontal angle.
 
 ---
 

@@ -52,8 +52,9 @@ The **Analyze** button stays disabled and a status line says exactly what is sti
 **Rendering the result**
 1. **Room readout** — tiles: floor visible, free m², occupied m², largest piece that fits (W×D cm), room light (dim/balanced/bright + warm/cool/neutral), palette swatches, and a sentence saying whether scale was *measured from the marker* or *estimated*.
 2. **3D staging** — the room photo is the backdrop; `model3dStage.js` overlays a `<model-viewer>` using `camera_pose`:
-   * `field-of-view = fov_deg` (with `min/max-field-of-view` set too, or `<model-viewer>` clamps it to 30°); orbit locked to the solved `phi` and `radius`; numbers rounded to 3 decimals (long decimals are silently rejected — the bug that drew furniture from beneath the floor);
+   * `field-of-view = fov_deg` across the narrower side — the horizontal angle for portrait photos (with `min/max-field-of-view` set too, or `<model-viewer>` clamps it to 30°); orbit locked to the solved `phi` and `radius`; numbers rounded to 3 decimals (long decimals are silently rejected — the bug that drew furniture from beneath the floor);
    * the piece starts **facing the camera**;
+   * with an estimated scale the piece is scaled to between 15 % and 45 % of the photo width (`displayScaleFor`), with a "Preview size adjusted for viewing" note; marker scans are never resized;
    * the layer is translated by `target_pixel_pct` so the model's floor point lands on the chosen floor spot;
    * `fitStageToImage` keeps stage and photo pixel-aligned (and re-aligns on resize).
 3. **Occlusion layer** — `<img id="staged-occlusion">` (the RGBA cut-out of nearer objects) sits above the 3D layer.
