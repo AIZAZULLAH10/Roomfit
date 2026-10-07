@@ -28,6 +28,7 @@ from app.api.feedback import router as feedback_router
 from app.api.reviews import router as reviews_router, featured_router
 from app.api.classify import router as classify_router, get_classifier_service
 from app.api.upload import router as upload_router, get_image_processor
+from app.api.payments import router as payments_router
 from app.config import get_settings
 from app.core.error_handlers import register_error_handlers
 from app.db.session import Base, engine
@@ -205,6 +206,7 @@ def create_app() -> FastAPI:
     app.include_router(featured_router)
     app.include_router(classify_router)
     app.include_router(upload_router)
+    app.include_router(payments_router)
 
     # ── Static file serving for uploaded + processed images ─────────────
     Path(settings.UPLOAD_DIR).mkdir(parents=True, exist_ok=True)

@@ -69,6 +69,24 @@ FURNITURE_LABELS: Final[frozenset[str]] = frozenset({
     "swivel chair", "shelf", "television receiver", "cradle", "crib",
 })
 
+#: Surfaces that make up a wall from floor to ceiling. Windows, doors and
+#: pictures sit *in* the wall, so a column through them still measures the
+#: wall's full height; furniture in front of it does not, and ends the span.
+WALL_LIKE_LABELS: Final[frozenset[str]] = frozenset({
+    "wall", "windowpane", "door", "doorframe", "screen door", "painting",
+    "curtain", "blind", "mirror", "column", "radiator",
+})
+
+#: A column only counts as a wall span when at least this share of the pixels
+#: between ceiling and floor are wall. Below it, something stands in front.
+MIN_WALL_SHARE: Final[float] = 0.85
+
+#: Spans shorter than this many pixels are too short to measure reliably.
+MIN_SPAN_PX: Final[int] = 20
+
+#: Image columns are sampled this far apart; neighbours add nothing new.
+SPAN_COLUMN_STEP_PX: Final[int] = 4
+
 #: Parsing runs with the photo's longer side at this many pixels, keeping its
 #: proportions. ADE20K models are trained near 512px, so larger costs time
 #: without adding accuracy; the map is upsampled to the photo afterwards.
@@ -224,6 +242,53 @@ class SceneParser:
             return contact if contact.any() else None
         except Exception as exc:
             logger.warning("Contact mask failed (non-fatal): %s", exc)
+            return None
+
+    def wall_spans(self, segmentation: np.ndarray, horizon_row: float) -> np.ndarray | None:
+        """Rows where walls meet the ceiling and the floor, one pair per column.
+
+        Returns an Nx2 array of ``(ceiling_row, floor_row)``: the first wall
+        row below the ceiling and the first floor row below the wall, for each
+        sampled column where a single wall runs uninterrupted from ceiling to
+        floor across the horizon. Those two rows, with a typical ceiling
+        height, give the camera's height (see
+        `camera_pose.estimate_camera_height_from_walls`).
+
+        Columns are rejected rather than guessed at: no ceiling or no floor in
+        view, a span that does not straddle the horizon, or anything other
+        than wall standing between the two — a sofa against the wall hides
+        the floor line, and measuring to its base instead would read the wall
+        as nearer than it is. None when no column qualifies.
+        """
+        if segmentation is None or not self._id2label or horizon_row is None:
+            return None
+        try:
+            ceiling = np.isin(segmentation, self._ids_for(frozenset({"ceiling"})))
+            floor = np.isin(segmentation, self._ids_for(STANDABLE_LABELS))
+            wall = np.isin(segmentation, self._ids_for(WALL_LIKE_LABELS))
+            height, width = segmentation.shape[:2]
+            horizon = int(round(float(horizon_row)))
+            if not 0 < horizon < height - 1:
+                return None
+
+            spans: list[tuple[int, int]] = []
+            # The outer tenth on each side is usually side wall seen at a
+            # steep angle, or lens edge; the middle is where walls face us.
+            for col in range(int(width * 0.1), int(width * 0.9), SPAN_COLUMN_STEP_PX):
+                ceiling_rows = np.flatnonzero(ceiling[:horizon, col])
+                floor_rows = np.flatnonzero(floor[horizon:, col])
+                if ceiling_rows.size == 0 or floor_rows.size == 0:
+                    continue
+                top = int(ceiling_rows[-1]) + 1            # first row below the ceiling
+                bottom = horizon + int(floor_rows[0])      # first floor row below the wall
+                if bottom - top < MIN_SPAN_PX:
+                    continue
+                if wall[top:bottom, col].mean() < MIN_WALL_SHARE:
+                    continue
+                spans.append((top, bottom))
+            return np.array(spans, dtype=float) if spans else None
+        except Exception as exc:
+            logger.warning("Wall spans failed (non-fatal): %s", exc)
             return None
 
     def summary(self, segmentation: np.ndarray, limit: int = 6) -> list[tuple[str, float]]:

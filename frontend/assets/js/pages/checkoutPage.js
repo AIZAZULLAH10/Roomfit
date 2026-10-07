@@ -19,6 +19,7 @@
 
 import { cart } from "../components/cart.js";
 import { placeOrder, fetchPaymentInfo } from "../api/ordersApi.js?v=3";
+import { ROUTES } from "../../../config.js";
 import { toastError, toastSuccess } from "../components/toast.js";
 import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
 
@@ -45,7 +46,7 @@ const FIELDS = {
              error: "Enter the full address, including city." },
 };
 
-export const PAY_LABEL = { cod: "Cash on Delivery", nayapay: "NayaPay", easypaisa: "EasyPaisa" };
+export const PAY_LABEL = { cod: "Cash on Delivery", nayapay: "NayaPay", jazzcash: "JazzCash", easypaisa: "EasyPaisa" };
 
 /** A NayaPay transaction ID: what the backend accepts, checked here first. */
 const TXN_RE = /^[A-Za-z0-9_-]{6,40}$/;
@@ -86,10 +87,13 @@ export function initCheckoutPage(rootId = "checkout-root") {
   // lives in one place; until it arrives (or if it never does) NayaPay is
   // simply not offered, rather than offered with nowhere to pay.
   let payInfo = null;
+  // JazzCash is offered only when the backend says the gateway is set up.
+  let jazzcashOn = false;
   values.txn = "";
   fetchPaymentInfo()
     .then((info) => {
       payInfo = info?.nayapay || null;
+      jazzcashOn = Boolean(info?.jazzcash);
       if (STEPS[step].id === "payment") render();
     })
     .catch(() => {});
@@ -201,7 +205,18 @@ export function initCheckoutPage(rootId = "checkout-root") {
               <div class="payment-option__desc">Send the amount from your NayaPay app, then enter the transaction ID</div>
             </div>
           </label>` : ""}
+          ${jazzcashOn ? `
+          <label class="payment-option${payment === "jazzcash" ? " is-selected" : ""}">
+            <input type="radio" name="payment" value="jazzcash" ${payment === "jazzcash" ? "checked" : ""} />
+            <div>
+              <div class="payment-option__label">JazzCash</div>
+              <div class="payment-option__desc">Pay securely on JazzCash with your mobile wallet or card</div>
+            </div>
+          </label>` : ""}
         </div>
+        ${payment === "jazzcash" && jazzcashOn ? `
+        <p class="np-box__note">After you place the order you will be taken to JazzCash to pay
+          <strong>${money(total)}</strong>, then brought back here.</p>` : ""}
         ${payment === "nayapay" && payInfo ? `
         <div class="np-box">
           <p class="np-box__step"><span>1</span>Send <strong>${money(total)}</strong> on NayaPay to:</p>
@@ -254,7 +269,9 @@ export function initCheckoutPage(rootId = "checkout-root") {
         ${last
           ? `<button type="button" class="btn btn--primary btn--lg" data-place
                      ${blocked || placing ? "disabled" : ""}>
-               ${placing ? "Placing order…" : `Place Order — ${money(total)}`}
+               ${placing ? "Placing order…"
+                 : payment === "jazzcash" ? `Pay with JazzCash — ${money(total)}`
+                 : `Place Order — ${money(total)}`}
              </button>`
           : `<button type="button" class="btn btn--primary" data-next>Continue</button>`}
       </div>`;
@@ -375,6 +392,14 @@ export function initCheckoutPage(rootId = "checkout-root") {
         items: cart.items,
       });
       cart.clear();
+      if (order.payment_method === "jazzcash") {
+        // The order now holds its stock; paying it happens on JazzCash's own
+        // page. The backend signs the request, so nothing secret passes
+        // through this script.
+        showRedirecting(order);
+        window.location.assign(ROUTES.jazzcashStart(order.id));
+        return;
+      }
       showPlaced(order);
     } catch (err) {
       placing = false;
@@ -403,6 +428,16 @@ export function initCheckoutPage(rootId = "checkout-root") {
       }
       toastError(err?.message || "Could not place order. Please try again.");
     }
+  }
+
+  function showRedirecting(order) {
+    root.innerHTML = `
+      <div class="checkout-done">
+        <h2>Order #${esc(order.id)} placed</h2>
+        <p>Taking you to JazzCash to pay <strong>${money(order.total_amount)}</strong>…</p>
+        <p class="checkout-step__hint">If nothing happens,
+          <a href="${esc(ROUTES.jazzcashStart(order.id))}">continue to JazzCash</a>.</p>
+      </div>`;
   }
 
   function showPlaced(order) {

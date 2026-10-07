@@ -16,7 +16,7 @@ import { login, getToken, clearToken, fetchStats, fetchOrders, updateOrderStatus
 import { toastSuccess, toastError } from "../components/toast.js";
 import { renderCatalogue, renderAnalytics, renderReviews } from "./adminCatalogue.js?v=2";
 
-const PAY_LABEL = { cod: "Cash on Delivery", nayapay: "NayaPay", easypaisa: "EasyPaisa" };
+const PAY_LABEL = { cod: "Cash on Delivery", nayapay: "NayaPay", jazzcash: "JazzCash", easypaisa: "EasyPaisa" };
 const PAY_STATUS_LABEL = { awaiting: "Awaiting check", paid: "Received", rejected: "Rejected", cod: "On delivery", unpaid: "Unpaid" };
 const PAY_BADGE = { awaiting: "pending", paid: "delivered", rejected: "cancelled" };
 
@@ -190,7 +190,7 @@ export function initAdminPage(rootId = "admin-root") {
           <div><dt>Address</dt><dd>${esc(o.shipping_address || "—")}</dd></div>
           <div><dt>Items</dt><dd>${items || "—"}</dd></div>
           <div><dt>Payment</dt><dd>${PAY_LABEL[o.payment_method] || esc(o.payment_method)}</dd></div>
-          ${o.payment_method === "nayapay" ? `
+          ${o.payment_method === "nayapay" || o.payment_method === "jazzcash" ? `
             <div><dt>Transaction ID</dt><dd><code>${esc(o.payment_reference || "—")}</code></dd></div>
             <div><dt>Payment status</dt><dd><span class="admin-badge admin-badge--${PAY_BADGE[o.payment_status] || "pending"}">${esc(PAY_STATUS_LABEL[o.payment_status] || o.payment_status)}</span></dd></div>` : ""}
         </dl>

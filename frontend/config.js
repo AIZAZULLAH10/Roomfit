@@ -17,6 +17,8 @@ export const ROUTES = {
   adminAnalytics:   `${API_BASE}/api/admin/analytics`,
   adminOrderPayment: (id) => `${API_BASE}/api/admin/orders/${id}/payment`,
   paymentInfo:      `${API_BASE}/api/orders/payment-info`,
+  // A page, not JSON: the browser is sent here and on to JazzCash.
+  jazzcashStart: (orderId) => `${API_BASE}/api/payment/jazzcash/${encodeURIComponent(orderId)}`,
   adminReviews:     `${API_BASE}/api/admin/reviews`,
   adminReview:  (id) => `${API_BASE}/api/admin/reviews/${id}`,
   featuredReviews:  `${API_BASE}/api/reviews/featured`,

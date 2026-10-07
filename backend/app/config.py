@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     # Printed ArUco marker's black-square side length (cm). Must match the
     # physical print used in photos; wrong size scales every measurement.
     MARKER_SIZE_CM: float = 20.0
+    # Typical floor-to-ceiling height (m), used as a ruler when a photo has no
+    # marker: where the walls meet the ceiling and the floor fixes the camera's
+    # height relative to it. Pakistani homes mostly run 10-12 ft (3.0-3.7 m);
+    # set this to the local norm, since sizes scale with it one-for-one.
+    CEILING_HEIGHT_M: float = 3.0
 
     # ── Email (order confirmations) ──────────────────────────────────────
     # Unset is a supported state: with no SMTP_HOST the order still saves and
@@ -90,6 +95,32 @@ class Settings(BaseSettings):
     # option is not offered at all, rather than shown with nowhere to pay.
     NAYAPAY_NUMBER: str = ""
     NAYAPAY_ACCOUNT_NAME: str = ""
+
+    # ── JazzCash (HTTP POST page redirect) ───────────────────────────────
+    # All three credentials are required; with any of them empty the option
+    # is not offered at checkout. Password and salt never leave the server:
+    # the browser only ever receives a form that is already signed.
+    JAZZCASH_MERCHANT_ID: str = ""
+    JAZZCASH_PASSWORD: str = ""
+    JAZZCASH_INTEGRITY_SALT: str = ""
+    # Where JazzCash sends the customer back. Must equal the Return URL set
+    # in the merchant portal, or JazzCash rejects the request.
+    JAZZCASH_RETURN_URL: str = "http://127.0.0.1:8000/api/payment/callback"
+    # Sandbox form endpoint. Switch to the production URL only with live
+    # credentials.
+    JAZZCASH_POST_URL: str = (
+        "https://sandbox.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform/")
+    # Empty lets the customer choose wallet, card or voucher on JazzCash's
+    # page; "MWALLET" forces the mobile wallet.
+    JAZZCASH_TXN_TYPE: str = ""
+    # Sandbox only: charge this many rupees instead of the order total.
+    # Sandbox test wallets refuse large amounts (a Rs 50,000 order came back
+    # 199 even on the "successful" test number). 0 = charge the real total;
+    # must be 0 with live credentials.
+    JAZZCASH_TEST_AMOUNT: float = 0.0
+    # Where the callback sends the customer once the payment is settled.
+    FRONTEND_URL: str = "http://127.0.0.1:5500"
+
     ADMIN_PASSWORD: str = ""
     # Signing key for the session token. Falls back to ADMIN_PASSWORD when
     # unset so a half-filled .env still works.

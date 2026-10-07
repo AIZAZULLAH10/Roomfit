@@ -46,13 +46,18 @@ def _build_message(order) -> EmailMessage:
 
     lines = [f"  - {i['name']} x{i.get('quantity', 1)}  {_money(i['price'] * i.get('quantity', 1))}"
              for i in (order.items or [])]
-    payment = {"cod": "Cash on Delivery", "nayapay": "NayaPay", "easypaisa": "EasyPaisa"}.get(
-        order.payment_method, order.payment_method)
+    payment = {"cod": "Cash on Delivery", "nayapay": "NayaPay", "jazzcash": "JazzCash",
+               "easypaisa": "EasyPaisa"}.get(order.payment_method, order.payment_method)
     pay_note = ""
     if order.payment_method == "nayapay":
         pay_note = (
             f"We will confirm your order as soon as we have matched your NayaPay\n"
             f"payment (transaction ID {order.payment_reference}) to our account.\n\n"
+        )
+    elif order.payment_method == "jazzcash":
+        pay_note = (
+            "Complete the payment on the JazzCash page you were taken to. We\n"
+            "will email you as soon as JazzCash confirms it.\n\n"
         )
 
     msg.set_content(
@@ -194,19 +199,30 @@ def send_status_update(order) -> bool:
 
 
 def send_payment_update(order) -> bool:
-    """Tell a NayaPay customer whether their payment was matched.
+    """Tell a NayaPay customer whether their payment was matched, or a
+    JazzCash customer that their payment went through.
 
     Best-effort like every other email here: the payment decision is already
     saved, and a mail server that is down must not be able to undo it.
     """
-    if order.payment_method != "nayapay" or order.payment_status not in ("paid", "rejected"):
+    if order.payment_method == "jazzcash":
+        # A failed JazzCash payment is shown on screen with a retry button;
+        # an email about it would only arrive after the customer has moved on.
+        if order.payment_status != "paid":
+            return False
+    elif order.payment_method != "nayapay" or order.payment_status not in ("paid", "rejected"):
         return False
     if not is_configured():
         logger.info("Order #%s payment %s: email not configured, no notice sent.",
                     order.id, order.payment_status)
         return False
 
-    if order.payment_status == "paid":
+    if order.payment_method == "jazzcash":
+        headline = "payment received"
+        body = (f"JazzCash has confirmed your payment (transaction "
+                f"{order.payment_reference}). Your order is next in line to be "
+                f"confirmed, and we will email you when it is.")
+    elif order.payment_status == "paid":
         headline = "payment received"
         body = ("We have matched your NayaPay payment. Your order is next in line "
                 "to be confirmed, and we will email you when it is.")

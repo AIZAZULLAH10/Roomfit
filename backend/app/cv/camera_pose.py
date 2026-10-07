@@ -240,10 +240,90 @@ MAX_ESTIMATED_CAMERA_HEIGHT_M: Final[float] = 2.2
 #: fridge (at most 0.7 and 0.65) needs another object to agree with it.
 CAMERA_HEIGHT_PRIOR_WEIGHT: Final[float] = 0.75
 
+#: Weight of the camera height read off the walls (see
+#: `estimate_camera_height_from_walls`). It outweighs the standing prior, so
+#: in an empty room — no doors or people to measure — the walls decide, which
+#: is the whole point of reading them. It does not outweigh a confident door
+#: plus agreement from anything else.
+WALL_HEIGHT_WEIGHT: Final[float] = 0.9
+
+#: Fewest wall columns that make a measurement. A handful can all come from
+#: one mislabelled patch; this many means a stretch of real wall.
+MIN_WALL_COLUMNS: Final[int] = 12
+
+#: Wall columns must agree: the middle half may spread at most this fraction
+#: of the median. A wider spread means the spans do not describe one wall
+#: plane at one height — a mislabelled ceiling, a soffit, a split level.
+MAX_WALL_SPREAD: Final[float] = 0.25
+
+
+def estimate_camera_height_from_walls(
+    spans: np.ndarray | None,
+    horizon_row: float,
+    ceiling_height_m: float,
+) -> float | None:
+    """
+    Camera height above the floor, from where walls meet ceiling and floor.
+
+    For a vertical wall at any distance d, a level camera at height h with
+    focal length f sees the floor line and the ceiling line at
+
+        y_floor   = y_horizon + f * h / d
+        y_ceiling = y_horizon - f * (H - h) / d
+
+    so with H the ceiling height, distance and focal length both cancel:
+
+        h = H * (y_floor - y_horizon) / (y_floor - y_ceiling)
+
+    This is what an empty room needs. Doors and people give a height too, but
+    an empty room has neither, and it was falling back to a fixed 1.5 m — a
+    photo taken from 0.9 m was then read as a room 1.6x too large, and every
+    piece of furniture drawn 1.6x too small. Ceiling heights vary far less
+    than the height people hold a phone at, so H is the better guess to make.
+
+    `spans` is the Nx2 ``(ceiling_row, floor_row)`` array from
+    `SceneParser.wall_spans`. Returns the median over all columns, or None
+    when too few columns qualify or they disagree.
+    """
+    if spans is None or horizon_row is None or ceiling_height_m <= 0:
+        return None
+    try:
+        spans = np.asarray(spans, dtype=float).reshape(-1, 2)
+        ceiling_rows, floor_rows = spans[:, 0], spans[:, 1]
+        horizon = float(horizon_row)
+        valid = (ceiling_rows < horizon) & (floor_rows > horizon)
+        heights = ceiling_height_m * (floor_rows - horizon) / (floor_rows - ceiling_rows)
+        heights = heights[valid & np.isfinite(heights)]
+        heights = heights[
+            (heights >= MIN_ESTIMATED_CAMERA_HEIGHT_M) & (heights <= MAX_ESTIMATED_CAMERA_HEIGHT_M)
+        ]
+        if heights.size < MIN_WALL_COLUMNS:
+            logger.info("Camera height from walls: only %d usable column(s).", heights.size)
+            return None
+
+        median = float(np.median(heights))
+        q1, q3 = np.percentile(heights, [25, 75])
+        if (q3 - q1) / median > MAX_WALL_SPREAD:
+            logger.info(
+                "Camera height from walls: %d columns disagree (%.2f-%.2f m) — not used.",
+                heights.size, q1, q3,
+            )
+            return None
+        logger.info(
+            "Camera height %.2f m from %d wall columns (ceiling %.2f m assumed).",
+            median, heights.size, ceiling_height_m,
+        )
+        return median
+    except Exception as exc:
+        logger.warning("Camera height from walls failed (non-fatal): %s", exc)
+        return None
+
 
 def estimate_camera_height(
     detected_objects: Sequence[dict],
     horizon_row: float,
+    *,
+    wall_height_m: float | None = None,
 ) -> float | None:
     """
     Camera height above the floor, from a known horizon and standing objects.
@@ -258,15 +338,21 @@ def estimate_camera_height(
     lines. Fed a horizon that was itself derived from objects at an assumed
     height, it just returns that assumption.
 
+    `wall_height_m`, the height read off the walls, joins the objects as one
+    more witness (see `estimate_camera_height_from_walls`).
+
     This matters as much as the horizon: every floor distance scales with
     camera height, and staged room photos are often shot from seat height,
-    half the 1.5 m otherwise assumed. Returns None when no object qualifies.
+    half the 1.5 m otherwise assumed. Returns None when nothing qualifies.
     """
     if horizon_row is None or not math.isfinite(float(horizon_row)):
         return None
 
     heights: list[float] = []
     weights: list[float] = []
+    if wall_height_m is not None and math.isfinite(wall_height_m):
+        heights.append(float(wall_height_m))
+        weights.append(WALL_HEIGHT_WEIGHT)
     for y_top, box_h, object_height_m, trust in _standing_references(detected_objects):
         y_base = y_top + box_h
         if y_base <= horizon_row:

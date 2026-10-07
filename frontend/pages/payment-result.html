@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Payment — SmartRoomMatch</title>
+  <!-- Applied before any stylesheet so the dark palette never paints
+       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
+  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
+  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=20?v=2" />
+    <link rel="stylesheet" href="../assets/css/checkout.css?v=4" />
+  </head>
+  <body>
+    <div id="navbar-root"></div>
+
+    <section class="page-hero">
+      <div class="container">
+        <p class="page-hero__breadcrumb">
+          <a href="../index.html">Home</a> / Payment
+        </p>
+        <h1>Payment</h1>
+      </div>
+    </section>
+
+    <section class="container" style="padding: 2rem 0 4rem;">
+      <div id="result-root"></div>
+    </section>
+
+    <div id="footer-root"></div>
+
+    <script type="module">
+      import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
+      import { initTheme }              from "../assets/js/utils/theme.js";
+      import { renderFooter } from "../assets/js/components/footer.js";
+      import { ROUTES } from "../config.js";
+
+      initTheme();
+      document.getElementById("navbar-root").innerHTML = renderNavbar("", "pages");
+      document.getElementById("footer-root").innerHTML = renderFooter("pages");
+      initNavbar();
+
+      // The backend's callback sends the customer here after checking
+      // JazzCash's signed result; this page only reports what it decided.
+      // Everything in the query string is shown as text, never as HTML.
+      const params = new URLSearchParams(location.search);
+      const status = params.get("status");
+      const order = (params.get("order") || "").replace(/\D/g, "");
+      const message = params.get("message") || "";
+
+      const COPY = {
+        success: { title: "Payment received", tick: true,
+                   text: "JazzCash has confirmed your payment. We will email you when your order is confirmed." },
+        pending: { title: "Payment pending", tick: false,
+                   text: "Your order is booked. Complete the payment as JazzCash instructed and we will confirm it once it arrives." },
+        failed:  { title: "Payment not completed", tick: false,
+                   text: "No money was taken for this attempt. Your order is still held — you can try again." },
+      };
+      const c = COPY[status] || COPY.failed;
+
+      const root = document.getElementById("result-root");
+      root.innerHTML = `
+        <div class="checkout-done">
+          ${c.tick ? `<div class="checkout-done__tick">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"
+                 stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>` : ""}
+          <h2 data-title></h2>
+          <p data-text></p>
+          <p class="checkout-step__hint" data-message hidden></p>
+          <div class="checkout-nav" data-actions></div>
+        </div>`;
+      root.querySelector("[data-title]").textContent = order ? `${c.title} — order #${order}` : c.title;
+      root.querySelector("[data-text]").textContent = c.text;
+      if (message && status !== "success") {
+        const m = root.querySelector("[data-message]");
+        m.textContent = `JazzCash said: ${message}`;
+        m.hidden = false;
+      }
+
+      const actions = root.querySelector("[data-actions]");
+      const link = (href, label, cls) => {
+        const a = document.createElement("a");
+        a.href = href; a.textContent = label; a.className = `btn ${cls}`;
+        actions.appendChild(a);
+      };
+      link("./products.html", "Keep shopping", "btn--outline");
+      if (status === "failed" && order) link(ROUTES.jazzcashStart(order), "Try again", "btn--primary");
+      else link("./track-order.html", "Track your order", "btn--primary");
+    </script>
+  </body>
+</html>

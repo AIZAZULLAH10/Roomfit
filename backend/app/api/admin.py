@@ -106,8 +106,9 @@ PAYMENT_TRANSITIONS: dict[str, set[str]] = {
 
 
 def _payment_gate_open(order: Order) -> bool:
-    """A NayaPay order may only be confirmed once its payment is matched."""
-    return order.payment_method != "nayapay" or order.payment_status == "paid"
+    """An order paid online may only be confirmed once its payment is in:
+    matched by the admin (NayaPay) or verified by the gateway (JazzCash)."""
+    return order.payment_method not in ("nayapay", "jazzcash") or order.payment_status == "paid"
 
 
 def _row(order: Order) -> OrderRow:
@@ -190,7 +191,10 @@ def update_status(order_id: int, payload: StatusIn, db: Session = Depends(get_db
     if wanted == "confirmed" and not _payment_gate_open(order):
         raise HTTPException(
             status_code=400,
-            detail=("This order is paid by NayaPay and the payment has not been "
+            detail=("This order is paid by JazzCash and JazzCash has not confirmed "
+                    "the payment yet."
+                    if order.payment_method == "jazzcash" else
+                    "This order is paid by NayaPay and the payment has not been "
                     "marked received yet. Check the transfer, mark the payment "
                     "received, then confirm."))
     allowed = TRANSITIONS.get(order.status, set())

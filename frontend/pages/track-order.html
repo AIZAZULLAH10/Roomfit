@@ -39,6 +39,7 @@
       import { initTheme }              from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
       import { fetchOrdersByPhone } from "../assets/js/api/ordersApi.js";
+      import { ROUTES } from "../config.js";
       import { toastError } from "../assets/js/components/toast.js";
 
       initTheme();
@@ -78,7 +79,7 @@
                   <strong>Order #${o.id}</strong>
                   <span class="order-status order-status--${esc(o.status)}">${esc(o.status)}</span>
                 </div>
-                <div>Payment: ${({ cod: "Cash on Delivery", nayapay: "NayaPay", easypaisa: "EasyPaisa" })[o.payment_method] || esc(o.payment_method)}${o.payment_method === "nayapay" ? " — " + ({ awaiting: "waiting for us to check your transfer", paid: "payment received", rejected: "we could not match your transaction ID, please contact us" })[o.payment_status] : ""}</div>
+                <div>Payment: ${({ cod: "Cash on Delivery", nayapay: "NayaPay", jazzcash: "JazzCash", easypaisa: "EasyPaisa" })[o.payment_method] || esc(o.payment_method)}${o.payment_method === "nayapay" ? " — " + ({ awaiting: "waiting for us to check your transfer", paid: "payment received", rejected: "we could not match your transaction ID, please contact us" })[o.payment_status] : ""}${o.payment_method === "jazzcash" ? " — " + ({ awaiting: "not paid yet", paid: "payment received", rejected: "payment failed" })[o.payment_status] + (o.payment_status !== "paid" && o.status === "pending" ? ` · <a href="${ROUTES.jazzcashStart(o.id)}">Pay now</a>` : "") : ""}</div>
                 ${o.items.map(it => `
                   <div class="order-card__item">${esc(it.quantity)} × ${esc(it.name)} — Rs. ${Number(it.price).toLocaleString("en-PK")}</div>
                 `).join("")}

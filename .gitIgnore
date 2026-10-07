@@ -49,3 +49,6 @@ backend/storage/cutouts/
 *.pt
 # Office temp/lock files
 ~$*
+
+# JazzCash sandbox credentials kept as a note; the live values belong in backend/.env
+docs/jaazcash.md

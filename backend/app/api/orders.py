@@ -1,8 +1,8 @@
 """
 Order routes — guest checkout (no accounts).
 
-POST /api/orders                → place an order (COD or NayaPay transfer)
-GET  /api/orders/payment-info   → where to send a NayaPay payment
+POST /api/orders                → place an order (COD, NayaPay transfer or JazzCash)
+GET  /api/orders/payment-info   → which online payments are on offer
 GET  /api/orders/by-phone/{ph}  → look up orders by phone number (order-status lookup)
 """
 
@@ -17,12 +17,13 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db.models import Order, Product
 from app.db.session import get_db
+from app.api.payments import jazzcash_enabled
 from app.services.mailer import send_order_confirmation
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
-PAYMENT_METHODS = {"cod", "nayapay"}
+PAYMENT_METHODS = {"cod", "nayapay", "jazzcash"}
 
 #: A NayaPay transaction ID is a run of letters, digits and dashes. The floor
 #: rejects "123" and "paid"; nothing here can prove a transfer happened, only
@@ -123,18 +124,22 @@ class OrderOut(BaseModel):
 
 class PaymentInfoOut(BaseModel):
     nayapay: dict | None = None
+    # True when the JazzCash gateway is configured. Nothing else about it is
+    # public: the browser is sent to the backend, which signs the request.
+    jazzcash: bool = False
 
 
 @router.get("/payment-info", response_model=PaymentInfoOut,
             summary="Where customers send a NayaPay payment")
 def payment_info():
     s = get_settings()
-    if not s.NAYAPAY_NUMBER.strip():
-        return PaymentInfoOut(nayapay=None)
-    return PaymentInfoOut(nayapay={
-        "number": s.NAYAPAY_NUMBER.strip(),
-        "account_name": s.NAYAPAY_ACCOUNT_NAME.strip() or None,
-    })
+    nayapay = None
+    if s.NAYAPAY_NUMBER.strip():
+        nayapay = {
+            "number": s.NAYAPAY_NUMBER.strip(),
+            "account_name": s.NAYAPAY_ACCOUNT_NAME.strip() or None,
+        }
+    return PaymentInfoOut(nayapay=nayapay, jazzcash=jazzcash_enabled())
 
 
 @router.post("", response_model=OrderOut, summary="Place a new order")
@@ -142,6 +147,8 @@ def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
     if not payload.items:
         raise HTTPException(status_code=400, detail="Order must contain at least one item.")
 
+    if payload.payment_method == "jazzcash" and not jazzcash_enabled():
+        raise HTTPException(status_code=400, detail="JazzCash is not available right now.")
     if payload.payment_method == "nayapay":
         if not get_settings().NAYAPAY_NUMBER.strip():
             raise HTTPException(status_code=400, detail="NayaPay is not available right now.")
@@ -208,7 +215,9 @@ def create_order(payload: OrderCreate, db: Session = Depends(get_db)):
         customer_phone=payload.customer_phone,
         shipping_address=payload.shipping_address,
         payment_method=payload.payment_method,
-        payment_status="awaiting" if payload.payment_method == "nayapay" else "cod",
+        # Online payments start "awaiting": the order holds its stock while
+        # the customer pays, and only a verified result marks it paid.
+        payment_status="cod" if payload.payment_method == "cod" else "awaiting",
         payment_reference=payload.payment_reference,
         items=resolved_items,
         total_amount=total,
