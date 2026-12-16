@@ -46,8 +46,15 @@ class ProductOut(BaseModel):
     width_cm: float | None = None
     depth_cm: float | None = None
     height_cm: float | None = None
+    #: verified | model_measured | estimated | manual (app/data/dimensions.py)
+    dims_source: str | None = None
     color: str | None = None
     color_hex: str | None = None
+    material: str | None = None
+    style: str | None = None
+    #: 3D model source and licence, for attribution on the product page.
+    source: str | None = None
+    license: str | None = None
     #: Units on hand. Exposed so the storefront can refuse to add an
     #: out-of-stock item to the cart rather than failing at checkout.
     stock: int = 0
@@ -185,6 +192,10 @@ def _search_terms(raw: str | None) -> list[str]:
 
 @router.get("/{product_id}", response_model=ProductOut, summary="Get a single product by ID")
 def get_product(product_id: int, db: Session = Depends(get_db)):
+    # ids are 32-bit in the database; a bigger number would make PostgreSQL
+    # raise "integer out of range" (HTTP 500) instead of simply not matching.
+    if not 1 <= product_id <= 2_147_483_647:
+        raise HTTPException(status_code=404, detail=f"Product '{product_id}' not found.")
     product = db.query(Product).filter(Product.id == product_id, _visible()).first()
     if product is None:
         raise HTTPException(status_code=404, detail=f"Product '{product_id}' not found.")

@@ -36,6 +36,36 @@ logger = logging.getLogger(__name__)
 #: How long a login lasts before the operator has to sign in again.
 TOKEN_TTL_S = 8 * 60 * 60
 
+#: Failed admin logins allowed per client within LOGIN_WINDOW_S before
+#: further attempts are refused (HTTP 429) until the window passes. Only
+#: failures count, so the real admin is never locked out by signing in.
+MAX_LOGIN_FAILURES = 5
+LOGIN_WINDOW_S = 15 * 60
+_login_failures: dict[str, list[float]] = {}
+
+
+def _recent_failures(client: str, now: float) -> list[float]:
+    times = [t for t in _login_failures.get(client, []) if now - t < LOGIN_WINDOW_S]
+    if times:
+        _login_failures[client] = times
+    else:
+        _login_failures.pop(client, None)
+    return times
+
+
+def login_blocked(client: str) -> bool:
+    """Whether this client has used up its failed attempts for now."""
+    return len(_recent_failures(client, time.time())) >= MAX_LOGIN_FAILURES
+
+
+def record_login_failure(client: str) -> None:
+    now = time.time()
+    _login_failures[client] = _recent_failures(client, now) + [now]
+
+
+def clear_login_failures(client: str) -> None:
+    _login_failures.pop(client, None)
+
 _bearer = HTTPBearer(auto_error=False)
 
 

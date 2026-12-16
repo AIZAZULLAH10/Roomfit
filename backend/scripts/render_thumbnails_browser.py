@@ -39,6 +39,9 @@ from urllib.request import urlopen
 
 _FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 MODELS_DIR = _FRONTEND / "assets" / "models"
+#: Every folder of catalogue models. ABO models live apart from MODELS_DIR
+#: because build_catalog.py rebuilds that folder from scratch.
+MODEL_DIRS = (MODELS_DIR, _FRONTEND / "assets" / "models-abo")
 OUT_DIR = _FRONTEND / "assets" / "thumbnails"
 
 #: The frontend static server. The harness and the models are both served from
@@ -64,7 +67,7 @@ def server_is_up() -> bool:
 
 
 def models(pattern: str | None, limit: int | None, missing_only: bool = False) -> list[Path]:
-    found = sorted(MODELS_DIR.rglob("*.glb"))
+    found = sorted(p for root in MODEL_DIRS if root.exists() for p in root.rglob("*.glb"))
     if missing_only:
         # Adding a batch of models should not re-render, and so risk changing,
         # every thumbnail already in the store.

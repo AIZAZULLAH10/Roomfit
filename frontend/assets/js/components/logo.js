@@ -1,5 +1,5 @@
 /**
- * SmartRoomMatch brand mark.
+ * RoomFit brand mark (formerly SmartRoomMatch).
  *
  * What it means
  * ─────────────
@@ -33,7 +33,7 @@
 export function logoMark(size = 30) {
   return `
     <svg class="brandmark__glyph" width="${size}" height="${size}" viewBox="0 0 32 32"
-         fill="none" role="img" aria-label="SmartRoomMatch" focusable="false">
+         fill="none" role="img" aria-label="RoomFit" focusable="false">
       <!-- The scan: four brackets framing the room. -->
       <g class="brandmark__scan" stroke="currentColor" stroke-width="2.4"
          stroke-linecap="round" stroke-linejoin="round">
@@ -62,8 +62,8 @@ export function logoMark(size = 30) {
  */
 export function logoLockup(href, { size = 30, className = "" } = {}) {
   return `
-    <a href="${href}" class="brandmark ${className}" aria-label="SmartRoomMatch — home">
+    <a href="${href}" class="brandmark ${className}" aria-label="RoomFit — home">
       ${logoMark(size)}
-      <span class="brandmark__word"><span class="logo-accent">Smart</span>RoomMatch</span>
+      <span class="brandmark__word">Room<span class="logo-accent">Fit</span></span>
     </a>`;
 }

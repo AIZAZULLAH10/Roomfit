@@ -17,20 +17,31 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from pydantic import BaseModel, Field
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.data.dimensions import DIMS_MANUAL, MAX_DIMENSION_CM, MIN_DIMENSION_CM, is_plausible_cm
 from app.db.models import Event, Order, Product, Review
 from app.db.session import get_db
 from app.security.admin_auth import (
     admin_enabled,
+    clear_login_failures,
     issue_token,
+    login_blocked,
+    record_login_failure,
     require_admin,
     verify_password,
 )
+from app.api.payments import (
+    REFUND_REQUIRED,
+    lock_order,
+    reconcile as reconcile_safepay,
+    settle_before_cancel,
+)
+from app.services import safepay
 from app.services.mailer import send_payment_update, send_status_update
 
 logger = logging.getLogger(__name__)
@@ -75,6 +86,9 @@ class OrderRow(BaseModel):
     payment_reference: str | None = None
     items: list[dict]
     total_amount: float
+    #: UC-12: coupon applied and rupees it took off (null when none).
+    discount_code: str | None = None
+    discount_amount: float | None = None
     status: str
     created_at: datetime | None = None
     #: What this order may become next, so the UI does not have to know.
@@ -107,8 +121,9 @@ PAYMENT_TRANSITIONS: dict[str, set[str]] = {
 
 def _payment_gate_open(order: Order) -> bool:
     """An order paid online may only be confirmed once its payment is in:
-    matched by the admin (NayaPay) or verified by the gateway (JazzCash)."""
-    return order.payment_method not in ("nayapay", "jazzcash") or order.payment_status == "paid"
+    matched by the admin (NayaPay) or verified by the gateway (Safepay; older
+    orders may still say JazzCash, which is no longer offered)."""
+    return order.payment_method not in ("nayapay", "jazzcash", "safepay") or order.payment_status == "paid"
 
 
 def _row(order: Order) -> OrderRow:
@@ -123,17 +138,24 @@ def _row(order: Order) -> OrderRow:
 
 
 @router.post("/login", response_model=LoginOut, summary="Exchange the admin password for a token")
-def login(payload: LoginIn):
+def login(payload: LoginIn, request: Request):
     if not admin_enabled():
         raise HTTPException(
             status_code=503,
             detail="Admin access is not configured. Set ADMIN_PASSWORD in the backend .env.",
         )
+    client = request.client.host if request.client else "unknown"
+    if login_blocked(client):
+        logger.warning("Admin login refused: too many failed attempts.")
+        raise HTTPException(status_code=429,
+                            detail="Too many failed attempts. Try again in 15 minutes.")
     if not verify_password(payload.password):
         # No detail about which part was wrong: there is one credential, and
         # saying more only helps someone guessing.
+        record_login_failure(client)
         logger.warning("Admin login failed.")
         raise HTTPException(status_code=401, detail="Incorrect password.")
+    clear_login_failures(client)
     token, expires = issue_token()
     logger.info("Admin signed in.")
     return LoginOut(token=token, expires_at=expires)
@@ -143,10 +165,10 @@ def login(payload: LoginIn):
             summary="Headline counts")
 def stats(db: Session = Depends(get_db)):
     by_status = dict(db.query(Order.status, func.count(Order.id)).group_by(Order.status).all())
-    # Cancelled orders are not money taken, so they stay out of revenue.
+    # Cancelled and expired orders are not money taken, so they stay out of revenue.
     revenue = (
         db.query(func.coalesce(func.sum(Order.total_amount), 0.0))
-        .filter(Order.status != "cancelled")
+        .filter(Order.status.notin_(("cancelled", "expired")))
         .scalar()
     )
     return StatsOut(
@@ -168,6 +190,9 @@ def list_orders(
     if status:
         query = query.filter(Order.status == status)
     orders = query.order_by(Order.created_at.desc().nullslast(), Order.id.desc()).limit(limit).all()
+    # Safepay payments whose customer never came back to the return URL are
+    # settled here by asking Safepay (signed, server-side), not left waiting.
+    reconcile_safepay(db, orders)
     return [_row(o) for o in orders]
 
 
@@ -188,12 +213,25 @@ def update_status(order_id: int, payload: StatusIn, db: Session = Depends(get_db
         raise HTTPException(status_code=404, detail=f"Order #{order_id} not found.")
 
     wanted = payload.status.strip().lower()
+
+    # Cancelling a Safepay order races the customer's payment (a Safepay page
+    # may still be open). Ask Safepay first, without any lock, so a payment
+    # already made is recorded; then take the row lock and decide on the
+    # order as it is now. A payment arriving after this is flagged by
+    # payments._settle. COD orders skip all of this and behave as before.
+    if wanted == "cancelled" and order.payment_method == "safepay":
+        settle_before_cancel(db, order)
+        order = lock_order(db, order_id)
+        if order is None:
+            db.commit()
+            raise HTTPException(status_code=404, detail=f"Order #{order_id} not found.")
+
     if wanted == "confirmed" and not _payment_gate_open(order):
         raise HTTPException(
             status_code=400,
-            detail=("This order is paid by JazzCash and JazzCash has not confirmed "
-                    "the payment yet."
-                    if order.payment_method == "jazzcash" else
+            detail=("This order is paid online and the payment gateway has not "
+                    "confirmed the payment yet."
+                    if order.payment_method in ("safepay", "jazzcash") else
                     "This order is paid by NayaPay and the payment has not been "
                     "marked received yet. Check the transfer, mark the payment "
                     "received, then confirm."))
@@ -209,7 +247,9 @@ def update_status(order_id: int, payload: StatusIn, db: Session = Depends(get_db
     # non-cancelled state, so cancelling twice cannot credit stock twice.
     if wanted == "cancelled":
         restored = []
-        for line in (order.items or []):
+        # Products are locked in id order (as when an order is placed), so two
+        # cancellations or expiries that share products cannot deadlock.
+        for line in sorted((order.items or []), key=lambda l: l.get("product_id") or 0):
             product = (
                 db.query(Product)
                 .filter(Product.id == line.get("product_id"))
@@ -223,6 +263,12 @@ def update_status(order_id: int, payload: StatusIn, db: Session = Depends(get_db
             logger.info("Order #%s cancelled — stock restored: %s", order.id, ", ".join(restored))
 
     order.status = wanted
+    if wanted == "cancelled" and order.payment_method == "safepay" and order.payment_status == "paid":
+        # Safepay holds this customer's money for an order that is now
+        # cancelled. Say so plainly for the admin. No refund is made here.
+        order.payment_status = REFUND_REQUIRED
+        logger.error("Order #%s was cancelled after Safepay payment: flagged %s; refund it in Safepay by hand.",
+                     order.id, REFUND_REQUIRED)
     db.commit()
     db.refresh(order)
     logger.info("Order #%s -> %s", order.id, wanted)
@@ -262,7 +308,7 @@ def update_payment(order_id: int, payload: PaymentIn, db: Session = Depends(get_
     order.payment_status = wanted
     db.commit()
     db.refresh(order)
-    logger.info("Order #%s payment -> %s (ref %s)", order.id, wanted, order.payment_reference)
+    logger.info("Order #%s payment -> %s (ref %s)", order.id, wanted, safepay.mask_ref(order.payment_reference))
     send_payment_update(order)
     return _row(order)
 
@@ -282,6 +328,7 @@ class ProductRow(BaseModel):
     width_cm: float | None = None
     depth_cm: float | None = None
     height_cm: float | None = None
+    dims_source: str | None = None
     color: str | None = None
     color_hex: str | None = None
     stock: int | None = None
@@ -298,9 +345,10 @@ class ProductPatch(BaseModel):
     category: str | None = None
     subcategory: str | None = None
     price: float | None = None
-    width_cm: float | None = None
-    depth_cm: float | None = None
-    height_cm: float | None = None
+    # An admin's sizes replace the seeded ones and are recorded as "manual".
+    width_cm: float | None = Field(default=None, ge=MIN_DIMENSION_CM, le=MAX_DIMENSION_CM)
+    depth_cm: float | None = Field(default=None, ge=MIN_DIMENSION_CM, le=MAX_DIMENSION_CM)
+    height_cm: float | None = Field(default=None, ge=MIN_DIMENSION_CM, le=MAX_DIMENSION_CM)
     color: str | None = None
     color_hex: str | None = None
     stock: int | None = None
@@ -356,6 +404,11 @@ async def create_product(
         raise HTTPException(status_code=400, detail="Give the product a name.")
     if price <= 0:
         raise HTTPException(status_code=400, detail="Price must be more than zero.")
+    sizes = (width_cm, depth_cm, height_cm)
+    if any(v is not None and not is_plausible_cm(v) for v in sizes):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Sizes must be between {MIN_DIMENSION_CM:g} and {MAX_DIMENSION_CM:g} cm.")
 
     stored_url = (image_url or "").strip()
     if image is not None and image.filename:
@@ -371,6 +424,7 @@ async def create_product(
         tags=[subcategory.strip().lower().replace(" ", "_"), "admin"],
         image_url=stored_url,
         width_cm=width_cm, depth_cm=depth_cm, height_cm=height_cm,
+        dims_source=DIMS_MANUAL if all(v is not None for v in sizes) else None,
         color=(color or None), color_hex=(color_hex or None),
         stock=max(0, int(stock)),
         is_hidden=False,
@@ -398,6 +452,8 @@ def update_product(product_id: int, payload: ProductPatch, db: Session = Depends
     for field, value in data.items():
         if value is not None:
             setattr(product, field, value)
+    if any(data.get(f) is not None for f in ("width_cm", "depth_cm", "height_cm")):
+        product.dims_source = DIMS_MANUAL
     if product.stock is not None:
         product.stock = max(0, int(product.stock))
 
@@ -517,7 +573,7 @@ def analytics(
     # posting to the public events endpoint.
     sold: dict[int, int] = {}
     for (items,) in db.query(Order.items).filter(Order.created_at >= since,
-                                                 Order.status != "cancelled").all():
+                                                 Order.status.notin_(("cancelled", "expired"))).all():
         for line in (items or []):
             pid = line.get("product_id")
             if pid is not None:

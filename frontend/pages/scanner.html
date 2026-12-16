@@ -1,207 +1,297 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Room Scanner — SmartRoomMatch</title>
-  <!-- Applied before any stylesheet so the dark palette never paints
-       first and flashes to light. Mirrors HEAD_SNIPPET in js/utils/theme.js. -->
-  <script>(function(){try{if(localStorage.getItem('srm_theme')==='light')document.documentElement.dataset.theme='light';}catch(e){}})();</script>
-  <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-  <link rel="stylesheet" href="../assets/css/main.css?v=20" />
-  <link rel="stylesheet" href="../assets/css/products.css?v=5" />
-  <link rel="stylesheet" href="../assets/css/scanner.css?v=31" />
-</head>
-<body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scan Your Room — RoomFit</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/room3d.css?v=6" />
+    <link rel="stylesheet" href="../assets/css/zone-recs.css?v=2" />
+    <link rel="stylesheet" href="../assets/css/scanner.css?v=57" />
+    <!-- Three.js for the 3D room in the results; must precede every module script. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="navbar-root"></div>
 
-  <div id="navbar-root"></div>
-
-  <!-- HERO -->
-  <section class="scanner-hero">
-    <div class="container">
-      <p class="page-hero__breadcrumb"><a href="../index.html">Home</a> / Room Scanner</p>
-      <span class="scanner-hero__badge">AI Powered</span>
-      <h1 class="scanner-hero__heading">AI Room Scanner</h1>
-      <p class="scanner-hero__sub">Upload a room photo. Our AI maps zones, detects objects, and highlights where furniture can be placed.</p>
-    </div>
-  </section>
-
-  <!-- UPLOAD SECTION -->
-  <section class="scanner-section">
-    <div class="container">
-      <div id="msg-slot"></div>
-
-      <!-- All three are required before a scan runs: the analysis is shaped
-           by them, so running without one would produce recommendations the
-           shopper then has to filter by hand. -->
-      <div class="scan-filters">
-        <div class="scan-filters__head">
-          <h3>What are you looking for?</h3>
-          <p>All three are needed before we can scan your room.</p>
+    <main id="main">
+      <!-- PAGE HEADING -->
+      <section class="scan-head" aria-labelledby="scan-title">
+        <div class="container">
+          <p class="page-hero__breadcrumb">
+            <a href="../index.html">Home</a> / Scanner
+          </p>
+          <h1 id="scan-title">Scan Your Room</h1>
+          <p class="scan-head__lead">
+            Add a photo of your room and tell us what you are looking for. We
+            find the floor and the open space in your photo, then show furniture
+            that suits it.
+          </p>
         </div>
+      </section>
 
-        <div class="scan-filters__grid">
-          <div class="scan-field">
-            <label for="furniture-category">Room type</label>
-            <select id="furniture-category">
-              <option value="">Loading rooms…</option>
-            </select>
-          </div>
-
-          <div class="scan-field">
-            <label for="furniture-type">Furniture type</label>
-            <select id="furniture-type" disabled>
-              <option value="">Choose a room first</option>
-            </select>
-          </div>
-
-          <div class="scan-field">
-            <label for="budget-select">Budget</label>
-            <select id="budget-select">
-              <option value="" disabled selected>Select a budget…</option>
-              <option value="50000">Under Rs. 50,000</option>
-              <option value="100000">Under Rs. 1,00,000</option>
-              <option value="150000">Under Rs. 1,50,000</option>
-              <option value="250000">Under Rs. 2,50,000</option>
-              <option value="99999999">Any budget</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Colour is optional, unlike the three above: the catalogue is
-             narrow enough that insisting on one would block scans. The
-             swatches are built from colours the chosen furniture type
-             actually comes in, so none of them is a dead end. -->
-        <div class="scan-colors" id="scan-colors" hidden>
-          <label id="scan-colors-label">Colour <span>(optional)</span></label>
-          <div class="scan-colors__row" id="scan-colors-row"
-               role="radiogroup" aria-labelledby="scan-colors-label"></div>
-        </div>
-
-        <p class="scan-filters__status" id="scan-filters-status" role="status"></p>
-      </div>
-
-      <div class="scanner-grid">
-        <div id="upload-area"></div>
-        <div id="preview-area"></div>
-      </div>
-
-      <div id="scanner-tips"></div>
-
-      <div class="scanner-action">
-        <button id="analyze-btn" type="button" class="btn btn--primary btn--lg" disabled>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-          </svg>
-          Analyze Room
-        </button>
-      </div>
-    </div>
-  </section>
-
-  <!-- RESULTS -->
-  <section id="results-section" class="results-section hidden">
-    <div class="container">
-
-      <div class="results-header">
-        <div class="results-header__text">
-          <h2>Furniture in your room</h2>
-          <p id="results-subtitle">Catalog products placed on your uploaded photo.</p>
-        </div>
-        <button id="rescan-btn" type="button" class="btn btn--outline">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/>
-          </svg>
-          Scan Again
-        </button>
-      </div>
-
-      <!-- What the scan measured about this room: floor, free space, light, colours. -->
-      <div id="room-readout" class="room-readout hidden" aria-live="polite"></div>
-
-      <div id="staged-section" class="staged-section hidden">
-        <div class="results-header__text" style="margin-bottom:1rem;">
-          <h2>Furniture placed in your photo</h2>
-          <p id="staged-caption">Furniture placed in 3D on your floor.</p>
-        </div>
-        <figure id="staged-hero" class="staged-hero hidden">
-          <div class="staged-stage-wrap">
-            <div class="staged-stage" id="staged-stage">
-              <img id="staged-room-img" class="staged-stage__room" alt="Your room" draggable="false" />
-              <!-- The <model-viewer> 3D layer is inserted here at runtime. -->
-              <!-- Whatever in the photo stands nearer than the furniture,
-                   cut out and drawn back on top so the model does not appear
-                   in front of a sofa it is actually standing behind. -->
-              <img id="staged-occlusion" class="staged-stage__occlusion" alt="" aria-hidden="true"
-                   draggable="false" hidden />
-            </div>
-            <!-- Fit against the free floor, shown over the render so a piece
-                 that is too big is never mistaken for one that fits. -->
-            <span id="staged-fit-chip" class="staged-fit-chip" hidden></span>
-            <!-- Shown when an estimated-scale preview was resized to a
-                 comfortable size, so the picture is not taken as exact. -->
-            <span id="staged-size-note" class="staged-size-note" hidden>Preview size adjusted for viewing</span>
-          </div>
-          <div class="staged-toolbar">
-            <!-- Drag modes: off until chosen, one at a time. Shown only when the
-                 scan returned floor geometry to move the piece on. -->
-            <button type="button" id="staged-mode-rotate" class="btn btn--outline btn--sm staged-mode"
-                    aria-pressed="false" hidden>⟳ Rotate 360°</button>
-            <button type="button" id="staged-mode-move" class="btn btn--outline btn--sm staged-mode"
-                    aria-pressed="false" hidden>✥ Move</button>
-            <button type="button" id="staged-rot-left" class="btn btn--outline btn--sm">Rotate left</button>
-            <button type="button" id="staged-rot-right" class="btn btn--outline btn--sm">Rotate right</button>
-            <button type="button" id="staged-reset" class="btn btn--outline btn--sm">Reset</button>
-            <button type="button" id="staged-floor-debug" class="btn btn--outline btn--sm" hidden>Show floor grid</button>
-          </div>
-          <p id="staged-mode-hint" class="staged-mode-hint" role="status" hidden></p>
-          <figcaption class="staged-hero__meta">
-            <span class="staged-card__badge">In your room — 3D preview</span>
-            <div class="staged-hero__row">
-              <div>
-                <h3 id="staged-hero-title"></h3>
-                <p id="staged-hero-dims"></p>
-                <p id="staged-hero-fit" class="staged-hero__fit" hidden></p>
-                <p id="staged-hero-price" class="staged-hero__price"></p>
+      <!-- UPLOAD + OPTIONS -->
+      <section class="scanner-section">
+        <div class="container">
+          <div class="scan-layout">
+            <!-- Step 1: the photo -->
+            <div class="scan-panel scan-panel--upload">
+              <div class="scan-panel__head">
+                <span class="scan-step" aria-hidden="true">1</span>
+                <div>
+                  <h2>Add a photo of your room</h2>
+                  <p>JPG, JPEG or PNG, up to 10 MB.</p>
+                </div>
               </div>
-              <div id="staged-feedback" class="fb-slot"></div>
-              <button type="button" id="staged-add-cart" class="btn btn--primary btn--sm add-to-cart">
-                Add to Cart
-              </button>
+              <!-- Drop zone, preview, Replace/Remove and file messages (scannerPage.js) -->
+              <div id="upload-area"></div>
+              <div id="scanner-tips"></div>
             </div>
-          </figcaption>
-        </figure>
-        <div id="staged-thumbs" class="staged-thumbs"></div>
-      </div>
 
-      <!-- Recommended furniture -->
-      <div id="recommendations-section" class="recommendations-section hidden" data-reveal>
-        <div class="results-header__text" style="margin-bottom:1.25rem;">
-          <h2 id="recommendations-title">Recommended Furniture For This Room</h2>
-          <p>Products visually matched to your room's style and layout.</p>
+            <!-- Step 2: what the shopper wants. Room, type and budget are all
+             required before a scan runs: the analysis is shaped by them. -->
+            <div class="scan-panel scan-panel--options scan-filters">
+              <div class="scan-panel__head scan-filters__head">
+                <span class="scan-step" aria-hidden="true">2</span>
+                <div>
+                  <h2>What are you looking for?</h2>
+                  <p>
+                    Choose the room and a budget. We'll suggest furniture of
+                    every suitable type for each empty space.
+                  </p>
+                </div>
+              </div>
+
+              <div class="scan-filters__grid">
+                <div class="scan-field">
+                  <label for="furniture-category">Room type</label>
+                  <select id="furniture-category">
+                    <option value="">Loading rooms…</option>
+                  </select>
+                </div>
+
+                <div class="scan-field">
+                  <label for="budget-select">Budget</label>
+                  <select id="budget-select">
+                    <option value="" disabled selected>Select a budget…</option>
+                    <option value="50000">Under Rs. 50,000</option>
+                    <option value="100000">Under Rs. 1,00,000</option>
+                    <option value="150000">Under Rs. 1,50,000</option>
+                    <option value="250000">Under Rs. 2,50,000</option>
+                    <option value="99999999">Any budget</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Optional colour, built from colours the room's furniture comes in. -->
+              <div class="scan-colors" id="scan-colors" hidden>
+                <label id="scan-colors-label"
+                  >Colour <span>(optional)</span></label
+                >
+                <div
+                  class="scan-colors__row"
+                  id="scan-colors-row"
+                  role="radiogroup"
+                  aria-labelledby="scan-colors-label"
+                ></div>
+              </div>
+
+              <!-- Optional room size. When given, furniture longer than the room
+               or taller than its ceiling is left out of the results. -->
+              <fieldset class="scan-size" id="scan-size">
+                <legend>Room size <span>(optional)</span></legend>
+                <p class="scan-size__hint">
+                  Measure wall to wall. We'll only recommend furniture that
+                  fits.
+                </p>
+                <div class="scan-size__unit">
+                  <label
+                    ><input type="radio" name="size-unit" value="ft" checked />
+                    Feet</label
+                  >
+                  <label
+                    ><input type="radio" name="size-unit" value="m" />
+                    Metres</label
+                  >
+                </div>
+                <div class="scan-size__grid">
+                  <div class="scan-field">
+                    <label for="room-width">Width</label>
+                    <input
+                      id="room-width"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="0.1"
+                      placeholder="e.g. 12"
+                      aria-describedby="room-size-error"
+                    />
+                  </div>
+                  <div class="scan-field">
+                    <label for="room-length">Length</label>
+                    <input
+                      id="room-length"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="0.1"
+                      placeholder="e.g. 14"
+                      aria-describedby="room-size-error"
+                    />
+                  </div>
+                  <div class="scan-field">
+                    <label for="room-height">Ceiling height</label>
+                    <input
+                      id="room-height"
+                      type="number"
+                      inputmode="decimal"
+                      min="0"
+                      step="0.1"
+                      placeholder="e.g. 10"
+                      aria-describedby="room-size-error"
+                    />
+                  </div>
+                </div>
+                <p
+                  class="scan-size__error"
+                  id="room-size-error"
+                  role="alert"
+                ></p>
+              </fieldset>
+
+              <p
+                class="scan-filters__status"
+                id="scan-filters-status"
+                role="status"
+              ></p>
+
+              <div class="scanner-action">
+                <button
+                  id="analyze-btn"
+                  type="button"
+                  class="btn btn--primary btn--lg btn--block"
+                  disabled
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.35-4.35" />
+                  </svg>
+                  Analyse my room
+                </button>
+                <p class="scanner-action__note">
+                  Analysis runs on our server and usually takes 30–60 seconds.
+                </p>
+              </div>
+              <!-- Analysis progress (components/scanProgress.js) -->
+              <div id="scan-progress" class="scan-progress-slot" hidden></div>
+              <!-- Messages and errors -->
+              <div id="msg-slot" aria-live="polite"></div>
+            </div>
+          </div>
         </div>
-        <div id="recommendations-grid" class="product-grid"></div>
-      </div>
+      </section>
 
+      <!-- RESULTS -->
+      <section id="results-section" class="results-section hidden">
+        <div class="container">
+          <div class="results-header">
+            <div class="results-header__text">
+              <p class="eyebrow">Your results</p>
+              <h2>Furniture for your room</h2>
+              <p id="results-subtitle">
+                Your room in 3D, with furniture that fits each empty space.
+              </p>
+            </div>
+            <button id="rescan-btn" type="button" class="btn btn--outline">
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+              >
+                <polyline points="1 4 1 10 7 10" />
+                <path d="M3.51 15a9 9 0 1 0 .49-3.51" />
+              </svg>
+              Scan Again
+            </button>
+          </div>
 
-    </div>
-  </section>
+          <!-- What the scan measured about this room: floor, free space, light, colours. -->
+          <div
+            id="room-readout"
+            class="room-readout hidden"
+            aria-live="polite"
+          ></div>
 
-  <div id="footer-root"></div>
+          <!-- "Furniture placed in your photo" (#staged-section) was removed: the
+           3D room below shows the same furniture. To bring it back, see
+           "documents/guidance_notes/understand the project/ROOM_3D_LAYOUT.md", section 3.7. -->
 
-  <script type="module">
-    import { renderNavbar, initNavbar } from "../assets/js/components/navbar.js";
-    import { initTheme }              from "../assets/js/utils/theme.js";
-    import { renderFooter }            from "../assets/js/components/footer.js";
-    import { initScannerPage }         from "../assets/js/pages/scannerPage.js?v=30";
-    import { initScrollReveal }        from "../assets/js/utils/scrollReveal.js";
+          <!-- The scanned room in 3D with the recommendations in its empty
+           spaces (components/scanRoom3d.js). Filled after each scan. -->
+          <section
+            id="scan-room3d"
+            class="scan3d"
+            aria-label="Your room in 3D"
+            hidden
+          ></section>
 
-    initTheme();
-    document.getElementById("navbar-root").innerHTML = renderNavbar("scanner","pages");
-    document.getElementById("footer-root").innerHTML = renderFooter("pages");
-    initNavbar();
-    initScannerPage();
-    initScrollReveal();
-  </script>
-</body>
+          <!-- Recommended furniture -->
+          <div
+            id="recommendations-section"
+            class="recommendations-section hidden"
+          >
+            <div class="results-header__text recommendations-head">
+              <h2 id="recommendations-title">Recommended for your room</h2>
+              <p>
+                Ranked by how closely each piece matches your room's style,
+                colours and light.
+              </p>
+              <p class="recs-size-note" id="recs-size-note" hidden></p>
+            </div>
+            <div id="recommendations-grid" class="product-grid"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div id="footer-root"></div>
+
+    <script type="module">
+      import {
+        renderNavbar,
+        initNavbar,
+      } from "../assets/js/components/navbar.js";
+      import { initTheme } from "../assets/js/utils/theme.js";
+      import { renderFooter } from "../assets/js/components/footer.js";
+      import { initScannerPage } from "../assets/js/pages/scannerPage.js?v=63";
+      import { initScrollReveal } from "../assets/js/utils/scrollReveal.js";
+
+      initTheme();
+      document.getElementById("navbar-root").innerHTML = renderNavbar(
+        "scanner",
+        "pages",
+      );
+      document.getElementById("footer-root").innerHTML = renderFooter("pages");
+      initNavbar();
+      initScannerPage();
+      initScrollReveal();
+    </script>
+  </body>
 </html>

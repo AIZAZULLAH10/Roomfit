@@ -44,7 +44,12 @@
     environment-image="neutral"
     camera-orbit="35deg 72deg auto"
     field-of-view="26deg"
-  ></model-viewer>
+  >
+    <!-- An empty slot replaces model-viewer's loading bar. The default bar is
+         drawn along the top edge and is still fading out when the screenshot
+         is taken, which left a grey line across the top of every thumbnail. -->
+    <div slot="progress-bar"></div>
+  </model-viewer>
 
   <script type="module"
           src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>

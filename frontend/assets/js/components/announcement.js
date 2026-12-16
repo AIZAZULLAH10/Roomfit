@@ -25,7 +25,7 @@ function dismissed() {
   try {
     return localStorage.getItem(STORAGE_KEY) === MESSAGE.id;
   } catch {
-    return false;              // blocked storage: show it rather than hide it
+    return false; // blocked storage: show it rather than hide it
   }
 }
 
@@ -70,6 +70,10 @@ export function initAnnouncement() {
     // bar's height the instant it is clicked.
     bar.classList.add("is-closing");
     bar.addEventListener("transitionend", () => bar.remove(), { once: true });
-    try { localStorage.setItem(STORAGE_KEY, MESSAGE.id); } catch { /* not fatal */ }
+    try {
+      localStorage.setItem(STORAGE_KEY, MESSAGE.id);
+    } catch {
+      /* not fatal */
+    }
   });
 }

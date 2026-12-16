@@ -35,12 +35,16 @@ function build() {
 export function initBackToTop() {
   const btn = build();
 
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduced = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
   btn.addEventListener("click", () => {
     window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
     // Move focus back to the top of the document, or a keyboard user is
     // returned visually but left tabbing from the footer.
-    document.querySelector("a, button, [tabindex]")?.focus?.({ preventScroll: true });
+    document
+      .querySelector("a, button, [tabindex]")
+      ?.focus?.({ preventScroll: true });
   });
 
   // Scroll fires continuously; the class only changes at one threshold, so
@@ -50,12 +54,16 @@ export function initBackToTop() {
     queued = false;
     btn.classList.toggle("is-visible", window.scrollY > SHOW_AFTER_PX);
   };
-  window.addEventListener("scroll", () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(sync);
-  }, { passive: true });
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(sync);
+    },
+    { passive: true },
+  );
 
-  sync();       // a reload part-way down the page should show it immediately
+  sync(); // a reload part-way down the page should show it immediately
   return btn;
 }

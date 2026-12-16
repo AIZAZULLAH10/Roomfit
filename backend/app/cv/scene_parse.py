@@ -161,10 +161,21 @@ class SceneParser:
 
     def parse(self, image_bgr: np.ndarray) -> np.ndarray | None:
         """Per-pixel ADE20K class ids at the photo's own resolution."""
+        return self.parse_scored(image_bgr)[0]
+
+    def parse_scored(
+        self, image_bgr: np.ndarray,
+    ) -> tuple[np.ndarray | None, np.ndarray | None]:
+        """Class ids plus the model's probability for each pixel's class.
+
+        The probability is taken at the model's own (quarter-size) output and
+        upsampled, so it costs a softmax over a small map rather than over the
+        full frame. Both are None when the model is unavailable.
+        """
         if image_bgr is None or image_bgr.ndim != 3:
-            return None
+            return None, None
         if not self._ensure_loaded():
-            return None
+            return None, None
         try:
             import torch
 
@@ -175,13 +186,19 @@ class SceneParser:
             )
             with torch.no_grad():
                 logits = self._model(**inputs).logits
+                top_prob = torch.softmax(logits, dim=1).max(dim=1).values[0]
                 upsampled = torch.nn.functional.interpolate(
                     logits, size=(height, width), mode="bilinear", align_corners=False,
                 )
-            return upsampled.argmax(1)[0].cpu().numpy().astype(np.int32)
+            labels = upsampled.argmax(1)[0].cpu().numpy().astype(np.int32)
+            confidence = cv2.resize(
+                top_prob.cpu().numpy().astype(np.float32), (width, height),
+                interpolation=cv2.INTER_LINEAR,
+            )
+            return labels, confidence
         except Exception as exc:
             logger.warning("Scene parsing failed (non-fatal): %s", exc)
-            return None
+            return None, None
 
     def _ids_for(self, names: frozenset[str]) -> list[int]:
         """Class ids whose label matches any of `names`.

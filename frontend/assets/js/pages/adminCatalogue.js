@@ -10,8 +10,14 @@
  */
 
 import {
-  fetchAdminProducts, createProduct, patchProduct, deleteProduct, fetchAnalytics,
-  fetchAdminReviews, setReviewHidden, deleteReview,
+  fetchAdminProducts,
+  createProduct,
+  patchProduct,
+  deleteProduct,
+  fetchAnalytics,
+  fetchAdminReviews,
+  setReviewHidden,
+  deleteReview,
 } from "../api/adminApi.js";
 import { toastSuccess, toastError } from "../components/toast.js";
 import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
@@ -108,7 +114,8 @@ export function renderCatalogue(root, { onReload }) {
       </form>
       <datalist id="admin-cats">
         ${[...new Set(products.map((p) => p.category))]
-          .map((c) => `<option value="${esc(c)}"></option>`).join("")}
+          .map((c) => `<option value="${esc(c)}"></option>`)
+          .join("")}
       </datalist>`;
   }
 
@@ -124,7 +131,9 @@ export function renderCatalogue(root, { onReload }) {
                placeholder="Search products…" value="${esc(query)}" />
       </div>
       <div class="admin-addbar">${addForm()}</div>
-      ${products.length ? `
+      ${
+        products.length
+          ? `
         <div class="admin-table-wrap">
           <table class="admin-table">
             <thead><tr>
@@ -133,7 +142,8 @@ export function renderCatalogue(root, { onReload }) {
             <tbody>${products.map(productRow).join("")}</tbody>
           </table>
         </div>`
-        : `<p class="admin-empty">No products match.</p>`}`;
+          : `<p class="admin-empty">No products match.</p>`
+      }`;
     bind();
   }
 
@@ -149,59 +159,86 @@ export function renderCatalogue(root, { onReload }) {
     }
 
     document.getElementById("admin-add-open")?.addEventListener("click", () => {
-      adding = true; render();
+      adding = true;
+      render();
     });
-    document.getElementById("admin-add-cancel")?.addEventListener("click", () => {
-      adding = false; render();
-    });
-    document.getElementById("admin-add-form")?.addEventListener("submit", submitNew);
+    document
+      .getElementById("admin-add-cancel")
+      ?.addEventListener("click", () => {
+        adding = false;
+        render();
+      });
+    document
+      .getElementById("admin-add-form")
+      ?.addEventListener("submit", submitNew);
 
     root.querySelectorAll("[data-stock]").forEach((btn) => {
-      btn.addEventListener("click", () => nudgeStock(Number(btn.dataset.stock), Number(btn.dataset.by)));
+      btn.addEventListener("click", () =>
+        nudgeStock(Number(btn.dataset.stock), Number(btn.dataset.by)),
+      );
     });
     root.querySelectorAll("[data-toggle]").forEach((btn) => {
-      btn.addEventListener("click", () => toggleHidden(Number(btn.dataset.toggle)));
+      btn.addEventListener("click", () =>
+        toggleHidden(Number(btn.dataset.toggle)),
+      );
     });
     root.querySelectorAll("[data-delete]").forEach((btn) => {
-      btn.addEventListener("click", () => removeProduct(Number(btn.dataset.delete)));
+      btn.addEventListener("click", () =>
+        removeProduct(Number(btn.dataset.delete)),
+      );
     });
   }
 
   async function nudgeStock(id, by) {
-    busy = id; render();
+    busy = id;
+    render();
     try {
       // Sent as a delta, not a total: two people nudging at once then add up
       // instead of overwriting each other.
       const updated = await patchProduct(id, { stock_delta: by });
-      products = products.map((p) => (p.id === id ? { ...p, stock: updated.stock } : p));
+      products = products.map((p) =>
+        p.id === id ? { ...p, stock: updated.stock } : p,
+      );
     } catch (err) {
       toastError(err?.message || "Could not update stock.");
     } finally {
-      busy = null; render();
+      busy = null;
+      render();
     }
   }
 
   async function toggleHidden(id) {
     const current = products.find((p) => p.id === id);
-    busy = id; render();
+    busy = id;
+    render();
     try {
       const updated = await patchProduct(id, { is_hidden: !current.is_hidden });
-      products = products.map((p) => (p.id === id ? { ...p, is_hidden: updated.is_hidden } : p));
-      toastSuccess(`${updated.name} is now ${updated.is_hidden ? "hidden" : "live"}.`);
+      products = products.map((p) =>
+        p.id === id ? { ...p, is_hidden: updated.is_hidden } : p,
+      );
+      toastSuccess(
+        `${updated.name} is now ${updated.is_hidden ? "hidden" : "live"}.`,
+      );
     } catch (err) {
       toastError(err?.message || "Could not change visibility.");
     } finally {
-      busy = null; render();
+      busy = null;
+      render();
     }
   }
 
   async function removeProduct(id) {
     const product = products.find((p) => p.id === id);
-    if (!confirm(
-      `Delete "${product?.name}" permanently?\n\n` +
-      `Hiding is usually better — a hidden product leaves the store but stays ` +
-      `in your records. Deleting cannot be undone.`)) return;
-    busy = id; render();
+    if (
+      !confirm(
+        `Delete "${product?.name}" permanently?\n\n` +
+          `Hiding is usually better — a hidden product leaves the store but stays ` +
+          `in your records. Deleting cannot be undone.`,
+      )
+    )
+      return;
+    busy = id;
+    render();
     try {
       await deleteProduct(id);
       products = products.filter((p) => p.id !== id);
@@ -210,7 +247,8 @@ export function renderCatalogue(root, { onReload }) {
     } catch (err) {
       toastError(err?.message || "Could not delete the product.");
     } finally {
-      busy = null; render();
+      busy = null;
+      render();
     }
   }
 
@@ -268,14 +306,18 @@ function barChart(title, rows, { empty = "Nothing recorded yet." } = {}) {
     <section class="admin-chart">
       <h3>${esc(title)}</h3>
       <ul class="admin-bars">
-        ${rows.map((r) => `
+        ${rows
+          .map(
+            (r) => `
           <li class="admin-bar">
             <span class="admin-bar__label" title="${esc(r.label)}">${esc(r.label)}</span>
             <span class="admin-bar__track">
               <span class="admin-bar__fill" style="width:${Math.max(3, (r.value / max) * 100)}%"></span>
             </span>
             <span class="admin-bar__value">${r.value}</span>
-          </li>`).join("")}
+          </li>`,
+          )
+          .join("")}
       </ul>
     </section>`;
 }
@@ -286,12 +328,19 @@ function sparkline(rows) {
     return `<section class="admin-chart admin-chart--wide"><h3>Visits per day</h3>
             <p class="admin-chart__empty">Not enough days recorded yet.</p></section>`;
   }
-  const w = 600, h = 120, pad = 6;
+  const w = 600,
+    h = 120,
+    pad = 6;
   const max = Math.max(...rows.map((r) => r.value), 1);
   const step = (w - pad * 2) / (rows.length - 1);
-  const pt = (r, i) => [pad + i * step, h - pad - (r.value / max) * (h - pad * 2)];
+  const pt = (r, i) => [
+    pad + i * step,
+    h - pad - (r.value / max) * (h - pad * 2),
+  ];
   const points = rows.map(pt);
-  const line = points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+  const line = points
+    .map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`)
+    .join(" ");
   const area = `${line} L${points.at(-1)[0].toFixed(1)} ${h - pad} L${points[0][0].toFixed(1)} ${h - pad} Z`;
   return `
     <section class="admin-chart admin-chart--wide">
@@ -328,9 +377,13 @@ export function renderAnalytics(root) {
           <p>What people looked at, searched for and bought.</p>
         </div>
         <div class="admin-filters" role="group" aria-label="Date range">
-          ${[7, 30, 90].map((d) => `
+          ${[7, 30, 90]
+            .map(
+              (d) => `
             <button type="button" class="admin-filter${d === days ? " is-active" : ""}"
-                    data-days="${d}">${d} days</button>`).join("")}
+                    data-days="${d}">${d} days</button>`,
+            )
+            .join("")}
         </div>
       </div>
 
@@ -344,14 +397,18 @@ export function renderAnalytics(root) {
       ${sparkline(data.daily_visits || [])}
 
       <div class="admin-charts">
-        ${barChart("Trending — actually sold", data.trending,
-                   { empty: "No orders in this period." })}
-        ${barChart("Most clicked", data.most_clicked,
-                   { empty: "No product clicks recorded yet." })}
-        ${barChart("Most searched", data.most_searched,
-                   { empty: "No searches recorded yet." })}
-        ${barChart("Where visitors come from", data.sources,
-                   { empty: "No visits recorded yet." })}
+        ${barChart("Trending — actually sold", data.trending, {
+          empty: "No orders in this period.",
+        })}
+        ${barChart("Most clicked", data.most_clicked, {
+          empty: "No product clicks recorded yet.",
+        })}
+        ${barChart("Most searched", data.most_searched, {
+          empty: "No searches recorded yet.",
+        })}
+        ${barChart("Where visitors come from", data.sources, {
+          empty: "No visits recorded yet.",
+        })}
       </div>
       <p class="admin-note">
         Trending counts units on real orders, so it cannot be inflated — clicks
@@ -359,13 +416,15 @@ export function renderAnalytics(root) {
       </p>`;
 
     root.querySelectorAll("[data-days]").forEach((btn) => {
-      btn.addEventListener("click", () => { days = Number(btn.dataset.days); load(); });
+      btn.addEventListener("click", () => {
+        days = Number(btn.dataset.days);
+        load();
+      });
     });
   }
 
   load();
 }
-
 
 // ══════════════════════════════════════════════════════════════════
 //  Reviews — moderation
@@ -391,7 +450,9 @@ export async function renderReviews(root) {
         <table class="admin-table">
           <thead><tr><th>Product</th><th>Rating</th><th>Review</th><th>Author</th><th>Date</th><th>Status</th><th></th></tr></thead>
           <tbody>
-            ${rows.map((r) => `
+            ${rows
+              .map(
+                (r) => `
               <tr data-id="${r.id}">
                 <td>${esc(r.product_name)}</td>
                 <td>${"&#9733;".repeat(r.rating)}${"&#9734;".repeat(5 - r.rating)}</td>
@@ -403,7 +464,9 @@ export async function renderReviews(root) {
                   <button type="button" class="btn btn--outline btn--sm" data-act="toggle">${r.is_hidden ? "Show" : "Hide"}</button>
                   <button type="button" class="btn btn--outline btn--sm" data-act="delete">Delete</button>
                 </td>
-              </tr>`).join("")}
+              </tr>`,
+              )
+              .join("")}
           </tbody>
         </table>
       </div>`;
@@ -419,16 +482,25 @@ export async function renderReviews(root) {
     btn.disabled = true;
     try {
       if (btn.dataset.act === "delete") {
-        if (!confirm("Delete this review permanently?")) { btn.disabled = false; return; }
+        if (!confirm("Delete this review permanently?")) {
+          btn.disabled = false;
+          return;
+        }
         await deleteReview(id);
         rows = rows.filter((r) => r.id !== id);
         toastSuccess("Review deleted.");
       } else {
         const updated = await setReviewHidden(id, !row.is_hidden);
         Object.assign(row, updated);
-        toastSuccess(updated.is_hidden ? "Review hidden from the store." : "Review is visible again.");
+        toastSuccess(
+          updated.is_hidden
+            ? "Review hidden from the store."
+            : "Review is visible again.",
+        );
       }
-      rows.length ? draw() : (root.innerHTML = `<p class="admin-empty">No reviews left.</p>`);
+      rows.length
+        ? draw()
+        : (root.innerHTML = `<p class="admin-empty">No reviews left.</p>`);
     } catch (err) {
       toastError(err.message || "That did not work.");
       btn.disabled = false;

@@ -18,14 +18,17 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    APP_NAME: str = "RoomMatch AI — 30% Milestone"
+    APP_NAME: str = "RoomFit API"
     APP_VERSION: str = "0.3.0"
     DEBUG: bool = True
 
     CORS_ORIGINS: list[str] = ["http://localhost:5500", "http://127.0.0.1:5500"]
 
     # ── Database (PostgreSQL) ───────────────────────────────────────────────
-    DATABASE_URL: str = "postgresql+psycopg2://smartroommatch_app:smartroommatch123@127.0.0.1:5432/smartroommatch"
+    # Set the real connection string (user and password included) in .env.
+    # The default names the local database but carries no credentials, so no
+    # password lives in source control.
+    DATABASE_URL: str = "postgresql+psycopg2://127.0.0.1:5432/smartroommatch"
 
     # ── File Storage ─────────────────────────────────────────────────────
     UPLOAD_DIR: str = "storage/uploads"
@@ -67,6 +70,11 @@ class Settings(BaseSettings):
     # Printed ArUco marker's black-square side length (cm). Must match the
     # physical print used in photos; wrong size scales every measurement.
     MARKER_SIZE_CM: float = 20.0
+    # ── Empty-zone detection ─────────────────────────────────────────────
+    # Most empty zones returned per photo. Every rectangle that passes the
+    # size thresholds is kept up to this cap; past ~12 the extras are slivers
+    # between real zones, so raise it only for very large open-plan photos.
+    MAX_EMPTY_ZONES: int = 12
     # Typical floor-to-ceiling height (m), used as a ruler when a photo has no
     # marker: where the walls meet the ceiling and the floor fixes the camera's
     # height relative to it. Pakistani homes mostly run 10-12 ft (3.0-3.7 m);
@@ -85,7 +93,7 @@ class Settings(BaseSettings):
     SMTP_USE_TLS: bool = True      # STARTTLS on port 587
     SMTP_USE_SSL: bool = False     # implicit TLS on port 465
     MAIL_FROM: str = ""
-    MAIL_FROM_NAME: str = "SmartRoomMatch"
+    MAIL_FROM_NAME: str = "RoomFit"
 
     # ── Admin dashboard ──────────────────────────────────────────────────
     # Empty means admin is OFF, not open: every /api/admin route answers 503
@@ -96,30 +104,33 @@ class Settings(BaseSettings):
     NAYAPAY_NUMBER: str = ""
     NAYAPAY_ACCOUNT_NAME: str = ""
 
-    # ── JazzCash (HTTP POST page redirect) ───────────────────────────────
-    # All three credentials are required; with any of them empty the option
-    # is not offered at checkout. Password and salt never leave the server:
-    # the browser only ever receives a form that is already signed.
-    JAZZCASH_MERCHANT_ID: str = ""
-    JAZZCASH_PASSWORD: str = ""
-    JAZZCASH_INTEGRITY_SALT: str = ""
-    # Where JazzCash sends the customer back. Must equal the Return URL set
-    # in the merchant portal, or JazzCash rejects the request.
-    JAZZCASH_RETURN_URL: str = "http://127.0.0.1:8000/api/payment/callback"
-    # Sandbox form endpoint. Switch to the production URL only with live
-    # credentials.
-    JAZZCASH_POST_URL: str = (
-        "https://sandbox.jazzcash.com.pk/CustomerPortal/transactionmanagement/merchantform/")
-    # Empty lets the customer choose wallet, card or voucher on JazzCash's
-    # page; "MWALLET" forces the mobile wallet.
-    JAZZCASH_TXN_TYPE: str = ""
-    # Sandbox only: charge this many rupees instead of the order total.
-    # Sandbox test wallets refuse large amounts (a Rs 50,000 order came back
-    # 199 even on the "successful" test number). 0 = charge the real total;
-    # must be 0 with live credentials.
-    JAZZCASH_TEST_AMOUNT: float = 0.0
+    # ── Safepay (hosted checkout) ────────────────────────────────────────
+    # From the Safepay merchant dashboard (Developer section). With either
+    # key empty, Safepay cannot be chosen at checkout. The secret key never
+    # leaves the server: it verifies the signature Safepay returns.
+    SAFEPAY_API_KEY: str = ""          # "sec_…" (sent to Safepay as `client`)
+    SAFEPAY_SECRET_KEY: str = ""       # 64 hex characters (v1 secret)
+    # Optional: verifies webhooks (X-SFPY-SIGNATURE). Webhooks need a public
+    # HTTPS URL, so they are off unless this is set.
+    SAFEPAY_WEBHOOK_SECRET: str = ""
+    # "sandbox" or "production"; the URLs below must match it.
+    SAFEPAY_ENVIRONMENT: str = "sandbox"
+    SAFEPAY_API_BASE: str = "https://sandbox.api.getsafepay.com"
+    SAFEPAY_CHECKOUT_BASE: str = "https://sandbox.api.getsafepay.com/checkout"
+    # Where Safepay sends the customer back (this backend verifies it first).
+    SAFEPAY_RETURN_URL: str = "http://127.0.0.1:8000/api/payment/safepay/return"
+    SAFEPAY_CANCEL_URL: str = "http://127.0.0.1:8000/api/payment/safepay/cancel"
+    SAFEPAY_TIMEOUT_S: float = 30.0
     # Where the callback sends the customer once the payment is settled.
     FRONTEND_URL: str = "http://127.0.0.1:5500"
+
+    # An unpaid Safepay order holds its stock only this long, counted from the
+    # moment it was placed (COD orders never expire). A sweep every
+    # ORDER_EXPIRY_SWEEP_S seconds finds the orders that ran out; 0 turns the
+    # in-process sweep off (run scripts/expire_unpaid_orders.py from cron
+    # instead). Orders are also checked whenever they are touched.
+    ORDER_EXPIRY_MINUTES: int = 30
+    ORDER_EXPIRY_SWEEP_S: int = 60
 
     ADMIN_PASSWORD: str = ""
     # Signing key for the session token. Falls back to ADMIN_PASSWORD when

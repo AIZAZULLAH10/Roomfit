@@ -20,7 +20,9 @@ const STAR = (filled, size = 16) => `
   </svg>`;
 
 const stars = (value, size) =>
-  Array.from({ length: 5 }, (_, i) => STAR(i < Math.round(value), size)).join("");
+  Array.from({ length: 5 }, (_, i) => STAR(i < Math.round(value), size)).join(
+    "",
+  );
 
 function esc(s) {
   const d = document.createElement("div");
@@ -32,7 +34,11 @@ function when(iso) {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? ""
-    : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    : d.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      });
 }
 
 /**
@@ -59,28 +65,34 @@ export async function initReviews(root, productId, onSummary) {
 function draw(root, productId, data, onSummary) {
   const { summary, reviews } = data;
 
-  const bars = [5, 4, 3, 2, 1].map((n) => {
-    const count = summary.distribution[String(n)] || 0;
-    const pct = summary.count ? Math.round((count / summary.count) * 100) : 0;
-    return `
+  const bars = [5, 4, 3, 2, 1]
+    .map((n) => {
+      const count = summary.distribution[String(n)] || 0;
+      const pct = summary.count ? Math.round((count / summary.count) * 100) : 0;
+      return `
       <div class="rv__bar">
         <span>${n}</span>
         <div class="rv__bar-track"><div class="rv__bar-fill" style="width:${pct}%"></div></div>
         <span class="rv__bar-count">${count}</span>
       </div>`;
-  }).join("");
+    })
+    .join("");
 
   root.innerHTML = `
     <h2 class="rv__title">Customer reviews</h2>
     <div class="rv__layout">
       <div class="rv__summary">
-        ${summary.count ? `
+        ${
+          summary.count
+            ? `
           <p class="rv__avg">${summary.average.toFixed(1)}</p>
           <div class="rv__avg-stars">${stars(summary.average, 20)}</div>
           <p class="rv__avg-count">${summary.count} review${summary.count === 1 ? "" : "s"}</p>
-          <div class="rv__bars">${bars}</div>` : `
+          <div class="rv__bars">${bars}</div>`
+            : `
           <p class="rv__none">No reviews yet.</p>
-          <p class="rv__avg-count">Be the first to review this piece.</p>`}
+          <p class="rv__avg-count">Be the first to review this piece.</p>`
+        }
       </div>
 
       <form class="rv__form" novalidate>
@@ -88,9 +100,13 @@ function draw(root, productId, data, onSummary) {
         <fieldset class="rv__rate">
           <legend>Your rating</legend>
           <div class="rv__pick" role="radiogroup" aria-label="Rating">
-            ${[1, 2, 3, 4, 5].map((n) => `
+            ${[1, 2, 3, 4, 5]
+              .map(
+                (n) => `
               <button type="button" class="rv__star" data-rate="${n}" role="radio"
-                      aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">${STAR(false, 26)}</button>`).join("")}
+                      aria-checked="false" aria-label="${n} star${n === 1 ? "" : "s"}">${STAR(false, 26)}</button>`,
+              )
+              .join("")}
           </div>
         </fieldset>
         <label class="rv__field">Your name
@@ -106,7 +122,9 @@ function draw(root, productId, data, onSummary) {
     </div>
 
     <ul class="rv__list">
-      ${reviews.map((r) => `
+      ${reviews
+        .map(
+          (r) => `
         <li class="rv__item">
           <div class="rv__item-head">
             <span class="rv__item-stars" aria-label="${r.rating} out of 5">${stars(r.rating, 14)}</span>
@@ -114,7 +132,9 @@ function draw(root, productId, data, onSummary) {
             <time datetime="${esc(r.created_at)}">${esc(when(r.created_at))}</time>
           </div>
           ${r.comment ? `<p>${esc(r.comment)}</p>` : ""}
-        </li>`).join("")}
+        </li>`,
+        )
+        .join("")}
     </ul>`;
 
   bindForm(root, productId, onSummary);
@@ -131,12 +151,20 @@ function bindForm(root, productId, onSummary) {
       const on = n <= (hover || rating);
       btn.classList.toggle("is-on", on);
       btn.setAttribute("aria-checked", String(n === rating));
-      btn.querySelector("svg").setAttribute("fill", on ? "currentColor" : "none");
+      btn
+        .querySelector("svg")
+        .setAttribute("fill", on ? "currentColor" : "none");
     });
   };
   form.querySelectorAll(".rv__star").forEach((btn) => {
-    btn.addEventListener("click", () => { rating = Number(btn.dataset.rate); paintPicker(); showError(""); });
-    btn.addEventListener("mouseenter", () => paintPicker(Number(btn.dataset.rate)));
+    btn.addEventListener("click", () => {
+      rating = Number(btn.dataset.rate);
+      paintPicker();
+      showError("");
+    });
+    btn.addEventListener("mouseenter", () =>
+      paintPicker(Number(btn.dataset.rate)),
+    );
     btn.addEventListener("mouseleave", () => paintPicker());
   });
 
@@ -171,7 +199,8 @@ function bindForm(root, productId, onSummary) {
       onSummary?.(fresh.summary);
       draw(root, productId, fresh, onSummary);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Could not post your review.";
+      const msg =
+        err instanceof ApiError ? err.message : "Could not post your review.";
       showError(msg);
       toastError(msg);
     } finally {

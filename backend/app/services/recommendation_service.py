@@ -22,8 +22,11 @@ lighting refine within that. Space is scored, not just filtered, so a slightly
 oversized piece can still appear when nothing else fits.
 """
 
+import hashlib
 import logging
+import os
 from collections import OrderedDict
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -76,7 +79,13 @@ def active_service() -> "RecommendationService | None":
     return _ACTIVE
 
 
-_CACHE_PATH = Path(__file__).resolve().parents[2] / "storage" / "clip_cache.npz"
+#: Where the catalogue embeddings are kept. ROOMFIT_CLIP_CACHE points a process
+#: (a test run, a throw-away environment) at a different file, so it can never
+#: touch the project's own cache. See "Cache safety" below.
+_CACHE_PATH = Path(
+    os.environ.get("ROOMFIT_CLIP_CACHE")
+    or Path(__file__).resolve().parents[2] / "storage" / "clip_cache.npz"
+)
 
 #: Bumped whenever cached colour/luma stop meaning what they used to, so an
 #: old cache is rebuilt instead of silently scoring against stale values.
@@ -85,9 +94,114 @@ _CACHE_VERSION = 2
 _FRONTEND_ROOT = Path(__file__).resolve().parents[3] / "frontend"
 
 
+# ── Cache safety ────────────────────────────────────────────────────────────
+#
+# The cache is an optimisation: losing it costs a rebuild, but a *wrong* one
+# silently ranks the wrong products. It was once replaced by an empty file when
+# an application started against a throw-away database holding three test
+# products, which "rebuilt" the cache from them and overwrote the real
+# catalogue's embeddings. The rules below make that impossible:
+#
+#   * nothing is written unless the embeddings were generated successfully and
+#     pass validation (non-empty, right shape, finite, unit length);
+#   * a populated cache is only replaced by one that still covers most of it,
+#     so a different (small, test, partial) catalogue can use its embeddings in
+#     memory but cannot overwrite the project's file;
+#   * the file is written to a temporary name and renamed into place, so an
+#     interrupted write leaves the previous cache intact;
+#   * the file records which catalogue it was built from.
+
+#: A rebuilt cache must still contain at least this share of the products the
+#: existing cache holds, or the existing file is kept.
+REPLACE_MIN_COVERAGE = 0.8
+#: Output size of CLIP ViT-B/32 image embeddings.
+EMBEDDING_DIM = 512
+
+
+def catalogue_fingerprint(pairs) -> str:
+    """Stable identity of a catalogue: a hash of its (product id, image) pairs."""
+    h = hashlib.sha256()
+    for pid, url in sorted((int(p), str(u)) for p, u in pairs):
+        h.update(f"{pid}:{url}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def validate_embeddings(ids, embeddings, colours, lumas) -> str | None:
+    """Why these arrays must not be cached, or None when they are sound."""
+    try:
+        ids = np.asarray(ids)
+        embeddings = np.asarray(embeddings)
+        n = len(ids)
+        if n == 0:
+            return "no products"
+        if embeddings.ndim != 2 or embeddings.shape != (n, EMBEDDING_DIM):
+            return f"embedding matrix has shape {embeddings.shape}, expected ({n}, {EMBEDDING_DIM})"
+        if len(set(ids.tolist())) != n:
+            return "duplicate product ids"
+        if len(colours) != n or len(lumas) != n:
+            return "colour/luminance rows do not match the products"
+        if not np.isfinite(embeddings).all():
+            return "embeddings contain NaN or infinite values"
+        norms = np.linalg.norm(embeddings, axis=1)
+        if not np.allclose(norms, 1.0, atol=1e-2):
+            return "embeddings are not unit length"
+    except Exception as exc:  # defensive: never let validation itself crash a start-up
+        return f"validation failed: {exc}"
+    return None
+
+
+def read_cache_summary(path: Path) -> dict | None:
+    """What a cache file holds ({ids, count, fingerprint, ...}), or None if unreadable/empty."""
+    try:
+        # Closed on exit: an open handle makes the rename in write_cache_atomic
+        # fail on Windows ("Access is denied").
+        with open(path, "rb") as fh, np.load(fh) as data:
+            ids = data["product_ids"]
+            if len(ids) == 0:
+                return None
+            return {
+                "ids": {int(x) for x in ids.tolist()},
+                "count": int(len(ids)),
+                "fingerprint": str(data["fingerprint"]) if "fingerprint" in data.files else None,
+                "built_at": str(data["built_at"]) if "built_at" in data.files else None,
+            }
+    except Exception:
+        return None
+
+
+def may_replace(existing_ids: set[int] | None, new_ids: set[int]) -> bool:
+    """Whether a freshly built cache may replace the one on disk."""
+    if not existing_ids:
+        return True                                   # nothing worth protecting
+    covered = len(existing_ids & new_ids) / len(existing_ids)
+    return covered >= REPLACE_MIN_COVERAGE
+
+
+def write_cache_atomic(path: Path, **arrays) -> None:
+    """Write the .npz next to its final name, then rename it into place.
+
+    An interrupted or failed write leaves the previous file untouched and no
+    partial file behind.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    try:
+        with open(tmp, "wb") as fh:
+            np.savez(fh, **arrays)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    finally:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+
+
 class RecommendationService:
-    def __init__(self, clip_service: ClipService) -> None:
+    def __init__(self, clip_service: ClipService, cache_path: Path | None = None) -> None:
         self._clip = clip_service
+        self._cache_path = Path(cache_path) if cache_path else _CACHE_PATH
         self._product_ids: np.ndarray | None = None
         self._embeddings: np.ndarray | None = None
         # Dominant colour (BGR) and luminance per product, same row order
@@ -111,6 +225,19 @@ class RecommendationService:
 
     def room_vector(self, upload_id: str) -> np.ndarray | None:
         return self._rooms.get(upload_id)
+
+    def similarity_for_room(self, upload_id: str) -> dict[int, float]:
+        """CLIP similarity of every catalog product to a scanned room.
+
+        Empty when the scan is no longer remembered (server restarted, or
+        pushed out of the recent-rooms memory) or embeddings are not loaded;
+        callers then rank on size and rules alone.
+        """
+        room_vec = self.room_vector(upload_id)
+        if room_vec is None or self._embeddings is None or self._product_ids is None:
+            return {}
+        sims = self._embeddings @ room_vec
+        return {int(pid): float(s) for pid, s in zip(self._product_ids, sims)}
 
     def _feedback_scores(self, room_vec: np.ndarray, count: int) -> np.ndarray | None:
         """Learned adjustment per product, in [-1, 1]; None when nothing is known.
@@ -158,8 +285,14 @@ class RecommendationService:
 
     # ── Catalog embedding cache ─────────────────────────────────────────
 
-    def ensure_catalog_embeddings(self) -> None:
-        """Loads cached embeddings if valid, otherwise (re)builds them."""
+    def ensure_catalog_embeddings(self, *, force: bool = False, allow_replace: bool = False) -> None:
+        """Loads cached embeddings if valid, otherwise (re)builds them.
+
+        ``force`` rebuilds even when a valid cache exists. ``allow_replace``
+        lets the result replace a populated cache that it does not mostly cover
+        (for example after deliberately re-seeding a different catalogue).
+        Neither is used by the application itself.
+        """
         db = SessionLocal()
         try:
             products = db.query(Product).order_by(Product.id).all()
@@ -167,12 +300,12 @@ class RecommendationService:
             db.close()
 
         if not products:
-            logger.warning("RecommendationService: no products in catalog — nothing to embed.")
+            logger.warning("RecommendationService: no products in catalog — nothing to embed (cache file left as it is).")
             self._product_ids = np.array([], dtype=int)
-            self._embeddings = np.zeros((0, 512))
+            self._embeddings = np.zeros((0, EMBEDDING_DIM))
             return
 
-        if self._try_load_cache(expected_count=len(products)):
+        if not force and self._try_load_cache(expected_count=len(products)):
             logger.info("RecommendationService: loaded %d cached catalog embeddings.", len(products))
             return
 
@@ -203,28 +336,77 @@ class RecommendationService:
             except Exception as exc:
                 logger.warning("RecommendationService: could not open %s: %s", path, exc)
 
-        embeddings = self._clip.embed_images(images)
-        self._product_ids = np.array(valid_ids, dtype=int)
-        self._embeddings = embeddings
-        self._colours = np.array(colours, dtype=np.float32)
-        self._lumas = np.array(lumas, dtype=np.float32)
+        if not valid_ids:
+            # No product image could be read (a catalogue of test rows, or the
+            # images are missing). Nothing to embed and nothing to cache.
+            logger.warning("RecommendationService: none of the %d products has a readable image — "
+                           "no embeddings built and the cache file is left as it is.", len(products))
+            self._product_ids = np.array([], dtype=int)
+            self._embeddings = np.zeros((0, EMBEDDING_DIM))
+            return
 
-        _CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-        np.savez(
-            _CACHE_PATH,
-            product_ids=self._product_ids,
-            embeddings=self._embeddings,
-            colours=self._colours,
-            lumas=self._lumas,
-            version=np.array(_CACHE_VERSION),
-        )
-        logger.info("RecommendationService: cached %d embeddings to %s", len(valid_ids), _CACHE_PATH)
+        # An exception here (model failure) propagates before anything is
+        # written, so the previous cache survives a failed build.
+        embeddings = self._clip.embed_images(images)
+        ids = np.array(valid_ids, dtype=int)
+        colours_arr = np.array(colours, dtype=np.float32)
+        lumas_arr = np.array(lumas, dtype=np.float32)
+
+        problem = validate_embeddings(ids, embeddings, colours_arr, lumas_arr)
+        if problem:
+            raise RuntimeError(f"catalog embeddings are not usable ({problem}); cache not written")
+
+        self._product_ids = ids
+        self._embeddings = embeddings
+        self._colours = colours_arr
+        self._lumas = lumas_arr
+        self._persist_cache(products, allow_replace=allow_replace)
+
+    def _persist_cache(self, products, *, allow_replace: bool = False) -> None:
+        """Save what was just built, unless doing so would damage a good cache."""
+        new_ids = {int(i) for i in self._product_ids.tolist()}
+        existing = read_cache_summary(self._cache_path) if self._cache_path.exists() else None
+        if existing and not allow_replace and not may_replace(existing["ids"], new_ids):
+            logger.warning(
+                "RecommendationService: this catalogue (%d products) covers only %d%% of the %d products in the "
+                "existing cache %s, so the cache was NOT overwritten (the new embeddings are used for this run only).",
+                len(new_ids), round(100 * len(existing["ids"] & new_ids) / len(existing["ids"])),
+                existing["count"], self._cache_path.name,
+            )
+            return
+        try:
+            write_cache_atomic(
+                self._cache_path,
+                product_ids=self._product_ids,
+                embeddings=self._embeddings,
+                colours=self._colours,
+                lumas=self._lumas,
+                version=np.array(_CACHE_VERSION),
+                fingerprint=np.array(catalogue_fingerprint((p.id, p.image_url) for p in products)),
+                built_at=np.array(datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                model=np.array("ViT-B-32/laion2b_s34b_b79k"),
+            )
+            logger.info("RecommendationService: cached %d embeddings to %s", len(self._product_ids), self._cache_path)
+        except OSError as exc:
+            # The cache is only an optimisation; the embeddings are in memory.
+            logger.warning("RecommendationService: could not write the cache (%s) — continuing without it.", exc)
 
     def _try_load_cache(self, expected_count: int) -> bool:
-        if not _CACHE_PATH.exists():
+        if not self._cache_path.exists():
             return False
         try:
-            data = np.load(_CACHE_PATH)
+            # Everything is read inside the `with`, so the file is closed before
+            # anything can try to replace it (an open file blocks the rename on Windows).
+            # The file object is ours, so it is closed even when np.load itself
+            # raises on a corrupt file (np.load leaves a path it could not parse open).
+            with open(self._cache_path, "rb") as fh, np.load(fh) as data:
+                return self._accept_cache(data, expected_count)
+        except Exception as exc:
+            logger.warning("RecommendationService: cache load failed, will rebuild: %s", exc)
+            return False
+
+    def _accept_cache(self, data, expected_count: int) -> bool:
+        try:
             ids = data["product_ids"]
             embs = data["embeddings"]
             if len(ids) == 0 or abs(len(ids) - expected_count) > 5:
@@ -251,6 +433,10 @@ class RecommendationService:
                     version, _CACHE_VERSION,
                 )
                 return False
+            problem = validate_embeddings(ids, embs, data["colours"], data["lumas"])
+            if problem:
+                logger.warning("RecommendationService: cache is not usable (%s) — rebuilding.", problem)
+                return False
             self._product_ids = ids
             self._embeddings = embs
             self._colours = data["colours"]
@@ -276,6 +462,7 @@ class RecommendationService:
         subcategory: str | None = None,
         max_price: float | None = None,
         color: str | None = None,
+        room_size_m: tuple[float, float, float | None] | None = None,
         diverse: bool = True,
         room_style: RoomStyle | None = None,
         zone_area_cm2: float | None = None,
@@ -299,6 +486,12 @@ class RecommendationService:
         `zone_area_cm2` adds a footprint term, so pieces that would swamp the
         free floor rank below ones that suit it; `zone_aspect` stands in for
         it when the room could not be measured.
+
+        `room_size_m` is the shopper's own measurement of the room in metres
+        (width, length, ceiling height). A piece longer than the room or
+        taller than its ceiling cannot be brought into it whatever its style,
+        so it is filtered out like the other constraints — this is a stated
+        size, not one estimated from the photo, which only ever ranks.
 
         `subcategory`, `max_price` and `color` are the shopper's own
         constraints, not signals to be weighed: someone who asked for a beige
@@ -337,6 +530,7 @@ class RecommendationService:
         )
         removed = {"lighting": 0, "colour": 0}
         out_of_stock = 0
+        too_big_for_room = 0
 
         db = SessionLocal()
         try:
@@ -355,6 +549,9 @@ class RecommendationService:
                 if max_price is not None and float(product.price) > max_price:
                     continue
                 if color and (product.color or "") != color:
+                    continue
+                if room_size_m and not fits_room(product, room_size_m):
+                    too_big_for_room += 1
                     continue
                 # A hidden product must not reach a shopper by any route,
                 # and the scanner is a route. Nor should one with nothing on
@@ -388,7 +585,8 @@ class RecommendationService:
             if report is not None:
                 report.update(removed_lighting=removed["lighting"],
                               removed_colour=removed["colour"],
-                              out_of_stock=out_of_stock)
+                              out_of_stock=out_of_stock,
+                              removed_room_size=too_big_for_room)
             if not results and sum(removed.values()) > 0:
                 # The catalogue has matching pieces; the room ruled them all
                 # out. The plain fallback below would return exactly the
@@ -407,7 +605,7 @@ class RecommendationService:
                 )
                 results = _fallback_catalog(
                     db, category, top_k, subcategory=subcategory,
-                    max_price=max_price, color=color,
+                    max_price=max_price, color=color, room_size_m=room_size_m,
                 )
             else:
                 logger.info("RecommendationService: returning %d products (category=%s)", len(results), category)
@@ -545,10 +743,31 @@ def _product_as_rec(product: Product, score: float) -> dict:
     }
 
 
+def fits_room(product, room_size_m: tuple[float, float, float | None]) -> bool:
+    """Whether a piece can physically stand in a room of the stated size.
+
+    Room in metres; products are stored in centimetres and converted here, so
+    the comparison is metres to metres. The footprint may turn either way, so
+    its long side is compared with the room's long side and its short side
+    with the short one. A piece whose size is unknown is kept: nothing says
+    it does not fit.
+    """
+    width, length, height = room_size_m
+    to_m = lambda cm: float(cm) / 100.0 if cm else None   # noqa: E731
+    pw, pd, ph = to_m(product.width_cm), to_m(product.depth_cm), to_m(product.height_cm)
+    if pw and pd:
+        if max(pw, pd) > max(width, length) or min(pw, pd) > min(width, length):
+            return False
+    if height and ph and ph > height:
+        return False
+    return True
+
+
 def _fallback_catalog(
     db, category: str | None, top_k: int, *,
     subcategory: str | None = None, max_price: float | None = None,
     color: str | None = None,
+    room_size_m: tuple[float, float, float | None] | None = None,
 ) -> list[dict]:
     """Plain catalogue rows when ranking produced nothing.
 
@@ -565,7 +784,10 @@ def _fallback_catalog(
         q = q.filter(Product.price <= max_price)
     if color:
         q = q.filter(Product.color == color)
-    rows = q.order_by(Product.id).limit(top_k).all()
+    rows = q.order_by(Product.id).all()
+    if room_size_m:
+        rows = [p for p in rows if fits_room(p, room_size_m)]
+    rows = rows[:top_k]
     if not rows:
         # Nothing matched the request. Returning an unrelated product here
         # would read as "here is your beige sofa" for a grey bed, so the

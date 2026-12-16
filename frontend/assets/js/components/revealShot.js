@@ -21,7 +21,8 @@ const KEY_STEP = 3;
 const KEY_PAGE = 12;
 
 export function initRevealShot(selector) {
-  const root = typeof selector === "string" ? document.querySelector(selector) : selector;
+  const root =
+    typeof selector === "string" ? document.querySelector(selector) : selector;
   if (!root || root.dataset.revealBound) return null;
   root.dataset.revealBound = "1";
 
@@ -69,7 +70,11 @@ export function initRevealShot(selector) {
     if (!dragging) return;
     dragging = false;
     root.classList.remove("is-dragging");
-    try { frame.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+    try {
+      frame.releasePointerCapture(event.pointerId);
+    } catch {
+      /* already released */
+    }
   };
   frame.addEventListener("pointerup", end);
   frame.addEventListener("pointercancel", end);
@@ -84,8 +89,12 @@ export function initRevealShot(selector) {
   });
 
   grip?.addEventListener("keydown", (event) => {
-    const step = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP,
-                   PageDown: -KEY_PAGE, PageUp: KEY_PAGE }[event.key];
+    const step = {
+      ArrowLeft: -KEY_STEP,
+      ArrowRight: KEY_STEP,
+      PageDown: -KEY_PAGE,
+      PageUp: KEY_PAGE,
+    }[event.key];
     if (step !== undefined) {
       event.preventDefault();
       stopHint();
@@ -105,10 +114,15 @@ export function initRevealShot(selector) {
   // stops at the first real interaction and never repeats — an animation
   // that keeps looping becomes something to ignore, or to be annoyed by.
   let hint = null;
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduced = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
 
   function stopHint() {
-    if (hint) { cancelAnimationFrame(hint); hint = null; }
+    if (hint) {
+      cancelAnimationFrame(hint);
+      hint = null;
+    }
   }
 
   function runHint() {
@@ -131,8 +145,11 @@ export function initRevealShot(selector) {
   // Only hint once the images are actually on screen and decoded, or the
   // sweep plays against an empty frame on a slow connection.
   const imgs = [...root.querySelectorAll("img")];
-  Promise.all(imgs.map((i) => (i.complete ? Promise.resolve() : i.decode().catch(() => {}))))
-    .then(() => setTimeout(runHint, 450));
+  Promise.all(
+    imgs.map((i) =>
+      i.complete ? Promise.resolve() : i.decode().catch(() => {}),
+    ),
+  ).then(() => setTimeout(runHint, 450));
 
   return { set: apply, stopHint };
 }

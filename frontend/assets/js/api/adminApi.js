@@ -13,11 +13,19 @@ import { apiFetch, ApiError } from "./apiClient.js?v=2";
 const TOKEN_KEY = "srm_admin_token";
 
 export function getToken() {
-  try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
+  try {
+    return sessionStorage.getItem(TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function clearToken() {
-  try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* nothing to clear */ }
+  try {
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* nothing to clear */
+  }
 }
 
 function authHeaders() {
@@ -33,7 +41,10 @@ function authHeaders() {
  */
 async function authed(url, options = {}) {
   try {
-    return await apiFetch(url, { ...options, headers: { ...authHeaders(), ...(options.headers || {}) } });
+    return await apiFetch(url, {
+      ...options,
+      headers: { ...authHeaders(), ...(options.headers || {}) },
+    });
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       clearToken();
@@ -49,15 +60,27 @@ export async function login(password) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ password }),
   });
-  try { sessionStorage.setItem(TOKEN_KEY, result.token); } catch { /* private mode */ }
+  try {
+    sessionStorage.setItem(TOKEN_KEY, result.token);
+  } catch {
+    /* private mode */
+  }
   return result;
 }
 
-export const fetchStats  = () => authed(ROUTES.adminStats);
+export const fetchStats = () => authed(ROUTES.adminStats);
 export const fetchOrders = (status) =>
-  authed(status ? `${ROUTES.adminOrders}?status=${encodeURIComponent(status)}` : ROUTES.adminOrders);
+  authed(
+    status
+      ? `${ROUTES.adminOrders}?status=${encodeURIComponent(status)}`
+      : ROUTES.adminOrders,
+  );
 export const fetchAdminProducts = (q) =>
-  authed(q ? `${ROUTES.adminProducts}?q=${encodeURIComponent(q)}` : ROUTES.adminProducts);
+  authed(
+    q
+      ? `${ROUTES.adminProducts}?q=${encodeURIComponent(q)}`
+      : ROUTES.adminProducts,
+  );
 
 /** Create a product. `form` is a FormData so an image file can ride along. */
 export const createProduct = (form) =>

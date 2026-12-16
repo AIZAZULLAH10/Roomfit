@@ -13,10 +13,12 @@ AI data (returned for frontend, not drawn on image):
   ScenePipeline: Step1(HF) → Step2(Groq) ║ Step3(Gemini)
 """
 
+import json
 import logging
 import time
 import uuid
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 import cv2
@@ -29,11 +31,11 @@ from app.services.image_validator import ImageValidator
 from app.services.aruco_detector import ArucoDetector, MarkerResult
 from app.services.scene_pipeline import ScenePipeline
 from app.services.object_detector import ObjectDetector
-from app.services.room_analyser import RoomAnalyser, RegionBox
+from app.services.room_analyser import RoomAnalyser, RegionBox, append_legend
 from app.services.room_style import analyze_room_style
 from app.services.scene_cache import SceneCache
 from app.cv import depth as depth_cv
-from app.cv import scene_parse
+from app.cv import room_objects, scene_elements, scene_parse
 from app.cv import free_space
 from app.cv.camera_pose import (
     CameraPoseEstimator,
@@ -81,6 +83,25 @@ class ProcessingResult:
     file_size_bytes: int
 
 
+def measurement_masks(regions, classical_placeable):
+    """(placeable_mask, floor_mask) that measurement reads for these regions.
+
+    The overlay is painted from `regions.floor_mask`, so the measurement uses
+    that same array — never a second mask that could drift from the picture.
+    When the model's floor was accepted it is also the placeable area (as
+    measurement always used); otherwise the classical placeable mask stands.
+    """
+    if regions is None:
+        return classical_placeable, None
+    if regions.floor_source == "segmentation" and regions.floor_mask is not None:
+        return regions.floor_mask, regions.floor_mask
+    placeable = getattr(regions, "placeable_mask", None)
+    if placeable is None:
+        masks = getattr(regions, "placeable_masks", None) or []
+        placeable = masks[0] if masks else classical_placeable
+    return placeable, regions.floor_mask
+
+
 class ImageProcessor:
     def __init__(
         self,
@@ -105,7 +126,7 @@ class ImageProcessor:
             marker_size_cm=marker_size_cm,
         )
         self._object_detector = ObjectDetector(model_name="yolov8n-seg.pt")
-        self._room_analyser   = RoomAnalyser()
+        self._room_analyser   = RoomAnalyser(max_zones=getattr(settings, "MAX_EMPTY_ZONES", 12))
         # Loads on first use, not here: the weights are a large download and
         # most of the pipeline runs fine without them.
         self._depth_estimator = depth_cv.DepthEstimator()
@@ -118,6 +139,36 @@ class ImageProcessor:
         self._upload_dir.mkdir(parents=True, exist_ok=True)
         self._processed_dir.mkdir(parents=True, exist_ok=True)
 
+    def preload_models(self) -> dict[str, float | None]:
+        """Load YOLO and SegFormer now and run each once on a blank frame.
+
+        Both load on first use, which made the first scan after every start
+        about three seconds slower than the rest. Seconds per model, or None
+        when one could not be loaded — a failure here is logged and ignored,
+        exactly as the same failure is during a scan, which then falls back
+        to the classical detectors.
+        """
+        import time
+
+        warm = np.full((360, 640, 3), 127, dtype=np.uint8)
+        timings: dict[str, float | None] = {}
+        for name, run in (
+            ("YOLO", lambda: self._object_detector.detect(warm)),
+            ("SegFormer", lambda: self._scene_parser.parse_scored(warm)),
+        ):
+            started = time.perf_counter()
+            try:
+                run()
+                loaded = (
+                    getattr(self._object_detector, "_model", None) is not None
+                    if name == "YOLO" else bool(self._scene_parser.id2label)
+                )
+                timings[name] = round(time.perf_counter() - started, 2) if loaded else None
+            except Exception as exc:
+                logger.warning("%s preload failed (non-fatal): %s", name, exc)
+                timings[name] = None
+        return timings
+
     # ── Main entry ────────────────────────────────────────────────────
 
     def process(
@@ -126,8 +177,23 @@ class ImageProcessor:
         subcategory: str | None = None,
         max_price: float | None = None,
         color: str | None = None,
+        room_size_m: tuple[float, float, float | None] | None = None,
+        room_unit: str = "m",
+        on_stage: Callable[[str], None] | None = None,
     ) -> ProcessingResult:
+        # `on_stage` is told each pipeline step as it starts (the scanner's
+        # progress bar, see services/scan_progress.py). A failing callback
+        # must never fail the scan.
+        def stage(name: str) -> None:
+            if on_stage is None:
+                return
+            try:
+                on_stage(name)
+            except Exception as exc:  # pragma: no cover - defensive
+                logger.warning("Progress callback failed (continuing): %s", exc)
+
         # 1. Validate
+        stage("validating")
         self._validator.validate(
             filename=filename, content_type=content_type, raw_bytes=raw_bytes,
         )
@@ -165,6 +231,7 @@ class ImageProcessor:
         clean_image = image.copy()
 
         # 4. ArUco markers
+        stage("detecting")
         marker_result = MarkerResult(found=False, count=0)
         try:
             image, marker_result = self._aruco_detector.detect(image)
@@ -188,18 +255,64 @@ class ImageProcessor:
         except Exception as exc:
             logger.warning("YOLO failed (continuing): %s", exc)
 
+        # 5b. Semantic scene parse. Run before the analyser so the overlay and
+        # the measurements below are both built from the same final masks:
+        # the model's labels are the primary source for floor, walls,
+        # windows, doors and existing furniture, with the classical detectors
+        # as the fallback when the parse is missing or not confident.
+        segmentation, seg_confidence = self._scene_parser.parse_scored(clean_image)
+        semantic = scene_elements.extract_elements(
+            segmentation, self._scene_parser.id2label, seg_confidence,
+        )
+        if not semantic.usable:
+            logger.info("Semantic elements unusable (%s); classical detection used.", semantic.reason)
+
         # 6. RoomAnalyser — floor/walls/placeable(GREEN)/blocked overlays
+        stage("mapping")
         regions = None
         try:
             annotated, regions = self._room_analyser.analyse(
                 clean_image, object_boxes, object_polygons=object_polygons,
+                semantic=semantic, object_labels=[o.label for o in yolo_objects],
             )
         except Exception as exc:
             logger.warning("RoomAnalyser failed (continuing): %s", exc)
             annotated = clean_image.copy()
 
+        # 6b. Existing objects. YOLO and the segmentation both found furniture; it
+        # used to be dropped once the floor mask was cut. Keep it, say which of it
+        # is physical (a floor obstacle) and which is a picture of an object, so the
+        # 3D room and the layout can respect it. Non-fatal: without it the scan
+        # behaves exactly as before.
+        image_quality = room_objects.assess_image_quality(clean_image.shape[1], clean_image.shape[0])
+        room_objs: list[dict] = []
+        object_kind_map = None
+        try:
+            floor_for_objects = getattr(regions, "floor_mask", None) if regions is not None else None
+            if floor_for_objects is None:
+                floor_for_objects = semantic.floor_mask
+            room_objs, object_kind_map = room_objects.detect_room_objects(
+                (clean_image.shape[1], clean_image.shape[0]),
+                semantic.items if semantic.usable else [],
+                yolo_objects,
+                picture_mask=room_objects.label_mask(
+                    segmentation, self._scene_parser.id2label, room_objects.PICTURE_LABELS),
+                floor_mask=floor_for_objects,
+                quality=image_quality,
+            )
+            logger.info("Room objects: %s", [(o["label"], o["kind"], o["confidence"]) for o in room_objs])
+        except Exception as exc:
+            logger.warning("Room objects failed (continuing): %s", exc)
+        if image_quality["status"] != "ok":
+            logger.warning("Image quality: %s", image_quality["message"])
+
         # 7. Draw YOLO boxes on top
         annotated = _draw_yolo_boxes(annotated, yolo_objects)
+        # The colour key sits below the photo, never over it.
+        annotated = append_legend(
+            annotated,
+            floor_estimated=regions is not None and regions.floor_estimated,
+        )
 
         # 8. Save processed (CV-annotated) image
         try:
@@ -216,33 +329,39 @@ class ImageProcessor:
         # 10. AI Scene Pipeline (data for frontend — does NOT overwrite CV image)
         scene_analysis = {"step1": {}, "step2": {}, "step3": {}, "items": [], "timings": {}}
         if self._scene_pipeline is not None:
+            ai_tmp = self._processed_dir / f"{upload_id}_ai_tmp{ext}"
             try:
-                ai_tmp = self._processed_dir / f"{upload_id}_ai_tmp{ext}"
                 scene_analysis = self._scene_pipeline.analyze(
                     image_path=str(ai_tmp),
                     resized_image_path=str(stage_path),
                 )
-                ai_tmp.unlink(missing_ok=True)
             except Exception as exc:
                 logger.warning("ScenePipeline failed (non-fatal): %s", exc)
+            finally:
+                # Removed on failure too, so a failed cloud step leaves no file.
+                ai_tmp.unlink(missing_ok=True)
 
         # 10b. Floor metrology first — fit checks need zone centimetres
         placeable_mask = None
         floor_mask = None
         marker_corners = None
         if regions is not None:
-            masks = getattr(regions, "placeable_masks", None) or []
-            placeable_mask = masks[0] if masks else None
+            # The whole open floor, not one zone of it: zones are rectangles
+            # cut from this mask, and free-space measurement needs all of it.
+            placeable_mask = getattr(regions, "placeable_mask", None)
+            if placeable_mask is None:
+                masks = getattr(regions, "placeable_masks", None) or []
+                placeable_mask = masks[0] if masks else None
             floor_mask = getattr(regions, "floor_mask", None)
         if marker_result.corners:
             marker_corners = marker_result.corners[0]
 
-        # 10b-bis. Semantic scene parsing, which answers "is this floor?"
-        # directly instead of inferring it from brightness or texture. The
-        # classical masks above stay as the fallback: they are what runs if
-        # the model is unavailable, and they are what this replaces when it
-        # is not.
-        segmentation = self._scene_parser.parse(clean_image)
+        # 10b-bis. Measurement masks. The overlay was painted from
+        # `regions.floor_mask`; measuring from anything else would let the
+        # picture and the numbers disagree, so the floor used below IS that
+        # mask. When the model's floor was accepted it is also the whole
+        # standable floor (what measurement always used); otherwise it is the
+        # classical floor, which may be an estimate and is flagged as one.
         contact_mask = None
         if segmentation is not None:
             contact_mask = self._scene_parser.contact_mask(segmentation)
@@ -251,23 +370,23 @@ class ImageProcessor:
                 # floor. That is a finding (nothing occupies it), not a
                 # missing measurement, so it must not read as "unknown".
                 contact_mask = np.zeros(segmentation.shape[:2], dtype=np.uint8)
-            standable = self._scene_parser.standable_mask(segmentation)
-            if standable is not None and standable.any():
-                logger.info(
-                    "Scene parse: %s",
-                    ", ".join(
-                        f"{name} {pct * 100:.0f}%"
-                        for name, pct in self._scene_parser.summary(segmentation)
-                    ),
-                )
-                logger.info(
-                    "Scene parse: standable floor %.1f%% of frame (was %.1f%% from CV).",
-                    float((standable > 0).mean()) * 100.0,
-                    float((placeable_mask > 0).mean()) * 100.0
-                    if placeable_mask is not None else 0.0,
-                )
-                placeable_mask = standable
-                floor_mask = standable
+        if regions is not None and regions.floor_source == "segmentation":
+            logger.info(
+                "Scene parse: %s",
+                ", ".join(
+                    f"{name} {pct * 100:.0f}%"
+                    for name, pct in self._scene_parser.summary(segmentation)
+                ),
+            )
+            logger.info(
+                "Scene parse: standable floor %.1f%% of frame (open zones %.1f%%).",
+                float((regions.floor_mask > 0).mean()) * 100.0,
+                float((placeable_mask > 0).mean()) * 100.0
+                if placeable_mask is not None else 0.0,
+            )
+            placeable_mask, floor_mask = measurement_masks(regions, placeable_mask)
+        elif regions is not None and regions.floor_source == "estimated":
+            logger.warning("Floor not detected: measurements use an ESTIMATED floor region.")
 
         room_space = None
         if self._floor_metrology is not None:
@@ -351,6 +470,8 @@ class ImageProcessor:
         # objects already assumed a height, so it cannot also measure one.
         object_dicts = [o.to_dict() for o in yolo_objects]
         horizon_row = estimate_horizon_from_lines(clean_image)
+        # Kept with the scan so the 3D view knows how far to trust the horizon.
+        horizon_source = "lines" if horizon_row is not None else "objects"
         camera_height = None
         if horizon_row is not None:
             camera_height = estimate_camera_height(object_dicts, horizon_row)
@@ -363,7 +484,7 @@ class ImageProcessor:
         # The lens is per photo: read from EXIF when the phone recorded it,
         # otherwise assumed across the long side so portrait shots are not
         # treated as wide-angle. Everything metric below depends on it.
-        hfov_deg, _ = lens_hfov_deg(raw_bytes, (ih, iw))
+        hfov_deg, lens_source = lens_hfov_deg(raw_bytes, (ih, iw))
         pose_estimator = self._camera_pose_estimator.with_hfov(hfov_deg)
 
         pose = None
@@ -409,6 +530,7 @@ class ImageProcessor:
                 pose = refined
 
         # 10c. CLIP ranking, then keep items that physically fit the empty floor
+        stage("recommending")
         # Colour and lighting of the surfaces the furniture will sit against.
         room_style = analyze_room_style(
             clean_image,
@@ -435,6 +557,7 @@ class ImageProcessor:
                     top_k=32, category=category, diverse=False,
                     subcategory=subcategory, max_price=max_price,
                     color=color,
+                    room_size_m=room_size_m,
                     room_style=room_style,
                     zone_area_cm2=zone_area_cm2,
                     zone_aspect=zone_aspect,
@@ -516,6 +639,10 @@ class ImageProcessor:
         # metres nearer than the spot it is standing on.
         occlusion_path = None
         if free_area is not None:
+            # Depth is part of preparing the results, not of choosing
+            # furniture: say so, so the progress bar leaves "recommending"
+            # before this step instead of sitting on it.
+            stage("finishing")
             disparity = self._depth_estimator.disparity(clean_image)
             if disparity is not None:
                 # Kept so the layer can be recut if the shopper moves the piece.
@@ -536,7 +663,9 @@ class ImageProcessor:
         # Debug overlay: the solved floor as a 1 m grid. Without a marker the
         # pose rests on assumptions, and a wrong floor plane is invisible in
         # the final render — this makes it checkable at a glance.
-        debug_name = f"{upload_id}_floor{ext}"
+        # "_floorgrid": "_floor.jpg" is the 3D room's floor texture
+        # (room_3d_service), which overwrote this image once the room was built.
+        debug_name = f"{upload_id}_floorgrid{ext}"
         try:
             cv2.imwrite(
                 str(self._processed_dir / debug_name),
@@ -561,13 +690,40 @@ class ImageProcessor:
         scene_analysis["room_space"] = room_space
         scene_analysis["camera_pose"] = camera_pose
         scene_analysis["room_style"] = room_style.to_dict()
+        scene_analysis["image_quality"] = image_quality
+        scene_analysis["objects"] = [
+            {k: o[k] for k in ("id", "label", "kind", "confidence", "box")} for o in room_objs]
         scene_analysis["free_space"] = free_area.to_dict() if free_area else None
         scene_analysis["placement"] = placement
+        if room_size_m:
+            # Echoed back so the result can name the room the shopper measured,
+            # in the unit they used; geometry stays in metres throughout.
+            rec_report["room_size"] = {
+                "width_m": room_size_m[0], "length_m": room_size_m[1],
+                "height_m": room_size_m[2], "unit": room_unit,
+            }
         scene_analysis["recommendation_filter"] = rec_report
         scene_analysis["occlusion_url"] = occlusion_path
         scene_analysis["floor_debug_url"] = debug_path
         if regions:
-            scene_analysis["zones"] = regions.summary()
+            scene_analysis["regions"] = regions.summary()
+            scene_analysis["regions"]["segmentation"] = {
+                "usable": semantic.usable,
+                "reason": semantic.reason,
+                "mean_confidence": semantic.mean_confidence,
+            }
+            # Every empty zone, largest first, with its stable id. Staging
+            # above still stands the piece in the largest; the 3D room view
+            # re-measures all of them in metres.
+            scene_analysis["zones"] = pixel_zones(regions.placeable_spaces, clean_image.shape[:2])
+
+        # Kept for the 3D room view (room_3d_service), which re-reads the
+        # scan after the shopper enters the room's dimensions.
+        self._save_scan_meta(
+            upload_id, clean_image, regions, placeable_mask, marker_corners,
+            horizon_row, hfov_deg, lens_source=lens_source, horizon_source=horizon_source,
+            objects=room_objs, object_kind_map=object_kind_map, image_quality=image_quality,
+        )
 
         # 12. Cleanup
         try:
@@ -591,6 +747,70 @@ class ImageProcessor:
             scene_analysis=scene_analysis,
             file_size_bytes=len(raw_bytes),
         )
+
+    # ── Scan metadata for the 3D room view ────────────────────────────
+
+    def _save_scan_meta(
+        self,
+        upload_id: str,
+        image_bgr: np.ndarray,
+        regions,
+        free_mask: np.ndarray | None,
+        marker_corners,
+        horizon_row: float | None,
+        hfov_deg: float,
+        lens_source: str | None = None,
+        horizon_source: str | None = None,
+        objects: list[dict] | None = None,
+        object_kind_map: np.ndarray | None = None,
+        image_quality: dict | None = None,
+    ) -> None:
+        """Write what the 3D room view needs, so it never re-runs the pipeline.
+
+        Two files in the processed folder: `{id}_free.png` (the open-floor
+        mask the zones were measured from) and `{id}_scan.json` (detected
+        openings, the analysed frame's size, marker corners and lens). Both
+        are in the analysed image's pixels. Non-fatal: without them the 3D
+        view still builds the room, just with no zones or openings.
+        """
+        ih, iw = image_bgr.shape[:2]
+        try:
+            if free_mask is not None:
+                cv2.imwrite(str(self._processed_dir / f"{upload_id}_free.png"), free_mask)
+            meta = {
+                "image_size": [int(iw), int(ih)],
+                "hfov_deg": float(hfov_deg),
+                # "exif" = read from the photo, "default" = assumed. Never guessed
+                # from the number: 65.0 is also a real lens.
+                "lens_source": lens_source,
+                "horizon_source": horizon_source,
+                "horizon_row": float(horizon_row) if horizon_row is not None else None,
+                "marker_corners": (
+                    [[float(x), float(y)] for x, y in marker_corners]
+                    if marker_corners is not None else None
+                ),
+                "marker_size_cm": float(getattr(self._settings, "MARKER_SIZE_CM", 20.0)),
+                "floor": regions.floor.to_dict() if regions is not None and regions.floor else None,
+                "floor_source": regions.floor_source if regions is not None else None,
+                "walls": [b.to_dict() for b in regions.walls] if regions is not None else [],
+                "doors": [b.to_dict() for b in regions.doors] if regions is not None else [],
+                "windows": [b.to_dict() for b in regions.windows] if regions is not None else [],
+                # Doubted candidates: reported with their source, never drawn as openings.
+                "uncertain_doors": [b.to_dict() for b in regions.uncertain_doors] if regions is not None else [],
+                "uncertain_windows": [b.to_dict() for b in regions.uncertain_windows] if regions is not None else [],
+                "zones": pixel_zones(regions.placeable_spaces, (ih, iw)) if regions is not None else [],
+                # Existing objects (see cv/room_objects.py), in the same pixels, plus how
+                # far the photo's size can be trusted. Absent in scans made before they
+                # were kept; readers treat a missing key as "none recorded".
+                "objects": list(objects or []),
+                "image_quality": image_quality,
+            }
+            if object_kind_map is not None and object_kind_map.any():
+                cv2.imwrite(str(self._processed_dir / f"{upload_id}_objects.png"), object_kind_map)
+            (self._processed_dir / f"{upload_id}_scan.json").write_text(
+                json.dumps(meta), encoding="utf-8")
+        except Exception as exc:
+            logger.warning("Scan metadata not saved (non-fatal): %s", exc)
 
     # ── Occlusion ─────────────────────────────────────────────────────
 
@@ -708,3 +928,35 @@ def _draw_yolo_boxes(image: np.ndarray, objects) -> np.ndarray:
         cv2.putText(image, label, (lx + 2, ly), FONT, scale, (255, 255, 255), 2, cv2.LINE_AA)
 
     return image
+
+
+# ── Empty zones in image pixels ───────────────────────────────────────────
+
+#: Heuristic trust in a pixel zone by how it was found. Clear floor that
+#: passed the edge, occupancy and blocked tests is better evidence than bare
+#: floor minus the objects YOLO could name (COCO has no rug or coffee table).
+ZONE_METHOD_CONFIDENCE = {"strict": 0.6, "fallback": 0.3}
+
+
+def pixel_zones(boxes, image_hw: tuple[int, int]) -> list[dict]:
+    """Every empty zone as the scan found it, largest first.
+
+    Units are the analysed image's pixels (`units: "px"`); `area_frac` is the
+    share of the frame, which is not floor area (perspective shrinks far
+    floor). Metric sizes come from the 3D room view once the room's size is
+    known, so `dims_status` is "estimated" here.
+    """
+    h, w = image_hw
+    frame = float(max(h * w, 1))
+    return [
+        {
+            **box.to_dict(),
+            "area_px": int(box.area),
+            "area_frac": round(box.area / frame, 4),
+            "confidence": ZONE_METHOD_CONFIDENCE.get(getattr(box, "method", None), 0.4),
+            "source": "auto",
+            "units": "px",
+            "dims_status": "estimated",
+        }
+        for box in boxes
+    ]

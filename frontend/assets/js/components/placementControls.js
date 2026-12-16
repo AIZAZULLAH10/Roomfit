@@ -55,9 +55,16 @@ const MODES = new Set(["rotate", "move"]);
  * @returns {object|null}
  */
 export function bindPlacementControls({
-  stageEl, stage, frame, homePct, buttons,
-  onModeChange = () => {}, onChange = () => {}, onMoveStart = () => {},
-  onMoved = () => {}, onBlocked = () => {},
+  stageEl,
+  stage,
+  frame,
+  homePct,
+  buttons,
+  onModeChange = () => {},
+  onChange = () => {},
+  onMoveStart = () => {},
+  onMoved = () => {},
+  onBlocked = () => {},
 }) {
   const { width: imageW, height: imageH } = frame.imageSize;
   const homePoint = frame.toFloor(homePct[0] * imageW, homePct[1] * imageH);
@@ -85,7 +92,13 @@ export function bindPlacementControls({
   // ── State ───────────────────────────────────────────────────────────
 
   function fitsAt(s) {
-    return frame.footprintIsFree(s.x, s.z, footprint.width, footprint.depth, s.yaw);
+    return frame.footprintIsFree(
+      s.x,
+      s.z,
+      footprint.width,
+      footprint.depth,
+      s.yaw,
+    );
   }
 
   function render(animate = false) {
@@ -101,7 +114,8 @@ export function bindPlacementControls({
     );
     onChange({
       fitsHere: fitsAt(state),
-      changed: state.x !== home.x || state.z !== home.z || state.yaw !== home.yaw,
+      changed:
+        state.x !== home.x || state.z !== home.z || state.yaw !== home.yaw,
     });
   }
 
@@ -128,12 +142,14 @@ export function bindPlacementControls({
   function moveTowards(x, z) {
     const candidates = [
       { ...state, x, z },
-      { ...state, x },          // slide along an obstacle ahead or behind
-      { ...state, z },          // slide along an obstacle to one side
+      { ...state, x }, // slide along an obstacle ahead or behind
+      { ...state, z }, // slide along an obstacle to one side
     ];
     const next = candidates.find(fitsAt);
     if (!next) {
-      notifyBlocked("That spot is taken — the piece stays clear of everything in the room.");
+      notifyBlocked(
+        "That spot is taken — the piece stays clear of everything in the room.",
+      );
       return;
     }
     if (next.x === state.x && next.z === state.z) return;
@@ -186,18 +202,30 @@ export function bindPlacementControls({
     if (mode === "off" || e.button !== 0) return;
     if (mode === "move") {
       if (!fitsAt(state)) {
-        notifyBlocked("This piece is larger than the free floor here — turn it until it fits, then move it.");
+        notifyBlocked(
+          "This piece is larger than the free floor here — turn it until it fits, then move it.",
+        );
         return;
       }
       const grabbed = floorUnderPointer(e);
       if (!grabbed) return;
       // Keep the offset between pointer and piece, so it does not jump to
       // the pointer the moment it is touched.
-      drag = { mode, dx: state.x - grabbed.x, dz: state.z - grabbed.z, from: { ...state } };
+      drag = {
+        mode,
+        dx: state.x - grabbed.x,
+        dz: state.z - grabbed.z,
+        from: { ...state },
+      };
       onMoveStart();
     } else {
       const rect = stageEl.getBoundingClientRect();
-      drag = { mode, startX: e.clientX, startYaw: state.yaw, width: rect.width || 1 };
+      drag = {
+        mode,
+        startX: e.clientX,
+        startYaw: state.yaw,
+        width: rect.width || 1,
+      };
     }
     e.preventDefault();
     stageEl.setPointerCapture?.(e.pointerId);
@@ -217,7 +245,8 @@ export function bindPlacementControls({
     pendingEvent = null;
     if (!drag || !e) return;
     if (drag.mode === "rotate") {
-      const turned = ((e.clientX - drag.startX) / drag.width) * DEGREES_PER_STAGE_WIDTH;
+      const turned =
+        ((e.clientX - drag.startX) / drag.width) * DEGREES_PER_STAGE_WIDTH;
       turnTo(drag.startYaw + turned, false);
     } else {
       const point = floorUnderPointer(e);
@@ -237,7 +266,7 @@ export function bindPlacementControls({
     stageEl.classList.remove("is-dragging");
     if (finished.mode === "move") {
       if (finished.from.x !== state.x || finished.from.z !== state.z) settle();
-      else onMoved(null);    // touched but not moved: nothing to recompute
+      else onMoved(null); // touched but not moved: nothing to recompute
     }
   }
 
@@ -255,7 +284,8 @@ export function bindPlacementControls({
     setProduct(product) {
       const width = Number(product?.width_cm) / 100;
       const depth = Number(product?.depth_cm) / 100;
-      footprint = width > 0 && depth > 0 ? { width, depth } : square(UNKNOWN_FOOTPRINT_M);
+      footprint =
+        width > 0 && depth > 0 ? { width, depth } : square(UNKNOWN_FOOTPRINT_M);
       state = { ...home };
       render(false);
     },

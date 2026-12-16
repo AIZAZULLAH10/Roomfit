@@ -16,14 +16,19 @@ are the geometric base for later furniture recommendations.
 
 import logging
 from dataclasses import dataclass, field
+from typing import Final
 
 import cv2
 import numpy as np
+
+from app.cv.scene_elements import merge_furniture
+from app.cv.zones import MAX_ZONES, downsample_mask, split_rectangles
 
 logger = logging.getLogger(__name__)
 
 # ── Overlay colours (BGR) ──────────────────────────────────────────────────
 CLR_FLOOR     = (144, 238, 144)   # light green
+CLR_FLOOR_ESTIMATED = (0, 165, 255)  # orange: a guess, not a detection
 CLR_WALL      = (255,   0,   0)   # blue
 CLR_WINDOW    = (  0, 255, 255)   # yellow
 CLR_DOOR      = (  0,   0, 255)   # red (blocked)
@@ -48,9 +53,32 @@ class RegionBox:
     y: int
     w: int
     h: int
+    #: Stable zone id ("Z1", "Z2", ...) for placeable spaces; None elsewhere.
+    id: str | None = None
+    #: For placeable spaces: "strict" (clear floor that passed every test) or
+    #: "fallback" (bare floor minus named objects, used when none did).
+    method: str | None = None
+    #: What the region is called, for furniture ("Couch", "wardrobe").
+    label: str | None = None
+    #: Which detector found it: "segmentation", "classical", "yolo" ...
+    source: str | None = None
+    #: 0..1 trust in a window or door. From the segmentation model's own
+    #: per-pixel probability for "segmentation"; for "classical" a fixed ordinal
+    #: that never exceeds `CLASSICAL_WINDOW_CONFIDENCE`'s top (brightness and
+    #: shape are weak evidence). None where it does not apply.
+    confidence: float | None = None
 
     def to_dict(self):
-        return {"x": self.x, "y": self.y, "w": self.w, "h": self.h}
+        out = {"x": self.x, "y": self.y, "w": self.w, "h": self.h}
+        if self.id is not None:
+            out["id"] = self.id
+        if self.label is not None:
+            out["label"] = self.label
+        if self.source is not None:
+            out["source"] = self.source
+        if self.confidence is not None:
+            out["confidence"] = round(float(self.confidence), 2)
+        return out
 
     @property
     def area(self):
@@ -67,15 +95,44 @@ class RoomRegions:
     walls:            list[RegionBox]  = field(default_factory=list)
     windows:          list[RegionBox]  = field(default_factory=list)
     doors:            list[RegionBox]  = field(default_factory=list)
+    #: Candidates that failed a cross-check (a "window" that is wall, a "door"
+    #: that is not door-shaped): reported, never made into an opening.
+    uncertain_windows: list[RegionBox] = field(default_factory=list)
+    uncertain_doors:   list[RegionBox] = field(default_factory=list)
     placeable_spaces: list[RegionBox]  = field(default_factory=list)
     blocked_zones:    list[RegionBox]  = field(default_factory=list)
     # Pixel masks (not serialised in summary()) — used by FloorMetrology.
     floor_mask:       object | None    = None
     placeable_masks:  list             = field(default_factory=list)
+    # All open floor as one mask, before it was split into zones. Free-space
+    # measurement wants the whole area, not one rectangle of it.
+    placeable_mask:   object | None    = None
+    #: Where the floor came from: "segmentation" (the model labelled it),
+    #: "classical" (colour-grown from the bottom strip) or "estimated" (nothing
+    #: was found, so a bottom-of-frame rectangle stands in). Only the first two
+    #: are detections; "estimated" is a guess and is reported as one.
+    floor_source:     str              = "classical"
+    #: Which detector each element came from, e.g. {"windows": "segmentation"}.
+    sources:          dict             = field(default_factory=dict)
+    #: Existing furniture from YOLO and the segmentation, one entry per object.
+    furniture:        list             = field(default_factory=list)
+    #: The masks the overlay was painted from; measurement reads the same ones.
+    window_mask:      object | None    = None
+    door_mask:        object | None    = None
+    wall_mask:        object | None    = None
+    furniture_mask:   object | None    = None
+
+    @property
+    def floor_estimated(self) -> bool:
+        return self.floor_source == "estimated"
 
     def summary(self):
         return {
-            "floor_detected":        self.floor is not None,
+            "floor_detected":        self.floor is not None and not self.floor_estimated,
+            "floor_estimated":       self.floor_estimated,
+            "floor_source":          self.floor_source,
+            "sources":               dict(self.sources),
+            "furniture":             list(self.furniture),
             "wall_count":            len(self.walls),
             "window_count":          len(self.windows),
             "door_count":            len(self.doors),
@@ -85,6 +142,8 @@ class RoomRegions:
             "walls":                 [r.to_dict() for r in self.walls],
             "windows":               [r.to_dict() for r in self.windows],
             "doors":                 [r.to_dict() for r in self.doors],
+            "uncertain_windows":     [r.to_dict() for r in self.uncertain_windows],
+            "uncertain_doors":       [r.to_dict() for r in self.uncertain_doors],
             "placeable_spaces":      [r.to_dict() for r in self.placeable_spaces],
             "blocked_zones":         [r.to_dict() for r in self.blocked_zones],
         }
@@ -96,11 +155,18 @@ class RoomAnalyser:
     Single responsibility: detection + drawing only.
     """
 
+    def __init__(self, max_zones: int = MAX_ZONES) -> None:
+        #: Configurable cap (Settings.MAX_EMPTY_ZONES); every zone that passes
+        #: the size thresholds is kept up to it.
+        self._max_zones = max(1, int(max_zones))
+
     def analyse(
         self,
         image: np.ndarray,
         object_boxes: list[RegionBox] | None = None,
         object_polygons: list | None = None,
+        semantic=None,
+        object_labels: list[str] | None = None,
     ) -> tuple[np.ndarray, RoomRegions]:
         """Detect room regions.
 
@@ -109,30 +175,164 @@ class RoomAnalyser:
         what floor is occupied: a box around an armchair claims the floor at
         its corners too, which is exactly the floor something else could
         stand on.
+
+        `semantic` is a `scene_elements.SemanticElements` read from the
+        SegFormer label map. When it is usable it is the primary source for
+        floor, walls, windows, doors and existing furniture, and the classical
+        detectors below run only where it found nothing (or is unusable). The
+        overlay is painted from the same masks the measurements read.
         """
         h, w    = image.shape[:2]
         annotated = image.copy()
         regions   = RoomRegions()
         object_boxes = object_boxes or []
 
-        floor_mask, floor_box      = self._detect_floor(image, h, w)
-        wall_masks, wall_boxes     = self._detect_walls(image, h, w, floor_box)
-        window_masks, window_boxes = self._detect_windows(image, h, w)
-        door_masks, door_boxes     = self._detect_doors(image, h, w, wall_boxes, floor_box)
+        sem = semantic if (semantic is not None and getattr(semantic, "usable", False)) else None
+        sources: dict[str, str] = {}
+
+        # Floor. The model's own floor when it is believable; otherwise the
+        # classical colour-growing; otherwise a rectangle that is *labelled*
+        # as an estimate everywhere it is reported.
+        if sem is not None and sem.floor_ok:
+            floor_mask = sem.floor_mask
+            floor_box = _mask_box(floor_mask)
+            floor_source = "segmentation"
+        else:
+            floor_mask, floor_box, floor_source = self._detect_floor_sourced(image, h, w)
+        sources["floor"] = floor_source
+
+        # Walls
+        wall_masks, wall_boxes = [], []
+        if sem is not None and sem.walls:
+            wall_masks = [b.mask for b in sem.walls]
+            wall_boxes = [RegionBox(b.x, b.y, b.w, b.h, label="wall", source="segmentation")
+                          for b in sem.walls]
+            sources["walls"] = "segmentation"
+        else:
+            wall_masks, wall_boxes = self._detect_walls(image, h, w, floor_box)
+            sources["walls"] = "classical"
+
+        # Windows
+        uncertain_windows: list[RegionBox] = []
+        wall_union = None
+        if sem is not None and sem.walls:
+            wall_union = np.zeros((h, w), dtype=np.uint8)
+            for b in sem.walls:
+                if b.mask is not None and b.mask.shape == (h, w):
+                    wall_union[b.mask > 0] = 1
+        if sem is not None and sem.windows:
+            window_masks = [b.mask for b in sem.windows]
+            window_boxes = [RegionBox(b.x, b.y, b.w, b.h, label="window", source="segmentation",
+                                      confidence=b.confidence)
+                            for b in sem.windows]
+            sources["windows"] = "segmentation"
+        else:
+            window_masks, window_boxes = self._detect_windows(image, h, w)
+            # Tall glazing the strict rules above miss (floor-length or arched
+            # windows split into panes by dark bars), added alongside them.
+            for box in glazing_windows(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), window_boxes):
+                mask = np.zeros((h, w), dtype=np.uint8)
+                mask[box.y:box.y + box.h, box.x:box.x + box.w] = 255
+                window_masks.append(mask)
+                window_boxes.append(box)
+            for b in window_boxes:
+                b.source = "classical"
+            # Brightness alone made a lit wall or a poster a "window". Where the
+            # segmentation says the candidate is wall, it is not glass.
+            window_masks, window_boxes, uncertain_windows = vet_classical_windows(
+                window_masks, window_boxes, wall_union)
+            sources["windows"] = "classical"
+
+        # Doors
+        uncertain_doors: list[RegionBox] = []
+        if sem is not None and sem.doors:
+            door_masks = [b.mask for b in sem.doors]
+            door_boxes = [RegionBox(b.x, b.y, b.w, b.h, label="door", source="segmentation",
+                                    confidence=b.confidence)
+                          for b in sem.doors]
+            # A label the model is not sure of stands only if the edge-based
+            # detector finds a door there too: two weak sources agreeing is
+            # evidence, one weak source is a guess.
+            weak = [i for i, b in enumerate(door_boxes) if (b.confidence or 0.0) < DOOR_SOLO_CONFIDENCE]
+            if weak:
+                _, corroboration = self._detect_doors(image, h, w, wall_boxes, floor_box)
+                dropped = [i for i in weak
+                           if not any(_box_iou(door_boxes[i], c) >= DOOR_AGREE_IOU for c in corroboration)]
+                uncertain_doors += [door_boxes[i] for i in dropped]
+                door_masks = [m for i, m in enumerate(door_masks) if i not in dropped]
+                door_boxes = [b for i, b in enumerate(door_boxes) if i not in dropped]
+            sources["doors"] = "segmentation"
+        else:
+            door_masks, door_boxes = self._detect_doors(image, h, w, wall_boxes, floor_box)
+            # The wall between two windows is framed by their edges and reads
+            # as a door panel; a doorway is not squeezed between two windows.
+            kept = [i for i, d in enumerate(door_boxes) if not door_between_windows(d, window_boxes, w)]
+            if sem is not None and sem.not_door_mask is not None:
+                # The model says this is furniture, a mirror or a picture.
+                kept = [i for i in kept if not _mostly_covered(door_boxes[i], sem.not_door_mask)]
+            door_masks = [door_masks[i] for i in kept]
+            door_boxes = [door_boxes[i] for i in kept]
+            for b in door_boxes:
+                b.source = "classical"
+                b.confidence = CLASSICAL_DOOR_CONFIDENCE
+            if sem is not None:
+                # The segmentation parsed this photo and found no door it believes.
+                # Edge-based doors are the detector most fooled by panelling, lamps
+                # and cabinets, so one stands only where the model's own (doubtful)
+                # door label overlaps it. The rest are reported, not drawn.
+                labelled = [RegionBox(u.x, u.y, u.w, u.h) for u in getattr(sem, "uncertain_doors", [])]
+                agreed = [i for i, d in enumerate(door_boxes)
+                          if any(_box_iou(d, u) >= DOOR_AGREE_IOU for u in labelled)]
+                uncertain_doors += [d for i, d in enumerate(door_boxes) if i not in agreed]
+                door_masks = [door_masks[i] for i in agreed]
+                door_boxes = [door_boxes[i] for i in agreed]
+            sources["doors"] = "classical"
+        if sem is not None:
+            # Door-labelled regions that were not door-shaped or did not reach the floor.
+            uncertain_doors += [
+                RegionBox(b.x, b.y, b.w, b.h, label="door", source="segmentation", confidence=b.confidence)
+                for b in getattr(sem, "uncertain_doors", [])]
 
         # Structural cleanup: a wall must not be mostly a door or window
-        wall_masks, wall_boxes = self._subtract_overlaps(
-            wall_masks, wall_boxes, door_boxes + window_boxes, iou_limit=0.35
-        )
+        if sources["walls"] == "classical":
+            wall_masks, wall_boxes = self._subtract_overlaps(
+                wall_masks, wall_boxes, door_boxes + window_boxes, iou_limit=0.35
+            )
+            for b in wall_boxes:
+                b.source = "classical"
+
+        # Existing furniture: YOLO names what COCO knows; the segmentation adds
+        # what it does not (wardrobe, bookcase, cabinet, rug-side tables).
+        furniture_mask = None
+        furniture: list[dict] = []
+        if sem is not None:
+            labels = list(object_labels or [])
+            yolo = [
+                (labels[i] if i < len(labels) else "object", (b.x, b.y, b.w, b.h))
+                for i, b in enumerate(object_boxes)
+            ]
+            furniture = merge_furniture(sem.items, yolo)
+            furniture_mask = sem.item_mask((h, w))
+            sources["furniture"] = "yolo+segmentation"
+        else:
+            labels = list(object_labels or [])
+            furniture = [
+                {"label": labels[i] if i < len(labels) else "object",
+                 "x": b.x, "y": b.y, "w": b.w, "h": b.h, "source": "yolo"}
+                for i, b in enumerate(object_boxes)
+            ]
+            sources["furniture"] = "yolo"
+
         block_masks, block_boxes   = self._detect_blocked(h, w, window_boxes, door_boxes, object_boxes, floor_box)
-        place_masks, place_boxes   = self._detect_placeable(
+        place_masks, place_boxes, open_mask = self._detect_placeable(
             image, h, w, floor_mask, block_boxes, object_boxes=object_boxes,
-            object_polygons=object_polygons,
+            object_polygons=object_polygons, extra_occupied=furniture_mask,
         )
 
         # Paint overlays bottom-up
         if floor_mask is not None:
-            annotated = _paint_mask(annotated, floor_mask, CLR_FLOOR, ALPHA_FLOOR)
+            floor_colour = CLR_FLOOR_ESTIMATED if floor_source == "estimated" else CLR_FLOOR
+            annotated = _paint_mask(annotated, floor_mask, floor_colour, ALPHA_FLOOR)
         for m in wall_masks:
             annotated = _paint_mask(annotated, m, CLR_WALL, ALPHA_WALL)
         for m in door_masks:
@@ -146,7 +346,12 @@ class RoomAnalyser:
 
         # Draw boxes + labels
         if floor_box:
-            _draw_label_safe(annotated, floor_box, CLR_FLOOR, "Floor", h, w, at_corner=True)
+            if floor_source == "estimated":
+                # Drawn as a guess: orange, and named as one.
+                _draw_label_safe(annotated, floor_box, CLR_FLOOR_ESTIMATED,
+                                 "Floor (estimated)", h, w, at_corner=True)
+            else:
+                _draw_label_safe(annotated, floor_box, CLR_FLOOR, "Floor", h, w, at_corner=True)
         for box in wall_boxes:
             _draw_box(annotated, box, CLR_WALL, thickness=2)
             _draw_label_safe(annotated, box, CLR_WALL, "Wall", h, w, at_corner=True)
@@ -164,27 +369,36 @@ class RoomAnalyser:
             annotated = cv2.addWeighted(overlay, ALPHA_PLACEABLE, annotated, 1 - ALPHA_PLACEABLE, 0)
             # Draw green contour border
             cv2.drawContours(annotated, contours, -1, CLR_PLACEABLE, 2, cv2.LINE_AA)
-            # Label only the largest zone
-            if idx == 0:
-                _draw_label_safe(annotated, box, CLR_PLACEABLE, "Furniture here", h, w, at_center=True)
+            # Every zone is labelled: a shopper comparing spaces needs to
+            # know which is which, and the numbers match the 3D room view.
+            _draw_label_safe(annotated, box, CLR_PLACEABLE, f"Zone {idx + 1}", h, w, at_center=True)
         for box in block_boxes:
             _draw_box(annotated, box, CLR_BLOCKED, thickness=2)
             _draw_label_safe(annotated, box, CLR_BLOCKED, "Blocked zone", h, w, at_corner=True)
 
-        annotated = _draw_legend(annotated)
 
+        regions.floor_source     = floor_source
+        regions.sources          = sources
+        regions.furniture        = furniture
+        regions.furniture_mask   = furniture_mask
+        regions.window_mask      = _union(window_masks, h, w)
+        regions.door_mask        = _union(door_masks, h, w)
+        regions.wall_mask        = _union(wall_masks, h, w)
         regions.floor            = floor_box
         regions.walls            = wall_boxes
         regions.windows          = window_boxes
         regions.doors            = door_boxes
+        regions.uncertain_windows = uncertain_windows
+        regions.uncertain_doors   = uncertain_doors
         regions.placeable_spaces = place_boxes
         regions.blocked_zones    = block_boxes
         regions.floor_mask       = floor_mask
         regions.placeable_masks  = place_masks
+        regions.placeable_mask   = open_mask
 
         logger.info(
             "Room analysis: floor=%s walls=%d windows=%d doors=%d placeable=%d blocked=%d",
-            "yes" if floor_box else "no",
+            floor_source if floor_box else "no",
             len(wall_boxes), len(window_boxes), len(door_boxes), len(place_boxes), len(block_boxes),
         )
         return annotated, regions
@@ -193,6 +407,16 @@ class RoomAnalyser:
     #  1. FLOOR — homogeneous region in bottom half
     # ══════════════════════════════════════════════════════════════════
     def _detect_floor(self, image, h, w):
+        mask, box, _ = self._detect_floor_sourced(image, h, w)
+        return mask, box
+
+    def _detect_floor_sourced(self, image, h, w):
+        """Classical floor plus where it came from.
+
+        Returns (mask, box, source). `source` is "classical" when a floor
+        region was grown from the bottom strip, and "estimated" when none
+        was found and the bottom of the frame stands in for one.
+        """
         # Floor must be a bottom-connected surface. Use the bottom strip as
         # the colour seed, then keep only lower-image components touching bottom.
         # A valid floor must be bottom-connected. Keep the search in the lower
@@ -235,7 +459,7 @@ class RoomAnalyser:
             fallback_y = int(h * 0.62)
             mask = np.zeros((h, w), dtype=np.uint8)
             mask[fallback_y:, :] = 255
-            return mask, RegionBox(0, fallback_y, w, h - fallback_y)
+            return mask, RegionBox(0, fallback_y, w, h - fallback_y, source="estimated"), "estimated"
 
         roi_mask = (labels == best_lbl).astype(np.uint8) * 255
         full     = np.zeros((h, w), dtype=np.uint8)
@@ -257,11 +481,11 @@ class RoomAnalyser:
         if len(xs) == 0:
             fallback_y = int(h * 0.62)
             full[fallback_y:, :] = 255
-            return full, RegionBox(0, fallback_y, w, h - fallback_y)
+            return full, RegionBox(0, fallback_y, w, h - fallback_y, source="estimated"), "estimated"
 
         x0, x1 = int(xs.min()), int(xs.max())
         y0 = max(int(ys.min()), floor_min_y)
-        return full, RegionBox(x0, y0, x1 - x0 + 1, h - y0)
+        return full, RegionBox(x0, y0, x1 - x0 + 1, h - y0, source="classical"), "classical"
 
     # ══════════════════════════════════════════════════════════════════
     #  2. WALLS — STRICT: large low-texture planes ABOVE the floor
@@ -525,9 +749,9 @@ class RoomAnalyser:
     #  excludes those cells from placeable zones.
     # ══════════════════════════════════════════════════════════════════
     def _detect_placeable(self, image, h, w, floor_mask, blocked_boxes,
-                          object_boxes=None, object_polygons=None):
+                          object_boxes=None, object_polygons=None, extra_occupied=None):
         if floor_mask is None:
-            return [], []
+            return [], [], None
 
         object_boxes = object_boxes or []
         gray  = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
@@ -552,6 +776,10 @@ class RoomAnalyser:
         footprints = self._occupancy_from_objects(h, w, object_polygons, object_boxes)
         if footprints is not None:
             blocked_mask[footprints > 0] = 255
+        # Furniture the segmentation found and YOLO has no class for (a
+        # wardrobe, a bookcase) blocks floor exactly as a named object does.
+        if extra_occupied is not None and extra_occupied.shape == blocked_mask.shape:
+            blocked_mask[extra_occupied > 0] = 255
 
         # ── Sliding window over floor area ────────────────────────────
         cell_h = max(h // 16, 12)
@@ -588,21 +816,22 @@ class RoomAnalyser:
         open_mask = cv2.bitwise_and(open_mask, floor_mask)
         open_mask[blocked_mask > 0] = 0
 
-        # Morphological cleanup — merge nearby open patches
-        k_merge = cv2.getStructuringElement(cv2.MORPH_RECT, (cell_w * 2, cell_h * 2))
+        # Morphological cleanup. The closing only seals the seams the half-
+        # cell stride leaves between accepted windows. It used to be two cells
+        # wide, which bridged a whole rejected cell and fused separate open
+        # areas (either side of a coffee table) into one zone.
+        k_merge = cv2.getStructuringElement(
+            cv2.MORPH_RECT, (max(cell_w // 2, 3), max(cell_h // 2, 3)))
         k_clean = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (10, 10))
         open_mask = cv2.morphologyEx(open_mask, cv2.MORPH_CLOSE, k_merge)
         open_mask = cv2.morphologyEx(open_mask, cv2.MORPH_OPEN,  k_clean)
 
-        n, labels, stats, _ = cv2.connectedComponentsWithStats(open_mask, connectivity=8)
-
-        # Minimum zone: 2% of image
-        # A real but small patch of clear floor beats the fallback below,
-        # which returns bare floor minus the boxes YOLO could name. COCO has
-        # no class for a coffee table, an ottoman or a rug, so that fallback
-        # calls a living room's busiest floor its most placeable: measured on
-        # one photo, the strict mask here had an edge density of 0.070 while
-        # the fallback's was 0.245, against 0.132 for the whole image.
+        # Minimum zone. A real but small patch of clear floor beats the
+        # fallback below, which returns bare floor minus the boxes YOLO could
+        # name. COCO has no class for a coffee table, an ottoman or a rug, so
+        # that fallback calls a living room's busiest floor its most
+        # placeable: measured on one photo, the strict mask here had an edge
+        # density of 0.070 while the fallback's was 0.245.
         #
         # 2% of the frame discarded strict results routinely — a furnished
         # room rarely has that much clear floor in view, and perspective
@@ -610,23 +839,17 @@ class RoomAnalyser:
         # cv.free_space is the meaningful gate; this one only rejects noise.
         min_zone_area = int(h * w * 0.004)
 
-        masks, boxes = [], []
+        # Specks below the minimum are noise, not floor anyone could use.
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(open_mask, connectivity=8)
         for lbl in range(1, n):
-            area = stats[lbl, cv2.CC_STAT_AREA]
-            if area < min_zone_area:
-                continue
-            x  = int(stats[lbl, cv2.CC_STAT_LEFT])
-            y  = int(stats[lbl, cv2.CC_STAT_TOP])
-            bw = int(stats[lbl, cv2.CC_STAT_WIDTH])
-            bh = int(stats[lbl, cv2.CC_STAT_HEIGHT])
-            masks.append((labels == lbl).astype(np.uint8) * 255)
-            boxes.append(RegionBox(x, y, bw, bh))
+            if stats[lbl, cv2.CC_STAT_AREA] < min_zone_area:
+                open_mask[labels == lbl] = 0
 
-        combined = sorted(zip(masks, boxes), key=lambda mb: mb[1].area, reverse=True)
-        
+        masks, boxes = self._split_zones(open_mask, min_zone_area, cell_w, cell_h)
+
         # If no placeable space is detected but we have a floor, choose the
         # largest remaining open floor component after blocked zones are removed.
-        if not combined:
+        if not masks:
             fallback_open = floor_mask.copy()
             fallback_open[blocked_mask > 0] = 0
             k_safe = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15))
@@ -644,12 +867,43 @@ class RoomAnalyser:
                 bw = int(stats2[best_lbl, cv2.CC_STAT_WIDTH])
                 bh = int(stats2[best_lbl, cv2.CC_STAT_HEIGHT])
                 masks.append(mask)
-                boxes.append(RegionBox(x, y, bw, bh))
-        else:
-            m, b = zip(*combined)
-            masks = list(m)[:4]
-            boxes = list(b)[:4]
+                boxes.append(RegionBox(x, y, bw, bh, id="Z1", method="fallback"))
+                open_mask = mask
 
+        return masks, boxes, open_mask
+
+    def _split_zones(self, open_mask, min_zone_area, cell_w, cell_h):
+        """Open floor -> separate rectangular zones, largest first, ids Z1..Zn.
+
+        Each open area is covered by rectangles (see cv.zones), so an
+        L-shaped patch becomes two usable zones rather than one bounding box
+        that overhangs the furniture it wraps around. Rectangles are found on
+        a coarse grid of wholly-free cells, which keeps the search cheap and
+        guarantees every zone pixel is genuinely open.
+        """
+        h, w = open_mask.shape[:2]
+        cell_px = max(4, min(cell_w, cell_h) // 4)
+        grid = downsample_mask(open_mask, cell_px)
+        if grid.size == 0:
+            return [], []
+        min_cells = max(1, int(np.ceil(min_zone_area / float(cell_px * cell_px))))
+        # A zone narrower than half a sliding-window cell is a corridor
+        # between obstacles, not somewhere to stand furniture.
+        min_side = max(2, int(np.ceil(min(cell_w, cell_h) / 2.0 / cell_px)))
+        rects = split_rectangles(
+            grid, min_area_cells=min_cells, min_side_cells=min_side,
+            gap_cells=1, max_count=getattr(self, "_max_zones", MAX_ZONES),
+        )
+
+        masks, boxes = [], []
+        for idx, rect in enumerate(rects):
+            x, y = rect.left * cell_px, rect.top * cell_px
+            bw = min(rect.width * cell_px, w - x)
+            bh = min(rect.height * cell_px, h - y)
+            mask = np.zeros((h, w), dtype=np.uint8)
+            mask[y:y + bh, x:x + bw] = 255
+            masks.append(mask)
+            boxes.append(RegionBox(int(x), int(y), int(bw), int(bh), id=f"Z{idx + 1}", method="strict"))
         return masks, boxes
 
     def _occupancy_from_objects(self, h, w, polygons, boxes):
@@ -1049,6 +1303,257 @@ class RoomAnalyser:
 #  Drawing utilities
 # ══════════════════════════════════════════════════════════════════════
 
+# ── Tall glazing ──────────────────────────────────────────────────────────
+
+#: Brightness a pane must reach (also at least this much above Otsu's split).
+GLAZING_MIN_BRIGHT = 170
+#: A pane: at least this share of the image, at most this share of its width.
+GLAZING_MIN_PANE_FRAC = 0.0006
+GLAZING_MAX_PANE_W_FRAC = 0.15
+#: Panes are glass rectangles: filled, and not wider than they are tall
+#: (wide, short bright blobs are floor reflections or skylight on a floor).
+GLAZING_MIN_FILL = 0.6
+GLAZING_MAX_ASPECT = 1.25
+#: Panes of one window: side by side within this gap (share of image
+#: width), or stacked within this gap (share of image height).
+GLAZING_GAP_X_FRAC = 0.04
+GLAZING_GAP_Y_FRAC = 0.06
+#: A window: this many panes, this tall (share of image height), with bars
+#: between the panes at least this much darker than the glass.
+GLAZING_MIN_PANES = 3
+GLAZING_MIN_H_FRAC = 0.20
+GLAZING_BAR_CONTRAST = 40
+#: Most windows reported per photo by this check.
+GLAZING_MAX = 4
+#: The panes stop at the frame: each window is widened by this share of the
+#: image width (and height) to cover it.
+GLAZING_FRAME_FRAC = 0.03
+
+
+def glazing_windows(gray: np.ndarray, existing: list | None = None) -> list[RegionBox]:
+    """Windows made of several bright panes separated by dark glazing bars.
+
+    The strict window check wants one bright, wide rectangle in the upper
+    half of the wall. Tall windows (floor-length, arched, French) break every
+    one of those rules: they reach the floor, they are taller than wide, and
+    their bars split the glass into many small panes. Here the panes are
+    found one by one, grouped into windows when they line up, and a group is
+    kept only when it is several panes tall and the bars between them are
+    clearly darker than the glass, which a bright wall or a reflection on
+    the floor is not. Windows overlapping one already found are skipped.
+
+    Never raises: a failed check reports no windows.
+    """
+    try:
+        return _glazing_windows(gray, existing or [])
+    except Exception as exc:
+        logger.warning("Glazing window check failed (non-fatal): %s", exc)
+        return []
+
+
+def _glazing_windows(gray: np.ndarray, existing: list) -> list[RegionBox]:
+    h, w = gray.shape[:2]
+    otsu, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    thresh = max(GLAZING_MIN_BRIGHT, int(otsu * 1.3))
+    _, bright = cv2.threshold(gray, thresh, 255, cv2.THRESH_BINARY)
+    n, _, stats, _ = cv2.connectedComponentsWithStats(bright)
+
+    panes = []
+    for x, y, bw, bh, area in stats[1:]:
+        if area < h * w * GLAZING_MIN_PANE_FRAC or bw > w * GLAZING_MAX_PANE_W_FRAC:
+            continue
+        if area / float(bw * bh) < GLAZING_MIN_FILL or bw > bh * GLAZING_MAX_ASPECT:
+            continue
+        panes.append((int(x), int(y), int(bw), int(bh)))
+    if len(panes) < GLAZING_MIN_PANES:
+        return []
+
+    # Group panes that line up: same column and close vertically, or side
+    # by side and close horizontally.
+    parent = list(range(len(panes)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    gap_x, gap_y = w * GLAZING_GAP_X_FRAC, h * GLAZING_GAP_Y_FRAC
+    for i, (ax, ay, aw, ah) in enumerate(panes):
+        for j in range(i + 1, len(panes)):
+            bx, by, bw, bh = panes[j]
+            x_overlap = min(ax + aw, bx + bw) - max(ax, bx)
+            y_overlap = min(ay + ah, by + bh) - max(ay, by)
+            x_gap = max(ax, bx) - min(ax + aw, bx + bw)
+            y_gap = max(ay, by) - min(ay + ah, by + bh)
+            if (x_overlap > 0 and y_gap <= gap_y) or (y_overlap > 0 and x_gap <= gap_x):
+                parent[find(i)] = find(j)
+
+    groups: dict[int, list] = {}
+    for i, pane in enumerate(panes):
+        groups.setdefault(find(i), []).append(pane)
+
+    found: list[tuple[float, RegionBox]] = []
+    for members in groups.values():
+        if len(members) < GLAZING_MIN_PANES:
+            continue
+        x0 = min(m[0] for m in members); y0 = min(m[1] for m in members)
+        x1 = max(m[0] + m[2] for m in members); y1 = max(m[1] + m[3] for m in members)
+        if y1 - y0 < h * GLAZING_MIN_H_FRAC:
+            continue
+        glass = np.zeros((y1 - y0, x1 - x0), dtype=bool)
+        for mx, my, mw, mh in members:
+            glass[my - y0:my - y0 + mh, mx - x0:mx - x0 + mw] = True
+        roi = gray[y0:y1, x0:x1]
+        bars = roi[~glass]
+        if bars.size == 0:
+            continue
+        glass_mean, bar_mean = float(roi[glass].mean()), float(bars.mean())
+        if glass_mean - bar_mean < GLAZING_BAR_CONTRAST:
+            continue
+        px, py = int(w * GLAZING_FRAME_FRAC), int(h * GLAZING_FRAME_FRAC)
+        x0, y0 = max(0, x0 - px), max(0, y0 - py)
+        x1, y1 = min(w, x1 + px), min(h, y1 + py)
+        box = RegionBox(int(x0), int(y0), int(x1 - x0), int(y1 - y0))
+        if any(_overlap_frac(box, e) > 0.3 for e in existing):
+            continue
+        found.append((len(members), box))
+
+    found.sort(key=lambda t: (-t[0], t[1].x))
+    return [b for _, b in found[:GLAZING_MAX]]
+
+
+def door_between_windows(door, windows: list, image_w: int) -> bool:
+    """A 'door' that is really the wall between two windows, or mostly glass.
+
+    The pier between two windows has a window frame on each side, which is
+    exactly the strong pair of verticals the door check looks for.
+    """
+    if not windows:
+        return False
+    if any(_overlap_frac(door, win) > 0.3 for win in windows):
+        return True
+    near = image_w * 0.05
+    d0, d1 = door.x, door.x + door.w
+
+    def beside(win) -> bool:
+        return min(door.y + door.h, win.y + win.h) - max(door.y, win.y) > 0.3 * door.h
+
+    left = any(beside(win) and abs((win.x + win.w) - d0) <= near for win in windows)
+    right = any(beside(win) and abs(win.x - d1) <= near for win in windows)
+    return left and right
+
+
+def _overlap_frac(a, b) -> float:
+    """Share of `a`'s area that `b` covers."""
+    ix = min(a.x + a.w, b.x + b.w) - max(a.x, b.x)
+    iy = min(a.y + a.h, b.y + b.h) - max(a.y, b.y)
+    if ix <= 0 or iy <= 0 or a.w <= 0 or a.h <= 0:
+        return 0.0
+    return (ix * iy) / float(a.w * a.h)
+
+
+#: A classical "window" (a bright, flat, window-shaped patch) whose box is at
+#: least this much wall-labelled by the segmentation is a lit wall, a poster or
+#: a bright decoration, not glass. On the scan that prompted this the sticky-note
+#: wall patch was 100 % wall; a real window the model had found was 13 %.
+#: PROVISIONAL: two measurements, not a calibration.
+WINDOW_WALL_MAX_SHARE: Final[float] = 0.60
+#: A window is set in a wall: at least this share of the ring around its box
+#: should be wall too. (A "window" floating over the floor or furniture is not.)
+WINDOW_MIN_RING_WALL: Final[float] = 0.25
+#: Ordinal confidence of a classical window, never above 0.4: brightness and
+#: shape are weak evidence. (nothing to cross-check against, wall-labelled
+#: partly, the segmentation says it is not wall.)
+CLASSICAL_WINDOW_CONFIDENCE: Final[tuple[float, float, float]] = (0.25, 0.30, 0.40)
+CLASSICAL_DOOR_CONFIDENCE: Final[float] = 0.30
+#: A door the segmentation labelled with less probability than this stands only
+#: if the edge-based door detector finds one that overlaps it this much.
+DOOR_SOLO_CONFIDENCE: Final[float] = 0.55
+DOOR_AGREE_IOU: Final[float] = 0.30
+
+
+def _box_iou(a: RegionBox, b: RegionBox) -> float:
+    x0, y0 = max(a.x, b.x), max(a.y, b.y)
+    x1, y1 = min(a.x + a.w, b.x + b.w), min(a.y + a.h, b.y + b.h)
+    inter = max(0, x1 - x0) * max(0, y1 - y0)
+    union = a.w * a.h + b.w * b.h - inter
+    return inter / union if union > 0 else 0.0
+
+
+def _box_share(mask: np.ndarray, box: RegionBox) -> float:
+    """Share of the box's pixels that are set in `mask` (0 for an empty box)."""
+    region = mask[max(0, box.y):box.y + box.h, max(0, box.x):box.x + box.w]
+    return float((region > 0).mean()) if region.size else 0.0
+
+
+def _ring_share(mask: np.ndarray, box: RegionBox) -> float | None:
+    """Share of the ring around the box that is set in `mask`; None if it has no pixels."""
+    h, w = mask.shape[:2]
+    pad = max(6, int(0.15 * max(box.w, box.h)))
+    x0, y0 = max(0, box.x - pad), max(0, box.y - pad)
+    x1, y1 = min(w, box.x + box.w + pad), min(h, box.y + box.h + pad)
+    ring = np.ones((y1 - y0, x1 - x0), dtype=bool)
+    ring[max(0, box.y - y0):max(0, box.y + box.h - y0), max(0, box.x - x0):max(0, box.x + box.w - x0)] = False
+    if not ring.any():
+        return None
+    return float((mask[y0:y1, x0:x1][ring] > 0).mean())
+
+
+def vet_classical_windows(masks, boxes, wall_union):
+    """Split classical window candidates into (masks, boxes) to keep and boxes to doubt.
+
+    `wall_union` is the segmentation's wall pixels (None when there is no usable
+    segmentation, in which case nothing can be cross-checked and the candidates
+    are kept at the lowest confidence). A candidate that is mostly wall, or that
+    is not set in a wall at all, is moved to the doubtful list; the rest get a
+    confidence from how clearly the segmentation says "not wall".
+    """
+    low, mid, high = CLASSICAL_WINDOW_CONFIDENCE
+    kept_masks, kept_boxes, doubtful = [], [], []
+    for mask, box in zip(masks, boxes):
+        if wall_union is None:
+            box.confidence = low
+            kept_masks.append(mask)
+            kept_boxes.append(box)
+            continue
+        inside = _box_share(wall_union, box)
+        ring = _ring_share(wall_union, box)
+        if inside >= WINDOW_WALL_MAX_SHARE or (ring is not None and ring < WINDOW_MIN_RING_WALL):
+            box.confidence = low
+            doubtful.append(box)
+            continue
+        box.confidence = high if inside < 0.2 else mid
+        kept_masks.append(mask)
+        kept_boxes.append(box)
+    return kept_masks, kept_boxes, doubtful
+
+
+def _mostly_covered(box: RegionBox, mask: np.ndarray, share: float = 0.5) -> bool:
+    region = mask[max(0, box.y):box.y + box.h, max(0, box.x):box.x + box.w]
+    return region.size > 0 and float((region > 0).mean()) >= share
+
+
+def _mask_box(mask) -> RegionBox | None:
+    """Bounding box of a mask's set pixels, as a RegionBox."""
+    ys, xs = np.where(mask > 0)
+    if len(xs) == 0:
+        return None
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    return RegionBox(x0, y0, x1 - x0 + 1, y1 - y0 + 1, source="segmentation")
+
+
+def _union(masks, h, w):
+    """All of a list of masks as one uint8 mask (None when there are none)."""
+    if not masks:
+        return None
+    out = np.zeros((h, w), dtype=np.uint8)
+    for m in masks:
+        if m is not None and m.shape[:2] == (h, w):
+            out[m > 0] = 255
+    return out
+
+
 def _paint_mask(image, mask, colour, alpha):
     overlay  = image.copy()
     coloured = np.full_like(image, colour, dtype=np.uint8)
@@ -1113,37 +1618,42 @@ def _draw_label_safe(
                 (255, 255, 255), LABEL_THICKNESS, cv2.LINE_AA)
 
 
-def _draw_legend(image: np.ndarray) -> np.ndarray:
+def append_legend(image: np.ndarray, floor_estimated: bool = False) -> np.ndarray:
+    """The image with a colour key on a strip BELOW it.
+
+    The key used to be painted over the photo, covering walls and windows in
+    the places the shopper most needs to see. The strip adds rows but never
+    shifts or covers a photo pixel, so every coordinate in the scan results
+    still indexes the same pixels.
+    """
     h, w = image.shape[:2]
     entries = [
-        ("Floor",           CLR_FLOOR),
+        ("Floor (estimated)", CLR_FLOOR_ESTIMATED) if floor_estimated else ("Floor", CLR_FLOOR),
         ("Wall",            CLR_WALL),
         ("Window (avoid)",  CLR_WINDOW),
         ("Door",            CLR_DOOR),
         ("Furniture here",  CLR_PLACEABLE),
         ("Blocked zone",    CLR_BLOCKED),
     ]
+    scale = max(w / 1600, 0.45)
+    (_, text_h), baseline = cv2.getTextSize("Ag", FONT, scale, 1)
+    row_h = text_h + baseline + 12
+    gap = int(24 * scale) + 14
+    radius = max(5, text_h // 2)
 
-    scale = max(w / 2200, 0.42)
-    lh    = 26
-    pad   = 10
-    box_w = 210
-    box_h = pad * 2 + len(entries) * lh + lh
-    bx    = w - box_w - pad
-    by    = pad
-
-    overlay = image.copy()
-    cv2.rectangle(overlay, (bx, by), (bx + box_w, by + box_h), (15, 15, 15), -1)
-    cv2.addWeighted(overlay, 0.72, image, 0.28, 0, image)
-
-    cv2.putText(image, "ROOM ANALYSIS", (bx + pad, by + lh),
-                FONT, scale * 0.9, (220, 220, 220), 1, cv2.LINE_AA)
-
-    for i, (lbl, col) in enumerate(entries):
-        tx = bx + pad
-        ty = by + lh + (i + 1) * lh + 4
-        cv2.circle(image, (tx + 6, ty - 6), 6, col, -1, cv2.LINE_AA)
-        cv2.putText(image, lbl, (tx + 17, ty),
-                    FONT, scale, (210, 210, 210), 1, cv2.LINE_AA)
-
-    return image
+    # Lay the entries out left to right, wrapping onto a new row at the edge.
+    placed, x, row = [], 10, 0
+    for label, colour in entries:
+        (tw, _), _ = cv2.getTextSize(label, FONT, scale, 1)
+        need = radius * 2 + 8 + tw + gap
+        if x + need > w and x > 10:
+            x, row = 10, row + 1
+        placed.append((x, row, label, colour))
+        x += need
+    strip = np.full((10 + (row + 1) * row_h, w, 3), (24, 24, 24), dtype=np.uint8)
+    for px, prow, label, colour in placed:
+        cy = 5 + prow * row_h + row_h // 2
+        cv2.circle(strip, (px + radius, cy), radius, colour, -1, cv2.LINE_AA)
+        cv2.putText(strip, label, (px + radius * 2 + 8, cy + text_h // 2), FONT, scale,
+                    (225, 225, 225), 1, cv2.LINE_AA)
+    return np.vstack([image, strip])

@@ -33,6 +33,14 @@ class ImageQualityError(ValidationError):
     error_code = "image_quality_rejected"
 
 
+class InvalidRoomDimensionsError(ValidationError):
+    error_code = "invalid_room_dimensions"
+
+
+class InvalidCornersError(ValidationError):
+    error_code = "invalid_corners"
+
+
 class NotFoundError(AppError):
     status_code = 404
     error_code = "not_found"

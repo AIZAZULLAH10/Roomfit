@@ -107,7 +107,9 @@ export async function openModelViewer({ src, name, depth = "" }) {
     viewer.setAttribute("exposure", "1.05");
     viewer.setAttribute("environment-image", "neutral");
     viewer.setAttribute("interaction-prompt", "none");
-    viewer.addEventListener("load", () => { statusEl.hidden = true; });
+    viewer.addEventListener("load", () => {
+      statusEl.hidden = true;
+    });
     viewer.addEventListener("error", () => {
       statusEl.hidden = false;
       statusEl.textContent = "This model could not be loaded.";
@@ -126,17 +128,19 @@ export async function openModelViewer({ src, name, depth = "" }) {
  * renders product cards gets this without its own setup.
  */
 export function initModel3dButtons(root = document, depth = "") {
-  root.querySelectorAll("[data-model-src]:not([data-model-bound])").forEach((btn) => {
-    btn.dataset.modelBound = "1";
-    btn.addEventListener("click", (event) => {
-      // The control sits inside the card's link to the detail page.
-      event.preventDefault();
-      event.stopPropagation();
-      openModelViewer({
-        src: btn.dataset.modelSrc,
-        name: btn.dataset.modelName,
-        depth: btn.dataset.modelDepth ?? depth,
+  root
+    .querySelectorAll("[data-model-src]:not([data-model-bound])")
+    .forEach((btn) => {
+      btn.dataset.modelBound = "1";
+      btn.addEventListener("click", (event) => {
+        // The control sits inside the card's link to the detail page.
+        event.preventDefault();
+        event.stopPropagation();
+        openModelViewer({
+          src: btn.dataset.modelSrc,
+          name: btn.dataset.modelName,
+          depth: btn.dataset.modelDepth ?? depth,
+        });
       });
     });
-  });
 }

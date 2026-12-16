@@ -166,6 +166,21 @@ TYPES: Final[dict[str, FurnitureType]] = {
     "outdoor_chairs":   FurnitureType("Outdoor Chair",   "outdoor_chairs",   "Outdoor", ( 52.0, 58.0, 90.0),  30_000, True),
     "outdoor_dining_tables":  FurnitureType("Outdoor Dining Table",  "outdoor_dining_tables",  "Outdoor", (180.0, 90.0, 75.0), 115_000, True),
     "outdoor_coffee_tables":  FurnitureType("Outdoor Coffee Table",  "outdoor_coffee_tables",  "Outdoor", (110.0, 60.0, 40.0),  42_000, True),
+
+    # ── Third batch: Amazon Berkeley Objects (scripts/abo_pipeline.py) ──
+    # These meshes are authored at real size, so `size_cm` is never used to
+    # scale them — only to price them and to sanity-check that a model's
+    # measured size is plausible for the type it was classified as.
+    # "chest_of_drawers" and "credenzas" match the names the layout service
+    # already treats as wall pieces.
+    "accent_chairs":    FurnitureType("Accent Chair",    "accent_chairs",    "Living Room", ( 75.0,  80.0,  80.0),  55_000),
+    "ottomans":         FurnitureType("Ottoman",         "ottomans",         "Living Room", ( 80.0,  80.0,  45.0),  30_000),
+    "chest_of_drawers": FurnitureType("Dresser",         "chest_of_drawers", "Bedroom",     (120.0,  45.0,  85.0),  95_000),
+    "credenzas":        FurnitureType("Display Cabinet", "credenzas",        "Dining Room", ( 90.0,  40.0, 180.0), 110_000),
+    "benches":          FurnitureType("Bench",           "benches",          "Entryway",    (120.0,  40.0,  48.0),  38_000),
+    "shoe_cabinets":    FurnitureType("Shoe Cabinet",    "shoe_cabinets",    "Entryway",    ( 90.0,  35.0, 100.0),  45_000),
+    "bar_stools":       FurnitureType("Bar Stool",       "bar_stools",       "Dining Room", ( 45.0,  45.0, 100.0),  22_000),
+    "dressing_tables":  FurnitureType("Dressing Table",  "dressing_tables",  "Bedroom",     (100.0,  42.0, 140.0),  58_000),
 }
 
 

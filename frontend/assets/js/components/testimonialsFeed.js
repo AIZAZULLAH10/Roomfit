@@ -17,10 +17,14 @@ function esc(s) {
 }
 
 function initials(name) {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (!parts.length) return "?";
   const first = parts[0][0] || "";
-  const last = parts.length > 1 ? parts[parts.length - 1][0] : (parts[0][1] || "");
+  const last =
+    parts.length > 1 ? parts[parts.length - 1][0] : parts[0][1] || "";
   return (first + last).toUpperCase();
 }
 
@@ -34,11 +38,13 @@ export async function loadRealTestimonials(selector = "#testi-slider") {
   try {
     reviews = await apiFetch(ROUTES.featuredReviews);
   } catch {
-    return 0;                       // backend down: keep the shipped content
+    return 0; // backend down: keep the shipped content
   }
   if (!Array.isArray(reviews) || !reviews.length) return 0;
 
-  track.innerHTML = reviews.map((r) => `
+  track.innerHTML = reviews
+    .map(
+      (r) => `
     <div class="testi-slider__slide">
       <div class="testimonial">
         <div class="testimonial__stars" aria-label="${r.rating} out of 5">${"★".repeat(r.rating)}${"☆".repeat(5 - r.rating)}</div>
@@ -48,6 +54,8 @@ export async function loadRealTestimonials(selector = "#testi-slider") {
           <div><strong>${esc(r.author)}</strong><span>${esc(r.product_name)}</span></div>
         </div>
       </div>
-    </div>`).join("");
+    </div>`,
+    )
+    .join("");
   return reviews.length;
 }

@@ -32,8 +32,11 @@ furniture drawn in front, exactly as before.
 
 from __future__ import annotations
 
+import builtins
+import contextlib
 import logging
 import threading
+from pathlib import Path
 from typing import Any, Final
 
 import cv2
@@ -61,6 +64,67 @@ OCCLUSION_MARGIN: Final[float] = 0.04
 MIN_OCCLUDER_FRACTION: Final[float] = 0.0008
 
 
+#: What `torch.hub` must find on disk for MiDaS_small to load without going
+#: to the network. MiDaS's own constructor calls torch.hub.load a second time
+#: for the EfficientNet backbone, so there are two repositories, plus the
+#: trained weights it downloads into `checkpoints/`.
+_HUB_REPOS: Final[tuple[tuple[str, str], ...]] = (
+    ("intel-isl", "MiDaS"),
+    ("rwightman", "gen-efficientnet-pytorch"),
+)
+_WEIGHTS_FILE: Final[str] = "midas_v21_small_256.pt"
+
+
+def missing_local_dependencies(hub_dir: str | Path) -> list[str]:
+    """What MiDaS_small needs that is not already in the torch.hub cache.
+
+    Empty means it can load with no download and no prompt. Looks at files
+    only: no torch import, no network, and nothing is created.
+
+    A repository that torch.hub already downloaded counts as trusted, so a
+    cached repo never triggers the "do you trust this repository" question;
+    an absent one would, and that question blocks forever on a console.
+    """
+    hub = Path(hub_dir)
+    missing: list[str] = []
+    for owner, name in _HUB_REPOS:
+        if not any((hub / f"{owner}_{name}_{ref}").is_dir() for ref in ("main", "master")):
+            missing.append(f"repository {owner}/{name}")
+    if not (hub / "checkpoints" / _WEIGHTS_FILE).is_file():
+        missing.append(f"weights {_WEIGHTS_FILE}")
+    return missing
+
+
+@contextlib.contextmanager
+def _offline_hub():
+    """Make torch.hub unable to prompt or touch the network while a model loads.
+
+    Everything it needs is already on disk (checked first), so these are
+    belt and braces: with them a surprise cannot hang a scan. `urlopen` raising
+    URLError is the documented "no internet" path, which makes torch.hub fall
+    back to the cached repository instead of asking GitHub which branch is
+    the default (a request with no timeout).
+    """
+    import torch.hub as hub
+    from urllib.error import URLError
+
+    def no_network(*args, **kwargs):
+        raise URLError("network access is disabled while loading the depth model")
+
+    def no_download(*args, **kwargs):
+        raise RuntimeError("downloads are disabled while loading the depth model")
+
+    def no_prompt(*args, **kwargs):
+        raise EOFError("interactive prompts are disabled while loading the depth model")
+
+    saved = (hub.urlopen, hub.download_url_to_file, builtins.input)
+    hub.urlopen, hub.download_url_to_file, builtins.input = no_network, no_download, no_prompt
+    try:
+        yield
+    finally:
+        hub.urlopen, hub.download_url_to_file, builtins.input = saved
+
+
 class DepthEstimator:
     """Lazily loaded MiDaS wrapper. Safe to construct when unused."""
 
@@ -68,13 +132,21 @@ class DepthEstimator:
         self._model: Any = None
         self._transform: Any = None
         self._failed = False
+        self._reported_missing = False
         self._lock = threading.Lock()
 
     def _ensure_loaded(self) -> bool:
-        """Load the model once, on first real use.
+        """Load the model once, on first real use — and only from local files.
 
-        Loading pulls ~114MB and takes minutes the first time, so it must not
-        happen during import or at startup for uploads that never need it.
+        A scan must never wait on a download or a question. The first
+        version called torch.hub.load directly: with the second repository
+        missing it asked "do you trust this repository?" on the console and
+        waited for a keypress, holding up every scan for as long as it took
+        someone to notice. Now the files are checked first; if anything is
+        absent the answer is "no depth" at once, and the scan carries on
+        without an occlusion layer, as it does whenever depth is unavailable.
+        The files are looked at again on later scans, so adding them (and
+        restarting nothing) is enough to turn depth on.
         """
         if self._model is not None:
             return True
@@ -88,9 +160,19 @@ class DepthEstimator:
             try:
                 import torch
 
-                model = torch.hub.load(_REPO, _MODEL, trust_repo=True)
-                model.eval()
-                transforms = torch.hub.load(_REPO, "transforms", trust_repo=True)
+                missing = missing_local_dependencies(torch.hub.get_dir())
+                if missing:
+                    if not self._reported_missing:
+                        logger.warning(
+                            "Depth model unavailable (non-fatal): not downloaded (%s); "
+                            "occlusion is off.", ", ".join(missing))
+                        self._reported_missing = True
+                    return False
+
+                with _offline_hub():
+                    model = torch.hub.load(_REPO, _MODEL, trust_repo=True)
+                    model.eval()
+                    transforms = torch.hub.load(_REPO, "transforms", trust_repo=True)
                 self._model = model
                 self._transform = transforms.small_transform
                 logger.info("MiDaS depth model loaded.")

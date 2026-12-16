@@ -1,5 +1,6 @@
 import { ROUTES } from "../../../config.js";
 import { apiFetch } from "./apiClient.js";
+import { loadOutcome } from "../utils/productView.js";
 
 // The catalog is 3D models served by the API. There used to be a hardcoded
 // product list here as an offline fallback; every image it referenced was a
@@ -9,9 +10,11 @@ import { apiFetch } from "./apiClient.js";
 // empty state.
 const LOCAL_PRODUCTS = [];
 
-const localCategories = () => [...new Set(LOCAL_PRODUCTS.map((p) => p.category))].sort();
-const localProducts = (cat) => cat ? LOCAL_PRODUCTS.filter((p) => p.category === cat) : LOCAL_PRODUCTS;
-const asArray = (value, fallback) => Array.isArray(value) ? value : fallback;
+const localCategories = () =>
+  [...new Set(LOCAL_PRODUCTS.map((p) => p.category))].sort();
+const localProducts = (cat) =>
+  cat ? LOCAL_PRODUCTS.filter((p) => p.category === cat) : LOCAL_PRODUCTS;
+const asArray = (value, fallback) => (Array.isArray(value) ? value : fallback);
 
 export async function fetchCategories() {
   try {
@@ -23,7 +26,11 @@ export async function fetchCategories() {
 
 export async function fetchProducts(cat) {
   try {
-    const products = await apiFetch(cat ? `${ROUTES.products}?category=${encodeURIComponent(cat)}` : ROUTES.products);
+    const products = await apiFetch(
+      cat
+        ? `${ROUTES.products}?category=${encodeURIComponent(cat)}`
+        : ROUTES.products,
+    );
     return asArray(products, localProducts(cat));
   } catch {
     return localProducts(cat);
@@ -42,7 +49,9 @@ export async function searchProducts(q, limit = 6) {
   const term = String(q ?? "").trim();
   if (!term) return [];
   try {
-    const rows = await apiFetch(`${ROUTES.products}?q=${encodeURIComponent(term)}`);
+    const rows = await apiFetch(
+      `${ROUTES.products}?q=${encodeURIComponent(term)}`,
+    );
     return asArray(rows, []).slice(0, limit);
   } catch {
     return [];
@@ -75,16 +84,28 @@ export async function fetchColors(category, subcategory) {
   const query = params.toString();
   try {
     return asArray(
-      await apiFetch(`${ROUTES.products}/colors${query ? `?${query}` : ""}`), []);
+      await apiFetch(`${ROUTES.products}/colors${query ? `?${query}` : ""}`),
+      [],
+    );
   } catch {
     return [];
   }
 }
 
+/**
+ * One product, straight from the backend.
+ *
+ * Resolves to the product, or to null when the server says it does not exist
+ * (404: deleted, hidden or never was; 422: not a valid id). Any other failure
+ * — server down, 5xx — is thrown, so the page can say "cannot load" instead of
+ * wrongly claiming the product is gone. (This used to swallow every error and
+ * return null, so a stopped backend read as "Product not found".)
+ */
 export async function fetchProductById(id) {
   try {
     return await apiFetch(ROUTES.productById(id));
-  } catch {
-    return LOCAL_PRODUCTS.find((p) => p.id === id) ?? null;
+  } catch (err) {
+    if (loadOutcome(err) === "gone") return null;
+    throw err;
   }
 }

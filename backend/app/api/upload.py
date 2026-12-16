@@ -9,12 +9,15 @@ Full pipeline response including:
 """
 
 import logging
+import threading
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, File, Form, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from app.services.image_processor import ImageProcessor, ProcessingResult
+from app.services.scan_progress import FAILED, ID_PATTERN, STAGES, scan_progress
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["upload"])
@@ -181,6 +184,18 @@ class PlacementOut(BaseModel):
     margin_m: float                  # clearance every footprint must keep
 
 
+class ZoneOut(BaseModel):
+    """One empty floor zone in the analysed image's pixels, largest first."""
+
+    id:      str
+    x:       int
+    y:       int
+    w:       int
+    h:       int
+    area_px: int
+    source:  Literal["auto", "manual"] = "auto"
+
+
 class SceneAnalysisOut(BaseModel):
     step1:   dict[str, Any]   # HuggingFace — detected entities (walls/doors/windows/objects/furniture/humans)
     step2:   dict[str, Any]   # Groq — blocked_zones / placeable_zones
@@ -200,15 +215,25 @@ class SceneAnalysisOut(BaseModel):
     # Floor geometry for moving the piece in the 3D preview. Null whenever
     # free_space is, and the preview then offers no move or rotate controls.
     placement: PlacementOut | None = None
-    # How many otherwise-eligible products were removed for clashing with the
-    # room's light or colours. Lets the UI say "nothing suits this room".
-    recommendation_filter: dict[str, int] = Field(default_factory=dict)
+    # How many otherwise-eligible products each filter removed (clashing
+    # light or colours, too big for the floor or the stated room), so the UI
+    # can say why nothing was shown; plus `room_size` (the shopper's measured
+    # room in metres and the unit they typed) when one was given.
+    recommendation_filter: dict[str, Any] = Field(default_factory=dict)
     # 1m grid drawn on the solved floor — lets a wrong floor plane be seen.
     floor_debug_url: str | None = None
+    # How far the photo's size can be trusted for finding objects ("ok", "low" or
+    # "too_small", with a message), and the existing objects found in it. The 3D
+    # room reports the same objects in metres; these are the image-space facts.
+    image_quality: dict[str, Any] | None = None
+    objects: list[dict[str, Any]] = Field(default_factory=list)
     # Cut-out of whatever stands nearer than the furniture, drawn over the 3D
     # layer so existing furniture is not painted over. Null when depth was
     # unavailable, in which case the model renders in front as it used to.
     occlusion_url: str | None = None
+    # Every empty floor zone the analyser found (Z1 = largest). The 3D room
+    # view re-measures them in metres once the room's size is known.
+    zones: list[ZoneOut] = Field(default_factory=list)
 
 
 class UploadResponse(BaseModel):
@@ -238,11 +263,63 @@ async def upload_image(
     subcategory: str | None = Form(default=None, description="Furniture type the user wants"),
     max_price: float | None = Form(default=None, description="Most the user will spend, in PKR"),
     color: str | None = Form(default=None, description="Colour bucket the user wants"),
+    # The shopper's own measurement of the room, in metres (the frontend
+    # converts feet before sending). Optional: without it nothing is removed
+    # for size except by the measured floor. Bounds match the 3D room view
+    # (1.5–20 m floor, 2–6 m ceiling).
+    room_width_m: float | None = Form(default=None, ge=1.5, le=20,
+                                      description="Room width, wall to wall, metres"),
+    room_length_m: float | None = Form(default=None, ge=1.5, le=20,
+                                       description="Room length, wall to wall, metres"),
+    room_height_m: float | None = Form(default=None, ge=2, le=6,
+                                       description="Floor to ceiling, metres"),
+    room_unit: Literal["ft", "m"] = Form(default="m",
+                                         description="Unit the shopper typed the size in"),
+    progress_id: str | None = Form(default=None, pattern=ID_PATTERN.pattern,
+                                   description="Optional id the client polls at "
+                                               "/api/upload/progress/{id} for the current step"),
     processor: ImageProcessor = Depends(get_image_processor),
 ) -> UploadResponse:
+    try:
+        response = await _upload(
+            file, processor, progress_id,
+            category=category, subcategory=subcategory, max_price=max_price, color=color,
+            room_width_m=room_width_m, room_length_m=room_length_m,
+            room_height_m=room_height_m, room_unit=room_unit,
+        )
+    except Exception:
+        scan_progress.set(progress_id, FAILED)
+        raise
+    scan_progress.set(progress_id, "done")
+    return response
 
+
+#: Scans run one at a time, as they did when the pipeline ran on the event
+#: loop; running it in a worker thread instead keeps the server free to answer
+#: progress polls (and every other page) while a scan works.
+_SCAN_LOCK = threading.Lock()
+
+
+def _process_one_at_a_time(processor: ImageProcessor, progress_id: str | None, **kwargs: Any) -> ProcessingResult:
+    with _SCAN_LOCK:
+        return processor.process(
+            **kwargs, on_stage=lambda name: scan_progress.set(progress_id, name),
+        )
+
+
+async def _upload(
+    file: UploadFile, processor: ImageProcessor, progress_id: str | None, *,
+    category: str | None, subcategory: str | None, max_price: float | None, color: str | None,
+    room_width_m: float | None, room_length_m: float | None, room_height_m: float | None,
+    room_unit: str,
+) -> UploadResponse:
+    scan_progress.set(progress_id, "queued")
     raw_bytes = await file.read()
-    result: ProcessingResult = processor.process(
+    # Width and length only mean something together; height is optional.
+    room_size_m = ((room_width_m, room_length_m, room_height_m)
+                   if room_width_m and room_length_m else None)
+    result: ProcessingResult = await run_in_threadpool(
+        _process_one_at_a_time, processor, progress_id,
         filename     = file.filename or "upload.jpg",
         content_type = file.content_type or "image/jpeg",
         raw_bytes    = raw_bytes,
@@ -250,7 +327,10 @@ async def upload_image(
         subcategory  = subcategory,
         max_price    = max_price,
         color        = color,
+        room_size_m  = room_size_m,
+        room_unit    = room_unit,
     )
+    scan_progress.set(progress_id, "finishing")
 
     # ── Marker message ─────────────────────────────────────────────
     if result.markers.found:
@@ -301,7 +381,10 @@ async def upload_image(
         placement = placement_out,
         recommendation_filter = sa.get("recommendation_filter", {}) or {},
         floor_debug_url = sa.get("floor_debug_url"),
+        image_quality = sa.get("image_quality"),
+        objects = sa.get("objects") or [],
         occlusion_url = sa.get("occlusion_url"),
+        zones = _zones_out(sa.get("zones")),
     )
 
     return UploadResponse(
@@ -318,6 +401,17 @@ async def upload_image(
         file_size_bytes       = result.file_size_bytes,
         message               = marker_msg,
     )
+
+
+def _zones_out(raw: Any) -> list[ZoneOut]:
+    """Validate the zone list one entry at a time, dropping malformed ones."""
+    out: list[ZoneOut] = []
+    for zone in raw if isinstance(raw, list) else []:
+        try:
+            out.append(ZoneOut(**zone))
+        except Exception as exc:
+            logger.warning("Skipping malformed zone %s: %s", zone, exc)
+    return out
 
 
 def _optional(model: type[BaseModel], raw: Any, name: str) -> BaseModel | None:
@@ -349,6 +443,27 @@ class OcclusionOut(BaseModel):
     # Null when nothing stands in front of that spot or the scan has expired;
     # the preview then simply draws the piece without an occlusion layer.
     occlusion_url: str | None = None
+
+
+class ScanProgressOut(BaseModel):
+    """The step a scan has reached. `stages` is the full ordered list, so the
+    client can show "step 3 of 6" without hard-coding the pipeline."""
+    stage: str
+    stages: list[str]
+    done: bool
+    failed: bool
+
+
+@router.get("/upload/progress/{progress_id}", response_model=ScanProgressOut,
+            summary="Which step of a scan is running (for the progress bar)")
+def upload_progress(progress_id: str) -> ScanProgressOut:
+    if not ID_PATTERN.match(progress_id):
+        raise HTTPException(status_code=422, detail="Invalid progress id.")
+    stage = scan_progress.get(progress_id)
+    if stage is None:
+        # Not started yet (the upload is still arriving), expired, or unknown.
+        raise HTTPException(status_code=404, detail="No scan with this id is in progress.")
+    return ScanProgressOut(stage=stage, stages=list(STAGES), done=stage == "done", failed=stage == FAILED)
 
 
 @router.post("/occlusion", response_model=OcclusionOut,

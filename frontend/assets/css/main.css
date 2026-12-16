@@ -1,1437 +1,1643 @@
-/* =====================================================
-   MAIN.CSS — SmartRoomMatch
-   Shared: tokens, reset, layout, navbar, cart, footer
-   Premium Redesign v2.0
-===================================================== */
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap");
 
-/* ── Google Fonts ──────────────────────────────────── */
-@import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Poppins:wght@300;400;500;600;700;800&display=swap');
-
-/* ── Design tokens — dark showroom ──────────────────
-   Furniture is photographed against dark in showrooms for a reason: a lit
-   product separates from the ground instead of competing with it. The
-   catalog renders are transparent PNGs, so they sit on this ground directly
-   with no card-coloured box around them.
-
-   The neutral scale runs dark-to-light, 50 being the page and 900 the
-   brightest text. That is inverted from the usual convention, but it keeps
-   every existing rule correct: low numbers were already backgrounds and high
-   numbers were already text.
-──────────────────────────────────────────────────── */
 :root {
-  /* Ground — espresso, warmed rather than pure grey so wood tones sit in it */
-  --espresso-950:  #100D0B;
-  --espresso-900:  #16120F;
-  --espresso-850:  #1C1713;
-  --espresso-800:  #231C17;
-  --espresso-700:  #2E251F;
-  --espresso-600:  #3B3028;
+  --bg: #f7f6f2;
+  --bg-alt: #efede7;
+  --card: #ffffff;
+  --text: #252525;
+  --text-2: #747474;
+  --text-3: #9a9a93;
+  --accent: #727b61; /* olive */
+  --accent-dark: #5e664f;
+  --accent-soft: rgba(114, 123, 97, 0.12);
+  --border: #e7e5df;
+  --border-strong: #d9d6ce;
+  --danger: #b5543c;
+  --success: #5e7f4a;
 
-  /* Brass — the single accent. Furniture supplies the other colour. */
-  --brass:         #C9A96E;
-  --brass-bright:  #E3C68F;
-  --brass-deep:    #9C7F4B;
+  --espresso-950: var(--bg);
+  --espresso-900: #f1efe9;
+  --espresso-850: var(--bg-alt);
+  --espresso-800: var(--card);
+  --espresso-700: #fbfaf7;
+  --espresso-600: var(--border);
+  --brass: var(--accent);
+  --brass-bright: var(--accent-dark);
+  --brass-deep: #8c9478;
+  --bone: var(--text);
+  --bone-dim: var(--text-2);
+  --bone-faint: var(--text-3);
 
-  /* Bone — text */
-  --bone:          #F0E9DE;
-  --bone-dim:      #B9AE9F;
-  --bone-faint:    #8A8073;
+  --tint-rgb: 37, 37, 37;
+  --ground-rgb: 247, 246, 242;
+  --scrim-rgb: 255, 255, 255;
 
-  /* Channels, so the two idioms that assume a dark ground can be restated
-     per theme instead of being written as literals:
-       --tint-rgb   the text colour, for hairlines and top-edge highlights
-       --ground-rgb the page colour, for scrims behind floating chrome
-       --scrim-rgb  the panel colour, for translucent overlays
-     In light mode each flips to the opposite end, which is what turns a
-     "white line over espresso" into a "dark line over white". */
-  --tint-rgb:      240, 233, 222;
-  --ground-rgb:    16, 13, 11;
-  --scrim-rgb:     28, 23, 19;
+  --surface: var(--card);
+  --surface-raised: #fbfaf7;
+  --surface-sunken: #f1efe9;
+  --line: var(--border);
+  --line-strong: var(--border-strong);
 
-  /* Surfaces, darkest to lightest. A panel must never resolve to the same
-     tone as the section behind it or its border does all the work. */
-  --surface:        var(--espresso-800);   /* cards, sidebars, panels */
-  --surface-raised: var(--espresso-700);   /* raised above a panel */
-  --surface-sunken: var(--espresso-900);   /* inputs, wells, image beds */
-  --line:           rgba(var(--tint-rgb), .09);
-  --line-strong:    rgba(var(--tint-rgb), .16);
+  --walnut: var(--accent-dark);
+  --oak: var(--accent);
+  --natural-wood: #a88b68;
+  --beige: var(--card);
+  --cream: var(--bg-alt);
+  --sand: #fbfaf7;
+  --warm-white: #f1efe9;
+  --bronze: var(--accent-dark);
+  --muted-gold: var(--accent);
+  --charcoal: var(--text);
 
-  /* Legacy brand names, kept so existing rules keep meaning something */
-  --walnut:         var(--brass-deep);
-  --oak:            var(--brass-bright);
-  --natural-wood:   #C09468;
-  --beige:          var(--espresso-800);
-  --cream:          var(--espresso-850);
-  --sand:           var(--espresso-700);
-  --warm-white:     var(--espresso-900);
-  --bronze:         var(--brass-deep);
-  --muted-gold:     var(--brass);
-  --charcoal:       var(--bone);
+  --primary: var(--accent);
+  --primary-dark: var(--accent-dark);
+  --primary-light: var(--accent-soft);
+  --primary-50: rgba(114, 123, 97, 0.06);
+  --accent-light: var(--accent-soft);
 
-  --primary:       var(--brass);
-  /* Hover brightens on a dark ground, where it would darken on a light one. */
-  --primary-dark:  var(--brass-bright);
-  --primary-light: rgba(201, 169, 110, .14);
-  --primary-50:    rgba(201, 169, 110, .07);
-  --accent:        var(--brass);
-  --accent-dark:   var(--brass-deep);
-  --accent-light:  rgba(201, 169, 110, .12);
-  --danger:        #E0705A;
-  --success:       #86B073;
+  --neutral-50: var(--bg);
+  --neutral-100: #f1efe9;
+  --neutral-200: var(--border);
+  --neutral-300: var(--border-strong);
+  --neutral-400: var(--text-3);
+  --neutral-500: var(--text-2);
+  --neutral-600: #555550;
+  --neutral-700: #3a3a36;
+  --neutral-900: var(--text);
 
-  /* Dark-to-light: 50 is the page, 900 is the brightest text */
-  --neutral-50:    var(--espresso-950);
-  --neutral-100:   var(--espresso-900);
-  --neutral-200:   var(--espresso-700);
-  --neutral-300:   var(--espresso-600);
-  --neutral-400:   var(--bone-faint);
-  --neutral-500:   var(--bone-dim);
-  --neutral-600:   #C6BBAC;
-  --neutral-700:   #DCD3C6;
-  --neutral-900:   var(--bone);
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
+  --radius-2xl: 24px;
 
-  --radius-sm:     8px;
-  --radius-md:     12px;
-  --radius-lg:     18px;
-  --radius-xl:     26px;
-  --radius-2xl:    34px;
+  --shadow-xs: 0 1px 2px rgba(37, 37, 37, 0.04);
+  --shadow-sm: 0 1px 3px rgba(37, 37, 37, 0.06);
+  --shadow-md: 0 6px 18px -8px rgba(37, 37, 37, 0.12);
+  --shadow-lg: 0 14px 34px -14px rgba(37, 37, 37, 0.16);
+  --shadow-xl: 0 24px 60px -20px rgba(37, 37, 37, 0.22);
+  --shadow-glow: 0 0 0 3px var(--accent-soft);
+  --shadow-glow-lg: 0 0 0 4px var(--accent-soft);
 
-  /* Depth on a dark ground comes from light, not from drop shadows: a black
-     shadow on near-black is invisible. Each level pairs a real shadow with a
-     hairline highlight along the top edge. */
-  --shadow-xs:     0 1px 2px rgba(0,0,0,0.7);
-  --shadow-sm:     0 2px 6px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .04);
-  --shadow-md:     0 8px 20px -6px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .05);
-  --shadow-lg:     0 18px 40px -12px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .06);
-  --shadow-xl:     0 30px 70px -18px rgba(0,0,0,0.7), inset 0 1px 0 rgba(var(--tint-rgb), .07);
-  --shadow-glow:   0 0 0 1px rgba(201,169,110,.22), 0 12px 30px -10px rgba(201,169,110,.20);
-  --shadow-glow-lg:0 0 0 1px rgba(201,169,110,.32), 0 22px 50px -14px rgba(201,169,110,.30);
+  --gradient-section: var(--bg);
+  --gradient-hero: var(--bg);
+  --gradient-brand: linear-gradient(var(--accent), var(--accent));
+  --gradient-dark: var(--bg-alt);
+  --footer-floor: var(--bg-alt);
+  --page-hero-end: var(--bg-alt);
 
-  /* One ground for every long section: flat espresso with a breath of brass
-     at the top, so sections stack without banding. */
-  --gradient-section: radial-gradient(90% 60% at 50% 0%, rgba(201,169,110,.05) 0%, transparent 62%),
-                      var(--espresso-950);
-  --gradient-hero:  radial-gradient(120% 90% at 78% 8%, rgba(201,169,110,.16) 0%, transparent 58%),
-                    linear-gradient(168deg, #17120F 0%, #100D0B 48%, #1A1410 100%);
-  --gradient-brand: linear-gradient(135deg, var(--brass-deep) 0%, var(--brass) 52%, var(--brass-bright) 100%);
-  --gradient-dark:  linear-gradient(150deg, var(--espresso-800) 0%, var(--espresso-950) 100%);
-  /* The footer's far edge — one step beyond the page, in whichever
-     direction the theme runs. */
-  --footer-floor:   #0B0908;
-  /* Far end of the shared page-hero band. */
-  --page-hero-end:  var(--espresso-800);
-
-  --transition:      0.28s cubic-bezier(.4,0,.2,1);
-  --transition-fast: 0.15s cubic-bezier(.4,0,.2,1);
-  --transition-slow: 0.45s cubic-bezier(.4,0,.2,1);
-  --font-heading:  "Playfair Display", Georgia, "Times New Roman", serif;
-  --font-body:     "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --nav-h:         72px;
-}
-
-/* The browser paints form controls and scrollbars from this. */
-:root { color-scheme: dark; }
-
-/* ── Light theme ────────────────────────────────────
-   Only tokens are restated here, never rules. Every page is built on the
-   semantic names above, so redefining them is what converts the whole site
-   — and it stays that way as long as new work keeps using the tokens.
-
-   The neutral scale still runs "50 is the page, 900 is the text"; in light
-   mode that simply means 50 is white and 900 is near-black, so no existing
-   rule has to know which theme is active.
-
-   Brass is unchanged. It is the brand, it reads on both grounds, and every
-   rgba(201,169,110,...) tint scattered through the stylesheets stays valid
-   because of that. What changes is everything the brass sits on.
-──────────────────────────────────────────────────── */
-[data-theme="light"] {
+  --transition: 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-fast: 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+  --font-heading:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-body:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --nav-h: 68px;
   color-scheme: light;
-
-  /* The espresso ramp becomes a warm paper ramp, keeping the same direction:
-     950 is still the page, 600 is still the strongest divider. */
-  --espresso-950:  #FBF9F6;
-  --espresso-900:  #F5F1EB;
-  --espresso-850:  #EFEAE2;
-  --espresso-800:  #FFFFFF;
-  --espresso-700:  #F7F3ED;
-  --espresso-600:  #E4DCD0;
-
-  /* Brass darkens slightly: the bright variant is unreadable on white, so
-     the roles of bright and deep swap for hover states below. */
-  --brass:         #A67C3D;
-  --brass-bright:  #8A6631;
-  --brass-deep:    #C9A96E;
-
-  /* Bone becomes ink, keeping the warm cast so it does not read blue. */
-  --bone:          #241D17;
-  --bone-dim:      #5C5147;
-  --bone-faint:    #857A6D;
-
-  --tint-rgb:      36, 29, 23;
-  --ground-rgb:    255, 255, 255;
-  --scrim-rgb:     255, 255, 255;
-
-  /* A white card on a white page needs a real border, not a tonal step,
-     so the lines carry more weight here than they do on espresso. */
-  --line:          rgba(36, 29, 23, .12);
-  --line-strong:   rgba(36, 29, 23, .20);
-
-  --surface:        var(--espresso-800);
-  --surface-raised: var(--espresso-700);
-  --surface-sunken: var(--espresso-900);
-
-  --natural-wood:   #A67C3D;
-  --charcoal:       var(--bone);
-
-  --primary:       var(--brass);
-  /* Hover darkens on a light ground, where it brightened on a dark one. */
-  --primary-dark:  var(--brass-bright);
-  --primary-light: rgba(166, 124, 61, .10);
-  --primary-50:    rgba(166, 124, 61, .05);
-  --accent:        var(--brass);
-  --accent-dark:   var(--brass-bright);
-  --accent-light:  rgba(166, 124, 61, .10);
-  --danger:        #C0452C;
-  --success:       #4F7A3C;
-
-  --neutral-50:    var(--espresso-950);
-  --neutral-100:   var(--espresso-900);
-  --neutral-200:   var(--espresso-600);
-  --neutral-300:   #CFC5B6;
-  --neutral-400:   var(--bone-faint);
-  --neutral-500:   var(--bone-dim);
-  --neutral-600:   #463C33;
-  --neutral-700:   #33291F;
-  --neutral-900:   var(--bone);
-
-  /* Shadows go from "near-black on near-black" to ordinary soft drops, and
-     the top-edge highlight that created depth on espresso is dropped: a
-     white highlight on white is nothing, and the shadow alone does the job. */
-  --shadow-xs:     0 1px 2px rgba(36,29,23,.06);
-  --shadow-sm:     0 2px 6px rgba(36,29,23,.07);
-  --shadow-md:     0 8px 20px -6px rgba(36,29,23,.11);
-  --shadow-lg:     0 18px 40px -12px rgba(36,29,23,.14);
-  --shadow-xl:     0 30px 70px -18px rgba(36,29,23,.17);
-  --shadow-glow:   0 0 0 1px rgba(166,124,61,.22), 0 12px 30px -10px rgba(166,124,61,.18);
-  --shadow-glow-lg:0 0 0 1px rgba(166,124,61,.30), 0 22px 50px -14px rgba(166,124,61,.24);
-
-  --gradient-section: radial-gradient(90% 60% at 50% 0%, rgba(166,124,61,.05) 0%, transparent 62%),
-                      var(--espresso-950);
-  --gradient-hero:  radial-gradient(120% 90% at 78% 8%, rgba(166,124,61,.12) 0%, transparent 58%),
-                    linear-gradient(168deg, #FFFFFF 0%, #F7F3ED 48%, #F1EBE1 100%);
-  --gradient-brand: linear-gradient(135deg, #8A6631 0%, #A67C3D 52%, #C9A96E 100%);
-  --gradient-dark:  linear-gradient(150deg, #FFFFFF 0%, #F2EDE5 100%);
-  --footer-floor:   #EFE8DC;
-  --page-hero-end:  #6E5225;
 }
 
-/* ── Reset ─────────────────────────────────────────── */
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-/* `clip`, not `hidden`. `overflow-x: hidden` makes the element a scroll
-   container — the used value of overflow-y becomes auto — and a sticky
-   descendant then sticks to that box instead of the viewport, which is why
-   the navbar scrolled away instead of pinning. `clip` cuts the same
-   horizontal overflow without creating a scroll container. */
-html { scroll-behavior: smooth; overflow-x: clip; width: 100%; }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  scroll-behavior: smooth;
+  overflow-x: clip;
+  width: 100%;
+}
 body {
   overflow-x: clip;
   width: 100%;
   font-family: var(--font-body);
-  background: var(--neutral-50);
-  color: var(--neutral-900);
-  line-height: 1.7;
+  font-size: 16px;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
 }
-img { max-width: 100%; display: block; }
-a   { color: var(--primary); text-decoration: none; transition: color var(--transition-fast); }
-a:hover { color: var(--primary-dark); text-decoration: none; }
-ul, ol { padding-left: 1.25rem; }
-h1,h2,h3,h4 { font-family: var(--font-heading); color: var(--neutral-900); }
-
-/* ── Layout ────────────────────────────────────────── */
-.container { width: min(100% - 2rem, 1200px); margin-inline: auto; }
-section { padding: 4rem 0; }
-
-@media (min-width: 768px) {
-  section { padding: 6rem 0; }
+img {
+  max-width: 100%;
+  display: block;
 }
-
-main,
-.page-hero,
-.scanner-hero,
-.section-title,
-.filters-sidebar,
-.products-main,
-.contact-card,
-.about-card,
-.team-card {
-  animation: pageFadeUp .55s cubic-bezier(.4,0,.2,1) both;
+a {
+  color: var(--accent-dark);
+  text-decoration: none;
+  transition: color var(--transition-fast);
 }
-
-.contact-card,
-.about-card,
-.team-card,
-.feature-card,
-.category-card {
-  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+a:hover {
+  color: var(--text);
 }
-
-.contact-card:hover,
-.about-card:hover,
-.team-card:hover,
-.feature-card:hover,
-.category-card:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--shadow-lg);
-  border-color: rgba(201,169,110,0.192);
+ul,
+ol {
+  padding-left: 1.25rem;
 }
-
-@keyframes pageFadeUp {
-  from { opacity: 0; transform: translateY(18px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-/* ── Section title ─────────────────────────────────── */
-.section-title { text-align: center; margin-bottom: 3.5rem; padding-top: .5rem; }
-.section-title h2 {
-  font-size: clamp(1.85rem, 4vw, 2.75rem);
-  font-weight: 800; color: var(--neutral-900);
-  margin-bottom: .75rem; letter-spacing: -.03em;
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-heading);
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.02em;
   line-height: 1.15;
 }
-.section-title p {
-  font-size: 1.05rem; color: var(--neutral-500);
-  max-width: 560px; margin: 0 auto; line-height: 1.7;
+
+.container {
+  width: min(100% - 2rem, 1280px);
+  margin-inline: auto;
+}
+@media (min-width: 768px) {
+  .container {
+    width: min(100% - 4rem, 1280px);
+  }
+}
+section {
+  padding: 4rem 0;
+}
+@media (min-width: 768px) {
+  section {
+    padding: 5.5rem 0;
+  }
 }
 
-/* ── NAVBAR ────────────────────────────────────────── */
-/* ── Site header ────────────────────────────────────
-   Announcement bar and navbar as one fixed band, so the header is pinned
-   from the first pixel rather than only after the bar has scrolled past.
+.section-title {
+  text-align: center;
+  margin-bottom: 2.75rem;
+}
+.section-title h2 {
+  font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+  margin-bottom: 0.6rem;
+}
+.section-title p {
+  color: var(--text-2);
+  max-width: 560px;
+  margin: 0 auto;
+}
 
-   It is fixed rather than sticky because sticky depends on the ancestor
-   chain — it needs a parent taller than itself and no scroll container
-   above it, and this header has neither by default (#navbar-root is exactly
-   its own height). Fixed answers to nothing but the viewport.
+.section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 2rem;
+}
+.section-head h2 {
+  font-size: clamp(1.6rem, 3vw, 2.25rem);
+}
+.section-head p {
+  color: var(--text-2);
+  margin-top: 0.4rem;
+}
+.eyebrow {
+  display: inline-block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-dark);
+  margin-bottom: 0.75rem;
+}
+.link-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--text);
+  border-bottom: 1px solid var(--text);
+  padding-bottom: 2px;
+}
+.link-arrow:hover {
+  color: var(--accent-dark);
+  border-color: var(--accent-dark);
+}
+.link-arrow svg {
+  width: 16px;
+  height: 16px;
+  transition: transform var(--transition-fast);
+}
+.link-arrow:hover svg {
+  transform: translateX(3px);
+}
 
-   Being out of flow, it needs the page moved down by its own height; that
-   height is measured at runtime and published as --header-h, because the
-   bar can be absent or dismissed and the navbar wraps when narrow. */
-#navbar-root { display: contents; }
-
+#navbar-root {
+  display: contents;
+}
 .site-header {
   position: fixed;
-  top: 0; left: 0; right: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   z-index: 300;
 }
-body { padding-top: var(--header-h, 117px); }
-/* Anchor targets land below the header instead of under it. */
-html { scroll-padding-top: calc(var(--header-h, 117px) + 12px); }
+body {
+  padding-top: var(--header-h, var(--nav-h));
+}
+html {
+  scroll-padding-top: calc(var(--header-h, var(--nav-h)) + 12px);
+}
 
-/* ── Announcement bar ───────────────────────────────
-   Not pinned: it sits above the sticky navbar in the document, scrolls
-   away, and the navbar then takes the top. A second fixed strip would cost
-   vertical space on every screen for a line that is read once. */
-.announce {
+.navbar {
   position: relative;
-  background: var(--gradient-brand);
-  color: var(--espresso-950);
-  /* Collapsed on dismissal rather than removed outright, so the page does
-     not jump by the bar's height the moment it is clicked. */
-  max-height: 120px;
-  overflow: hidden;
-  transition: max-height var(--transition), opacity var(--transition);
+  z-index: 200;
+  background: rgba(247, 246, 242, 0.94);
+  backdrop-filter: saturate(160%) blur(12px);
+  -webkit-backdrop-filter: saturate(160%) blur(12px);
+  border-bottom: 1px solid var(--border);
 }
-.announce.is-closing { max-height: 0; opacity: 0; }
-.announce__inner {
-  display: flex; align-items: center; gap: .85rem;
-  padding: .6rem 0;
-  font-size: .86rem;
+.navbar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--nav-h);
+  gap: 1.5rem;
 }
-.announce__badge {
-  display: inline-flex; align-items: center; gap: .35rem;
+
+.brandmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-shrink: 0;
+  color: var(--text);
+  text-decoration: none;
+}
+.brandmark:hover {
+  color: var(--text);
+}
+.brandmark__glyph {
   flex: none;
-  padding: .18rem .55rem;
-  font-size: .68rem; font-weight: 800;
-  letter-spacing: .09em; text-transform: uppercase;
-  color: var(--brass-bright);
-  background: rgba(16,13,11,.78);
+  overflow: visible;
+}
+.brandmark__scan {
+  color: var(--accent);
+}
+.brandmark__word {
+  font-family: var(--font-heading);
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.logo-accent {
+  color: var(--accent-dark);
+}
+
+.navbar__links {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+}
+.nav-link {
+  position: relative;
+  font-size: 0.92rem;
+  font-weight: 500;
+  color: var(--text-2);
+  padding: 0.35rem 0;
+}
+.nav-link::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 1.5px;
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform var(--transition);
+}
+.nav-link:hover,
+.nav-link--active {
+  color: var(--text);
+}
+.nav-link:hover::after,
+.nav-link--active::after {
+  transform: scaleX(1);
+}
+
+.nav-link--scanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+.nav-link--scanner svg {
+  width: 15px;
+  height: 15px;
+}
+.nav-link--scanner::after {
+  display: none;
+}
+.nav-link--scanner:hover,
+.nav-link--scanner.nav-link--active {
+  background: var(--accent);
+  color: #fff;
+}
+
+.navbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.icon-btn,
+.cart-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast);
+}
+.icon-btn:hover,
+.cart-btn:hover {
+  background: var(--card);
+  border-color: var(--border);
+}
+.icon-btn svg,
+.cart-btn svg {
+  width: 21px;
+  height: 21px;
+}
+
+.cart-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  border-radius: 999px;
+  border: 2px solid var(--bg);
+}
+.cart-count.bump {
+  animation: cartBump 0.35s ease;
+}
+@keyframes cartBump {
+  40% {
+    transform: scale(1.35);
+  }
+}
+
+.menu-toggle {
+  display: none;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.78rem 1.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  text-decoration: none !important;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast),
+    transform var(--transition-fast);
+}
+.btn svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.btn--primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn--primary:hover:not(:disabled) {
+  background: var(--accent-dark);
+  color: #fff;
+}
+.btn--dark {
+  background: var(--text);
+  color: #fff;
+}
+.btn--dark:hover:not(:disabled) {
+  background: #000;
+  color: #fff;
+}
+.btn--outline {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.btn--outline:hover:not(:disabled) {
+  border-color: var(--text);
+  color: var(--text);
+  background: var(--card);
+}
+
+.btn--light {
+  background: #fff;
+  color: var(--text);
+}
+.btn--light:hover:not(:disabled) {
+  background: var(--bg);
+  color: var(--text);
+}
+.btn--ghost-light {
+  background: transparent;
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.7);
+}
+.btn--ghost-light:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  border-color: #fff;
+}
+.btn--accent {
+  background: transparent;
+  color: var(--accent-dark);
+  border-color: var(--accent);
+}
+.btn--accent:hover:not(:disabled) {
+  background: var(--accent);
+  color: #fff;
+}
+.btn--lg {
+  padding: 0.95rem 1.9rem;
+  font-size: 1rem;
+}
+.btn--sm {
+  padding: 0.5rem 0.95rem;
+  font-size: 0.84rem;
+  border-radius: var(--radius-sm);
+}
+.btn--block {
+  width: 100%;
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn__spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid rgba(255, 255, 255, 0.4);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.badge--success {
+  background: rgba(94, 127, 74, 0.12);
+  color: var(--success);
+}
+.badge--neutral {
+  background: var(--neutral-100);
+  color: var(--text-2);
+  border-color: var(--border);
+}
+
+.skeleton {
+  background: linear-gradient(90deg, #efede7 25%, #f6f5f1 50%, #efede7 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease infinite;
+  border-radius: var(--radius-sm);
+}
+.skeleton--img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.skeleton--line {
+  height: 0.8rem;
+  margin-top: 0.55rem;
+  border-radius: 4px;
+}
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+.muted {
+  color: var(--text-3);
+  font-size: 0.88rem;
+}
+.hidden {
+  display: none !important;
+}
+.empty-state,
+.error-state {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 3rem 1rem;
+  color: var(--text-2);
+  font-size: 0.95rem;
+}
+.error-state {
+  color: var(--danger);
+}
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.product-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1.75rem 1.25rem;
+}
+.product-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+}
+.product-card--skeleton {
+  pointer-events: none;
+}
+.product-card__link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.product-card__link:hover {
+  color: inherit;
+}
+.product-card__img-wrap {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 4 / 3;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+.product-card__img-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: 8%;
+  transition: transform 0.5s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+.product-card:hover .product-card__img-wrap img {
+  transform: scale(1.04);
+}
+.product-card__badge {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: var(--bg);
+  color: var(--text-2);
+  border: 1px solid var(--border);
+}
+.product-card__stock {
+  position: absolute;
+  bottom: 0.75rem;
+  left: 0.75rem;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.product-card__stock--out {
+  color: var(--danger);
+}
+.product-card__stock--low {
+  color: var(--accent-dark);
+}
+.product-card:has(.product-card__stock--out) .product-card__img-wrap img {
+  opacity: 0.5;
+}
+
+.product-card__body {
+  padding: 0.9rem 0.15rem 0;
+}
+.product-card__link .product-card__body {
+  padding-bottom: 0;
+}
+.product-card__category {
+  font-size: 0.76rem;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 500;
+}
+.product-card__name {
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0.25rem 0 0.2rem;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.product-card__link:hover .product-card__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.product-card__dims {
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+.product-card__price {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+  margin-top: 0.35rem;
+}
+.product-card__body--action {
+  padding-top: 0.75rem;
+  margin-top: auto;
+}
+.product-card__body--action .btn {
+  width: 100%;
+}
+.add-to-cart.in-cart {
+  background: var(--card);
+  color: var(--accent-dark);
+  border-color: var(--accent);
+}
+
+.product-card__reason {
+  margin-top: 0.45rem;
+  font-size: 0.8rem;
+  color: var(--accent-dark);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+.product-card__reason span {
+  padding: 0.12rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+}
+
+.product-card__3d {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+.product-card__3d svg {
+  width: 13px;
+  height: 13px;
+}
+.product-card__3d:hover {
+  border-color: var(--accent);
+  color: var(--accent-dark);
+}
+.pd-view-3d {
+  width: 100%;
+  justify-content: center;
+  margin-top: 0.85rem;
+}
+
+.footer {
+  background: var(--bg-alt);
+  color: var(--text-2);
+  border-top: 1px solid var(--border);
+  padding: 4rem 0 0;
+}
+.footer__grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1fr;
+  gap: 2.5rem;
+  padding-bottom: 3rem;
+  border-bottom: 1px solid var(--border-strong);
+}
+.footer__brand .brandmark {
+  margin-bottom: 1rem;
+}
+.footer__brand p {
+  font-size: 0.9rem;
+  line-height: 1.7;
+  max-width: 320px;
+}
+.footer__col h4 {
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text);
+  margin-bottom: 1rem;
+}
+.footer__col ul {
+  list-style: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.footer__col a {
+  color: var(--text-2);
+  font-size: 0.92rem;
+}
+.footer__col a:hover {
+  color: var(--text);
+}
+.footer__bottom {
+  padding: 1.5rem 0;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--text-3);
+}
+
+.cart-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(37, 37, 37, 0.35);
+  z-index: 500;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--transition),
+    visibility var(--transition);
+}
+.cart-overlay.open {
+  opacity: 1;
+  visibility: visible;
+}
+.cart-drawer {
+  position: fixed;
+  top: 0;
+  right: -440px;
+  bottom: 0;
+  width: 420px;
+  max-width: 100vw;
+  background: var(--card);
+  z-index: 501;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-xl);
+  transition: right 0.35s cubic-bezier(0.32, 0.72, 0.32, 1);
+}
+.cart-drawer.open {
+  right: 0;
+}
+.cart-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.cart-drawer__head h3 {
+  font-size: 1.1rem;
+}
+.cart-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-2);
+  border-radius: var(--radius-sm);
+}
+.cart-close:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+.cart-close svg {
+  width: 20px;
+  height: 20px;
+}
+.cart-drawer__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1.5rem;
+}
+.cart-empty {
+  text-align: center;
+  padding: 4rem 1rem;
+}
+.cart-empty svg {
+  width: 56px;
+  height: 56px;
+  color: var(--border-strong);
+  margin: 0 auto 1rem;
+}
+.cart-empty p {
+  color: var(--text-2);
+}
+.cart-item {
+  display: flex;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 1px solid var(--border);
+}
+.cart-item__img {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.cart-item__info {
+  flex: 1;
+  min-width: 0;
+}
+.cart-item__name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cart-item__price {
+  font-size: 0.9rem;
+  color: var(--text-2);
+}
+.cart-item__remove {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-3);
+  padding: 0.4rem;
+  border-radius: var(--radius-sm);
+}
+.cart-item__remove:hover {
+  color: var(--danger);
+  background: var(--bg);
+}
+.cart-item__remove svg {
+  width: 16px;
+  height: 16px;
+}
+.cart-drawer__foot {
+  padding: 1.25rem 1.5rem;
+  border-top: 1px solid var(--border);
+}
+.cart-total {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 1.05rem;
+  margin-bottom: 1rem;
+}
+.cart-drawer__foot .btn {
+  width: 100%;
+}
+
+.page-hero {
+  background: var(--bg-alt);
+  color: var(--text);
+  padding: 3.5rem 0 3rem;
+  border-bottom: 1px solid var(--border);
+}
+.page-hero__breadcrumb {
+  font-size: 0.84rem;
+  color: var(--text-2);
+  margin-bottom: 0.75rem;
+}
+.page-hero__breadcrumb a {
+  color: var(--text-2);
+}
+.page-hero__breadcrumb a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.page-hero h1 {
+  color: var(--text);
+  font-size: clamp(1.9rem, 4vw, 2.75rem);
+  margin-bottom: 0.5rem;
+}
+.page-hero p {
+  color: var(--text-2);
+  font-size: 1.05rem;
+  max-width: 600px;
+}
+
+@keyframes pageIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+body {
+  animation: pageIn 0.35s ease backwards;
+}
+body.page-exit {
+  animation: pageOut 0.25s ease forwards;
+  pointer-events: none;
+}
+@keyframes pageOut {
+  to {
+    opacity: 0;
+  }
+}
+
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(16px);
+  transition:
+    opacity 0.6s ease,
+    transform 0.6s cubic-bezier(0.22, 0.8, 0.3, 1);
+}
+[data-reveal].is-visible {
+  opacity: 1;
+  transform: none;
+}
+[data-reveal="fade"] {
+  transform: none;
+}
+[data-reveal="left"] {
+  transform: translateX(-20px);
+}
+[data-reveal="right"] {
+  transform: translateX(20px);
+}
+[data-reveal="left"].is-visible,
+[data-reveal="right"].is-visible {
+  transform: none;
+}
+
+.carousel-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--card);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    border-color var(--transition-fast),
+    background var(--transition-fast);
+}
+.carousel-arrow:hover {
+  border-color: var(--text);
+}
+.carousel-arrow svg {
+  width: 18px;
+  height: 18px;
+}
+.carousel-arrow:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.carousel-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+}
+.carousel-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition:
+    width var(--transition),
+    background var(--transition);
+}
+.carousel-dot::after {
+  content: "";
+  position: absolute;
+  inset: -12px;
+}
+.carousel-dot.active {
+  background: var(--text);
+  width: 22px;
   border-radius: 999px;
 }
-.announce__badge svg { width: 12px; height: 12px; }
-.announce__text {
-  margin: 0; min-width: 0;
-  font-weight: 500;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.announce__cta {
-  display: inline-flex; align-items: center; gap: .3rem;
-  flex: none;
-  margin-left: auto;
-  color: var(--espresso-950);
-  font-weight: 700;
-  text-decoration: none;
-  border-bottom: 1.5px solid rgba(16,13,11,.45);
-  transition: border-color var(--transition-fast), gap var(--transition-fast);
-}
-.announce__cta:hover { color: var(--espresso-950); border-color: var(--espresso-950); gap: .5rem; }
-.announce__cta svg { width: 14px; height: 14px; }
-.announce__close {
-  display: grid; place-items: center;
-  flex: none;
-  width: 26px; height: 26px;
-  color: var(--espresso-950);
-  background: none; border: none; border-radius: 50%;
-  cursor: pointer; opacity: .6;
-  transition: opacity var(--transition-fast), background var(--transition-fast);
-}
-.announce__close svg { width: 15px; height: 15px; }
-.announce__close:hover { opacity: 1; background: rgba(16,13,11,.12); }
-@media (max-width: 720px) {
-  /* The sentence is the first thing to go: the badge and the link still
-     say what it is and where it goes. */
-  .announce__text { display: none; }
-  .announce__cta  { margin-left: auto; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .announce, .announce__cta { transition: none; }
-}
 
-/* ── Back to top ────────────────────────────────────
-   Hidden until there is enough page behind you to be worth skipping. */
 .to-top {
   position: fixed;
   right: 1.25rem;
   bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
   z-index: 400;
-  display: grid; place-items: center;
-  width: 46px; height: 46px;
-  color: var(--espresso-950);
-  background: var(--gradient-brand);
-  border: none; border-radius: 50%;
-  box-shadow: 0 10px 26px -8px rgba(0,0,0,.6), 0 0 0 1px rgba(201,169,110,.35);
-  cursor: pointer;
-  opacity: 0; visibility: hidden;
-  transform: translateY(14px) scale(.9);
-  transition: opacity var(--transition), transform var(--transition),
-              visibility var(--transition), box-shadow var(--transition);
-}
-.to-top.is-visible { opacity: 1; visibility: visible; transform: none; }
-.to-top svg { width: 20px; height: 20px; }
-.to-top:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 16px 34px -10px rgba(0,0,0,.65), 0 0 0 1px rgba(201,169,110,.55);
-}
-.to-top:focus-visible {
-  outline: none;
-  box-shadow: 0 10px 26px -8px rgba(0,0,0,.6), 0 0 0 4px rgba(201,169,110,.45);
-}
-@media (prefers-reduced-motion: reduce) {
-  .to-top { transition: opacity var(--transition), visibility var(--transition); transform: none; }
-  .to-top.is-visible, .to-top:hover { transform: none; }
-}
-@media (max-width: 560px) {
-  .to-top { width: 42px; height: 42px; right: 1rem; }
-}
-
-.navbar {
-  position: relative; z-index: 200;
-  background: rgba(var(--scrim-rgb), .82);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  border-bottom: 1px solid var(--line);
-  transition: box-shadow var(--transition), background var(--transition);
-}
-/* A hairline of brass along the bottom edge, brightest under the centre —
-   it reads as light catching an edge rather than as a drawn border. */
-.navbar::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(201,169,110,.38), transparent);
-  pointer-events: none;
-}
-.navbar:hover {
-  background: rgba(var(--scrim-rgb), .92);
-  box-shadow: 0 10px 30px -12px rgba(0,0,0,.7);
-}
-
-.navbar__inner {
-  display: flex; align-items: center;
-  justify-content: space-between;
-  height: var(--nav-h); gap: 1.5rem;
-}
-
-/* ── Brand mark ─────────────────────────────────────
-   Mark + wordmark as one link. The brackets are brass (what the software
-   contributes) and the furniture is the text colour (the real object), so
-   the mark inverts with the theme without a second asset. */
-.brandmark {
-  display: inline-flex; align-items: center; gap: .6rem;
-  flex-shrink: 0;
-  color: var(--neutral-900);
-  text-decoration: none;
-  transition: transform var(--transition-fast);
-}
-.brandmark:hover { transform: scale(1.02); color: var(--neutral-900); }
-.brandmark__glyph { flex: none; overflow: visible; }
-/* The scan brackets are the accent; the piece inside inherits the text
-   colour from .brandmark, which is what `currentColor` resolves to. */
-.brandmark__scan { color: var(--primary); }
-.brandmark__word {
-  font-family: var(--font-heading);
-  font-size: 1.4rem; font-weight: 800;
-  letter-spacing: -.03em;
-  white-space: nowrap;
-}
-/* The brackets ease outward on hover — the frame "finding" the piece. */
-.brandmark__scan path {
-  transition: transform var(--transition);
-  transform-origin: 16px 16px;
-}
-.brandmark:hover .brandmark__scan path { transform: scale(1.07); }
-@media (prefers-reduced-motion: reduce) {
-  .brandmark, .brandmark__scan path { transition: none; }
-  .brandmark:hover { transform: none; }
-  .brandmark:hover .brandmark__scan path { transform: none; }
-}
-
-.logo-accent {
-  background: linear-gradient(135deg, var(--primary), var(--brass-deep));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.navbar__links { display: flex; gap: 2.25rem; }
-
-.nav-link {
-  font-size: .88rem; font-weight: 600;
-  color: var(--neutral-500); transition: color var(--transition);
-  position: relative; letter-spacing: -.01em;
-}
-.nav-link::after {
-  content: ''; position: absolute; bottom: -6px; left: 0; right: 0;
-  height: 2.5px; background: linear-gradient(90deg, var(--primary), var(--brass-bright));
-  transform: scaleX(0); transition: transform var(--transition);
-  transform-origin: center; border-radius: 2px;
-}
-.nav-link:hover, .nav-link--active { color: var(--primary); text-decoration: none; }
-.nav-link--active::after, .nav-link:hover::after { transform: scaleX(1); }
-
-/* Cart icon */
-.navbar__actions { display: flex; align-items: center; gap: .85rem; }
-
-/* ── Theme toggle ───────────────────────────────────
-   Shaped like the cart button so the two read as one control group. Both
-   icons are in the DOM; only the one describing the *other* theme shows,
-   because that is the state the button takes you to. */
-.theme-btn {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px;
-  border: 1.5px solid var(--neutral-200);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  cursor: pointer; transition: var(--transition);
-  flex-shrink: 0;
-}
-.theme-btn:hover {
-  border-color: var(--primary);
-  background: var(--primary-light);
-  box-shadow: 0 0 0 3px rgba(201,169,110,0.128);
-  transform: translateY(-1px);
-}
-.theme-btn svg {
-  width: 19px; height: 19px;
-  color: var(--neutral-600);
-  transition: color var(--transition), transform var(--transition);
-}
-.theme-btn:hover svg { color: var(--primary); transform: rotate(18deg); }
-.theme-btn:focus-visible {
-  outline: none;
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(201,169,110,.30);
-}
-/* Dark is showing -> offer the sun. Light is showing -> offer the moon. */
-.theme-btn__moon { display: none; }
-[data-theme="light"] .theme-btn__sun  { display: none; }
-[data-theme="light"] .theme-btn__moon { display: block; }
-@media (prefers-reduced-motion: reduce) {
-  .theme-btn, .theme-btn svg { transition: none; }
-  .theme-btn:hover svg { transform: none; }
-}
-
-.cart-btn {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px;
-  border: 1.5px solid var(--neutral-200);
-  border-radius: var(--radius-md); background: var(--surface);
-  cursor: pointer; transition: var(--transition);
-  flex-shrink: 0;
-}
-.cart-btn:hover {
-  border-color: var(--primary);
-  background: var(--primary-light);
-  box-shadow: 0 0 0 3px rgba(201,169,110,0.128);
-  transform: translateY(-1px);
-}
-.cart-btn svg { width: 20px; height: 20px; color: var(--neutral-600); transition: color var(--transition); }
-.cart-btn:hover svg { color: var(--primary); }
-
-.cart-count {
-  position: absolute; top: -6px; right: -6px;
-  background: var(--gradient-brand);
-  color: var(--espresso-950);
-  font-size: .62rem; font-weight: 700;
-  width: 20px; height: 20px;
-  border-radius: 50%; display: flex; align-items: center; justify-content: center;
-  border: 2.5px solid white;
-  transition: transform var(--transition);
-  box-shadow: 0 2px 4px rgba(201,169,110,0.48);
-}
-.cart-count.bump { animation: cartBump .35s cubic-bezier(.4,0,.2,1); }
-@keyframes cartBump {
-  0%   { transform: scale(1); }
-  40%  { transform: scale(1.45); }
-  100% { transform: scale(1); }
-}
-
-/* Mobile hamburger */
-.menu-toggle {
-  display: none; background: none; border: none;
-  cursor: pointer; padding: .5rem; color: var(--neutral-600);
-  border-radius: var(--radius-sm);
-  transition: background var(--transition-fast);
-}
-.menu-toggle:hover { background: var(--neutral-100); }
-.menu-toggle svg { width: 24px; height: 24px; }
-
-/* ── BUTTONS ───────────────────────────────────────── */
-.btn {
-  display: inline-flex; align-items: center; gap: .55rem;
-  padding: .75rem 1.6rem; border: 2px solid transparent;
-  border-radius: var(--radius-md); cursor: pointer;
-  font-family: inherit; font-size: .9rem; font-weight: 650;
-  white-space: nowrap; transition: all var(--transition);
-  text-decoration: none !important;
-  letter-spacing: -.01em;
-  position: relative; overflow: hidden;
-}
-/* A soft sheen sweeps across on hover — one pass, no loop, so it reads as
-   material catching light rather than as an animation demanding attention. */
-.btn::before {
-  content: ''; position: absolute; inset: 0;
-  background: linear-gradient(115deg, transparent 20%, rgba(255,255,255,.22) 50%, transparent 80%);
-  transform: translateX(-120%);
-  transition: transform .6s cubic-bezier(.4,0,.2,1);
-}
-.btn:hover:not(:disabled)::before { transform: translateX(120%); }
-
-.btn--primary {
-  background: var(--gradient-brand);
-  /* Dark text on brass: the accent is light, so ink must be the ground. */
-  color: var(--espresso-950);
-  box-shadow: 0 2px 10px rgba(201,169,110,.28);
-}
-.btn--primary:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px -6px rgba(201,169,110,.55);
-  filter: brightness(1.06);
-}
-
-.btn--outline {
-  background: transparent;
-  border-color: var(--line-strong);
-  color: var(--bone);
-}
-.btn--outline:hover:not(:disabled) {
-  border-color: var(--brass);
-  color: var(--brass-bright);
-  background: rgba(201,169,110,.10);
-  transform: translateY(-2px);
-}
-
-.btn--accent {
-  background: transparent;
-  color: var(--brass-bright);
-  border-color: var(--brass);
-}
-.btn--accent:hover:not(:disabled) {
-  background: var(--gradient-brand);
-  color: var(--espresso-950);
-  transform: translateY(-2px);
-  box-shadow: 0 10px 28px -6px rgba(201,169,110,.45);
-}
-
-.btn:focus-visible {
-  outline: 2px solid var(--brass-bright);
-  outline-offset: 3px;
-}
-
-.btn--lg { padding: 1rem 2.4rem; font-size: 1rem; border-radius: var(--radius-lg); }
-.btn--sm { padding: .5rem 1rem; font-size: .82rem; border-radius: var(--radius-sm); }
-.btn:disabled { opacity: .45; cursor: not-allowed; transform: none !important; box-shadow: none; }
-.btn__spinner {
-  display: inline-block; width: 16px; height: 16px;
-  border: 2.5px solid rgba(255,255,255,.3); border-top-color: var(--bone);
-  border-radius: 50%; animation: spin .7s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-
-/* ── BADGES ────────────────────────────────────────── */
-.badge {
-  display: inline-flex; align-items: center; gap: .3rem;
-  padding: .3rem .8rem; border-radius: 999px;
-  font-size: .72rem; font-weight: 700; letter-spacing: .02em;
-  border: 1px solid transparent;
-}
-.badge--success { background: rgba(134,176,115,.16); color: var(--success); border-color: rgba(134,176,115,.22); }
-.badge--neutral { background: var(--neutral-100); color: var(--neutral-500); border-color: var(--neutral-200); }
-
-/* ── SKELETON ──────────────────────────────────────── */
-.skeleton {
-  background: linear-gradient(90deg, var(--neutral-200) 25%, var(--neutral-100) 50%, var(--neutral-200) 75%);
-  background-size: 200% 100%; animation: shimmer 1.6s ease infinite;
-  border-radius: var(--radius-sm);
-}
-.skeleton--img  { width: 100%; aspect-ratio: 4/3; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.skeleton--line { height: .85rem; margin-top: .5rem; border-radius: 4px; }
-@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-
-/* ── Product card link wrapper (image + info click through to detail page) ── */
-.product-card__link {
-  display: block; color: inherit; text-decoration: none;
-}
-.product-card__link:hover { color: inherit; text-decoration: none; }
-.product-card__link .product-card__body { padding-bottom: 0; }
-.product-card__body--action { padding-top: .35rem; }
-
-/* ── UTILITY ───────────────────────────────────────── */
-.muted  { color: var(--neutral-400); font-size: .88rem; }
-.hidden { display: none !important; }
-.empty-state, .error-state {
-  grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--neutral-400);
-  font-size: .95rem;
-}
-.error-state { color: var(--danger); }
-
-/* ── FOOTER ────────────────────────────────────────── */
-.footer {
-  /* Deeper than the page, so the footer reads as the bottom of the room
-     rather than another section. */
-  background:
-    radial-gradient(90% 120% at 50% 0%, rgba(201,169,110,.06) 0%, transparent 60%),
-    linear-gradient(180deg, var(--espresso-900) 0%, var(--footer-floor) 100%);
-  color: var(--bone-dim);
-  border-top: 1px solid var(--line);
-  padding: 5.5rem 0 0;
-  margin-top: 0;
-  position: relative;
-}
-.footer::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(184,147,90,.35), transparent);
-}
-
-.footer__grid {
   display: grid;
-  grid-template-columns: 2fr 1fr 1fr 1fr;
-  gap: 3.5rem;
-  padding-bottom: 4rem;
-  border-bottom: 1px solid rgba(var(--tint-rgb),.10);
-}
-
-.footer__brand .brandmark {
-  color: var(--bone); margin-bottom: 1.1rem;
-}
-.footer__brand .brandmark__word { font-size: 1.5rem; }
-.footer__brand .brandmark .logo-accent {
-  background: linear-gradient(135deg, var(--muted-gold), var(--natural-wood));
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-.footer__brand p { font-size: .88rem; line-height: 1.8; max-width: 280px; color: var(--bone-dim); }
-
-.footer__col h4 {
-  font-family: var(--font-heading);
-  color: var(--bone); font-size: .85rem; font-weight: 700;
-  margin-bottom: 1.4rem; letter-spacing: .06em;
-  text-transform: uppercase;
-}
-
-.footer__col ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: .8rem; }
-.footer__col a {
-  color: var(--bone-dim); font-size: .88rem; transition: color var(--transition), transform var(--transition-fast);
-  display: inline-block;
-}
-.footer__col a:hover { color: var(--muted-gold); text-decoration: none; transform: translateX(3px); }
-
-.footer__bottom {
-  padding: 2rem 0;
-  display: flex; align-items: center; justify-content: space-between;
-  font-size: .82rem; flex-wrap: wrap; gap: .5rem;
-  color: #8A7C6E;
-}
-.footer__bottom a { color: var(--bone-dim); }
-.footer__bottom a:hover { color: var(--muted-gold); }
-
-/* ── CART DRAWER ───────────────────────────────────── */
-.cart-overlay {
-  position: fixed; inset: 0; background: rgba(16, 13, 11, .55);
-  backdrop-filter: blur(4px);
-  z-index: 500; opacity: 0; visibility: hidden;
-  transition: opacity var(--transition-slow), visibility var(--transition-slow);
-}
-.cart-overlay.open { opacity: 1; visibility: visible; }
-
-.cart-drawer {
-  position: fixed; top: 0; right: -440px; bottom: 0;
-  width: 420px; max-width: 100vw;
-  background: var(--surface); z-index: 501;
-  display: flex; flex-direction: column;
-  box-shadow: -8px 0 50px rgba(0,0,0,0.312);
-  transition: right .4s cubic-bezier(.32,.72,.32,1);
-}
-.cart-drawer.open { right: 0; }
-
-.cart-drawer__head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 1.75rem 2rem;
-  border-bottom: 1px solid var(--neutral-200);
-  background: var(--neutral-50);
-}
-.cart-drawer__head h3 {
-  font-size: 1.15rem; font-weight: 800;
-  font-family: var(--font-heading);
-  letter-spacing: -.02em;
-}
-.cart-close {
-  background: none; border: none; cursor: pointer;
-  color: var(--neutral-400); padding: .5rem; border-radius: var(--radius-sm);
-  display: flex; align-items: center; justify-content: center;
-  transition: all var(--transition-fast);
-}
-.cart-close:hover { background: var(--neutral-100); color: var(--neutral-700); }
-.cart-close svg { width: 20px; height: 20px; }
-
-.cart-drawer__body { flex: 1; overflow-y: auto; padding: 1.5rem 2rem; }
-
-.cart-empty {
-  text-align: center; padding: 4rem 1rem;
-}
-.cart-empty svg { width: 64px; height: 64px; color: var(--neutral-300); margin: 0 auto 1rem; }
-.cart-empty p { color: var(--neutral-400); font-size: .95rem; }
-
-.cart-item {
-  display: flex; gap: 1rem;
-  padding: 1.15rem 0; border-bottom: 1px solid var(--neutral-100);
-  transition: background var(--transition-fast);
-}
-.cart-item:hover { background: var(--neutral-50); margin: 0 -.5rem; padding-inline: .5rem; border-radius: var(--radius-sm); }
-.cart-item__img {
-  width: 72px; height: 72px; flex-shrink: 0;
-  border-radius: var(--radius-md); object-fit: cover;
-  background: var(--neutral-100);
-  border: 1px solid var(--neutral-200);
-}
-.cart-item__info { flex: 1; min-width: 0; }
-.cart-item__name {
-  font-size: .9rem; font-weight: 650;
-  color: var(--neutral-900); margin-bottom: .25rem;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
-.cart-item__price { font-size: .88rem; color: var(--primary); font-weight: 700; }
-.cart-item__remove {
-  background: none; border: none; cursor: pointer;
-  color: var(--neutral-300); padding: .4rem;
-  border-radius: var(--radius-sm); display: flex; align-items: center;
-  transition: all var(--transition-fast);
-}
-.cart-item__remove:hover { color: var(--danger); background: rgba(224,112,90,.12); }
-.cart-item__remove svg { width: 16px; height: 16px; }
-
-.cart-drawer__foot {
-  padding: 1.75rem 2rem;
-  border-top: 1px solid var(--neutral-200);
-  background: var(--neutral-50);
-}
-.cart-total {
-  display: flex; justify-content: space-between;
-  font-weight: 800; font-size: 1.05rem; margin-bottom: 1.25rem;
-  font-family: var(--font-heading);
-}
-.cart-total span:last-child { color: var(--primary); }
-.cart-drawer__foot .btn { width: 100%; justify-content: center; }
-
-/* ── RESPONSIVE NAVBAR ─────────────────────────────── */
-@media (max-width: 1024px) {
-  .menu-toggle { display: flex; }
-  .navbar__links {
-    display: none; position: absolute;
-    top: var(--nav-h); left: 0; right: 0;
-    background: rgba(var(--scrim-rgb), .92);
-    backdrop-filter: blur(20px);
-    flex-direction: column;
-    padding: 1.5rem 2rem; gap: 1.25rem;
-    border-bottom: 1px solid var(--neutral-200);
-    box-shadow: var(--shadow-lg);
-  }
-  .navbar__links.open { display: flex; }
-}
-
-@media (max-width: 768px) {
-  .footer__grid { grid-template-columns: 1fr 1fr; }
-}
-@media (max-width: 480px) {
-  .footer__grid { grid-template-columns: 1fr; }
-  .footer__bottom { flex-direction: column; text-align: center; }
-}
-
-@media (max-width: 550px) {
-  .navbar__inner { gap: 0.4rem; }
-  /* The mark holds its size; the words give way first, because the mark is
-     what has to survive down to a phone. */
-  .brandmark__word { font-size: 1.15rem; }
-  .brandmark { gap: .5rem; }
-  .cart-btn { width: 38px; height: 38px; }
-  .cart-btn svg { width: 18px; height: 18px; }
-  .menu-toggle { padding: 0.25rem; }
-  .menu-toggle svg { width: 22px; height: 22px; }
-  .navbar__actions .btn { display: none; }
-}
-
-/* ── PAGE HERO (shared across Products, About) ── */
-/* The brass band is kept exactly as it was in dark mode. Only its far end
-   is a token now: it used to be --espresso-800, which is white in light
-   mode, so the band faded to white under its own white text and the heading
-   disappeared. In light the band ends on a deeper brass instead, which the
-   white text still reads against. */
-.page-hero {
-  background: linear-gradient(145deg, var(--primary) 0%, var(--primary-dark) 60%, var(--page-hero-end) 100%);
-  color: #fff; padding: 4.5rem 0 4rem;
-  position: relative; overflow: hidden;
-}
-.page-hero::before {
-  content: ''; position: absolute; inset: 0;
-  background: radial-gradient(ellipse at 70% 20%, rgba(166,124,82,.15) 0%, transparent 60%);
-  pointer-events: none;
-}
-.page-hero::after {
-  content: ''; position: absolute; bottom: 0; left: 0; right: 0;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(var(--tint-rgb),.12), transparent);
-}
-.page-hero__breadcrumb {
-  font-size: .82rem; opacity: .6; margin-bottom: .85rem;
-  font-weight: 500;
-}
-.page-hero__breadcrumb a { color: #fff; text-decoration: none; opacity: .85; }
-.page-hero__breadcrumb a:hover { opacity: 1; text-decoration: underline; }
-.page-hero h1 {
-  /* The global `h1 { color: var(--neutral-900) }` beats inheritance, and in
-     light mode that is ink — which put a dark heading above a white subtitle
-     on the same brass band. The band decides the colour of its own text. */
-  color: inherit;
-  font-size: clamp(1.85rem, 4vw, 2.75rem); font-weight: 800;
-  margin-bottom: .6rem; letter-spacing: -.03em;
-  line-height: 1.15;
-}
-.page-hero p { opacity: .75; font-size: 1.05rem; max-width: 560px; line-height: 1.7; }
-
-/* ── Smooth page-level animation ───────────────────── */
-@keyframes pageIn {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-/* `backwards`, never `both`. `both` holds the final keyframe forever, and
-   that keyframe's `transform: translateY(0)` is still a transform — which
-   makes <body> the containing block for every position:fixed descendant.
-   The cart drawer's top:0/bottom:0 then resolved against the full page
-   height instead of the viewport, so it grew to 17,500px and pushed its
-   checkout button far below the screen. `backwards` gives the same entrance
-   and leaves no transform behind once the animation ends. */
-body { animation: pageIn .5s ease backwards; }
-
-/* Fade-out applied just before navigating to another page (see pageTransition.js) */
-body.page-exit { animation: pageOut .32s cubic-bezier(.4,0,.2,1) forwards; pointer-events: none; }
-@keyframes pageOut {
-  to { opacity: 0; transform: translateY(-10px); }
-}
-@media (prefers-reduced-motion: reduce) {
-  body.page-exit { animation: none; opacity: 1; }
-}
-
-/* ── SCROLL REVEAL (shared, IntersectionObserver-driven) ── */
-[data-reveal] {
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--text);
+  background: var(--card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
   opacity: 0;
-  transform: translateY(28px);
-  transition: opacity .7s cubic-bezier(.4,0,.2,1), transform .7s cubic-bezier(.4,0,.2,1);
-  will-change: opacity, transform;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition:
+    opacity var(--transition),
+    transform var(--transition),
+    visibility var(--transition);
 }
-[data-reveal].is-visible { opacity: 1; transform: translateY(0); }
-[data-reveal="fade"] { transform: none; }
-[data-reveal="fade"].is-visible { transform: none; }
-[data-reveal="left"] { transform: translateX(-32px); }
-[data-reveal="left"].is-visible { transform: translateX(0); }
-[data-reveal="right"] { transform: translateX(32px); }
-[data-reveal="right"].is-visible { transform: translateX(0); }
-@media (prefers-reduced-motion: reduce) {
-  [data-reveal] { opacity: 1; transform: none; transition: none; }
+.to-top.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
 }
-
-/* ── Generic hover lift / glow micro-interactions ──── */
-.btn--primary:hover:not(:disabled),
-.btn--accent:hover {
-  box-shadow: var(--shadow-glow-lg);
+.to-top:hover {
+  border-color: var(--text);
 }
-/* ── CAROUSEL / SLIDER shared controls ─────────────── */
-.carousel-arrow {
-  display: flex; align-items: center; justify-content: center;
-  width: 44px; height: 44px; border-radius: 50%;
-  background: var(--surface); border: 1.5px solid var(--neutral-200);
-  color: var(--neutral-600); cursor: pointer;
-  transition: all var(--transition-fast);
-  box-shadow: var(--shadow-sm);
-  flex-shrink: 0;
-}
-.carousel-arrow:hover {
-  background: var(--primary); border-color: var(--primary);
-  color: var(--bone); transform: scale(1.08);
-  box-shadow: var(--shadow-glow);
-}
-.carousel-arrow svg { width: 20px; height: 20px; }
-.carousel-arrow:disabled { opacity: .35; cursor: not-allowed; transform: none; box-shadow: none; }
-
-.carousel-dots {
-  display: flex; align-items: center; justify-content: center;
-  gap: .55rem; margin-top: 1.75rem;
-}
-.carousel-dot {
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--neutral-300); border: none; cursor: pointer;
-  padding: 0; transition: all var(--transition);
-  position: relative;
-}
-.carousel-dot::after {
-  content: ''; position: absolute; inset: -14px;
-}
-@media (max-width: 640px) {
-  .carousel-dot { width: 10px; height: 10px; }
-}
-.carousel-dot:hover { background: var(--neutral-400); }
-.carousel-dot.active {
-  background: var(--gradient-brand);
-  width: 26px; border-radius: 999px;
-  box-shadow: 0 0 0 3px rgba(201,169,110,0.192);
+.to-top svg {
+  width: 19px;
+  height: 19px;
 }
 
-/* =====================================================
-   INTERACTION — hover, focus and motion
-   Restrained on purpose: movement draws the eye, so it is spent on the
-   thing being pointed at and on nothing else. Nothing here reflows the
-   page or delays reading.
-===================================================== */
-
-/* ── Section rhythm ────────────────────────────────── */
-/* Alternating grounds give a long page structure without drawing lines
-   across it. */
-.steps-section,
-.featured-section,
-.cats-section,
-.results-section { position: relative; }
-
-.steps-section::before,
-.cats-section::before {
-  content: ''; position: absolute; inset: 0;
-  background: radial-gradient(60% 50% at 50% 0%, rgba(201,169,110,.07) 0%, transparent 70%);
-  pointer-events: none;
+input,
+select,
+textarea {
+  font-family: inherit;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast);
 }
-
-/* ── Headings ──────────────────────────────────────── */
-/* A brass rule under each section heading, drawn from the centre. */
-.section-title h2 { position: relative; display: inline-block; }
-.section-title h2::after {
-  content: ''; position: absolute; left: 50%; bottom: -.6rem;
-  width: 52px; height: 2px; transform: translateX(-50%);
-  background: linear-gradient(90deg, transparent, var(--brass), transparent);
+input:hover,
+select:hover,
+textarea:hover {
+  border-color: var(--text-3);
 }
-
-
-/* ── Card lift ─────────────────────────────────────── */
-.contact-card:hover,
-.about-card:hover,
-.team-card:hover,
-.feature-card:hover,
-.category-card:hover,
-.step-card:hover {
-  transform: translateY(-6px);
-  box-shadow: var(--shadow-lg), 0 0 34px -14px rgba(201,169,110,.34);
-  border-color: rgba(201,169,110,.26);
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
-
-/* ── Links ─────────────────────────────────────────── */
-/* Underline grows from the left rather than appearing, so the eye follows
-   it to the end of the word. */
-.footer__col a,
-.list-item a {
-  position: relative;
-  transition: color var(--transition-fast);
+::placeholder {
+  color: var(--text-3);
 }
-.footer__col a::after,
-.list-item a::after {
-  content: ''; position: absolute; left: 0; right: 0; bottom: -2px; height: 1px;
-  background: var(--brass);
-  transform: scaleX(0); transform-origin: left;
-  transition: transform var(--transition);
-}
-.footer__col a:hover::after,
-.list-item a:hover::after { transform: scaleX(1); }
-.footer__col a:hover { color: var(--brass-bright); }
-
-/* ── Images ────────────────────────────────────────── */
-.cat-card__img { overflow: hidden; }
-.cat-card__img img {
-  transition: transform .6s cubic-bezier(.22,.8,.3,1), filter var(--transition);
-}
-.cat-card:hover .cat-card__img img {
-  transform: scale(1.06);
-  filter: brightness(1.08);
-}
-
-/* ── Focus ─────────────────────────────────────────── */
-/* Visible on a dark ground, and only for keyboard users. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
-  outline: 2px solid var(--brass-bright);
+textarea:focus-visible,
+.btn:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
-
-/* ── Form controls ─────────────────────────────────── */
-input, select, textarea {
-  background: var(--espresso-900);
-  color: var(--bone);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  transition: border-color var(--transition), box-shadow var(--transition);
+::selection {
+  background: rgba(114, 123, 97, 0.25);
+  color: var(--text);
 }
-input:hover, select:hover, textarea:hover { border-color: rgba(201,169,110,.34); }
-input:focus, select:focus, textarea:focus {
-  border-color: var(--brass);
-  box-shadow: 0 0 0 3px rgba(201,169,110,.16);
-  outline: none;
-}
-::placeholder { color: var(--bone-faint); }
-
-/* ── Selection & scrollbar ─────────────────────────── */
-::selection { background: rgba(201,169,110,.32); color: var(--bone); }
-::-webkit-scrollbar { width: 11px; height: 11px; }
-::-webkit-scrollbar-track { background: var(--espresso-950); }
-::-webkit-scrollbar-thumb {
-  background: var(--espresso-700);
-  border-radius: 999px;
-  border: 3px solid var(--espresso-950);
-}
-::-webkit-scrollbar-thumb:hover { background: var(--brass-deep); }
-
-/* ── Respect the system setting ────────────────────── */
-/* Someone who has asked for less motion gets colour and shadow only. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: .001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .001ms !important;
-    scroll-behavior: auto !important;
-  }
-  .btn:hover::before { transform: none; }
-}
-
-/* =====================================================
-   VIEW IN 3D — card control and dialog
-===================================================== */
-
-/* ── Card control ──────────────────────────────────── */
-/* Always present rather than hover-only: on a touch screen there is no
-   hover, and a control nobody can find is not a feature. */
-.product-card__3d {
-  position: absolute; top: .8rem; right: .8rem; z-index: 2;
-  display: inline-flex; align-items: center; gap: .3rem;
-  padding: .34rem .62rem;
-  font: inherit; font-size: .68rem; font-weight: 700; letter-spacing: .04em;
-  color: var(--brass-bright);
-  background: rgba(var(--ground-rgb), .74);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(201,169,110,.32);
-  border-radius: 999px;
-  cursor: pointer;
-  opacity: .85;
-  transition: opacity var(--transition-fast), background var(--transition-fast),
-              border-color var(--transition-fast), transform var(--transition-fast);
-}
-.product-card__3d svg { width: 13px; height: 13px; }
-.product-card__3d:hover {
-  opacity: 1;
-  transform: translateY(-1px);
-  background: rgba(201,169,110,.20);
-  border-color: var(--brass);
-}
-.product-card:hover .product-card__3d { opacity: 1; }
-
-.pd-view-3d { width: 100%; justify-content: center; margin-top: .85rem; }
-
-/* ── Dialog ────────────────────────────────────────── */
-.model3d-modal {
-  position: fixed; inset: 0; z-index: 400;
-  display: flex; align-items: center; justify-content: center;
-  padding: clamp(1rem, 4vw, 3rem);
-}
-.model3d-modal[hidden] { display: none; }
-
-.model3d-modal__backdrop {
-  position: absolute; inset: 0;
-  background: rgba(8,6,5,.82);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  animation: model3dFade .22s ease-out both;
-}
-
-.model3d-modal__panel {
-  position: relative;
-  width: min(100%, 900px);
-  height: min(84vh, 720px);
-  display: flex; flex-direction: column;
-  background: linear-gradient(165deg, var(--espresso-800) 0%, var(--espresso-900) 100%);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-xl), 0 0 80px -30px rgba(201,169,110,.4);
-  overflow: hidden;
-  animation: model3dRise .28s cubic-bezier(.22,.8,.3,1) both;
-}
-
-.model3d-modal__head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 1rem; padding: 1.1rem 1.35rem;
-  border-bottom: 1px solid var(--line);
-  flex-shrink: 0;
-}
-.model3d-modal__title {
-  font-family: var(--font-heading);
-  font-size: 1.05rem; font-weight: 700; color: var(--bone);
-  letter-spacing: -.01em;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.model3d-modal__close {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 36px; height: 36px; flex-shrink: 0;
-  background: transparent; border: 1px solid var(--line-strong);
-  border-radius: 50%; color: var(--bone-dim); cursor: pointer;
-  transition: color var(--transition-fast), border-color var(--transition-fast),
-              background var(--transition-fast);
-}
-.model3d-modal__close svg { width: 17px; height: 17px; }
-.model3d-modal__close:hover {
-  color: var(--brass-bright);
-  border-color: var(--brass);
-  background: rgba(201,169,110,.12);
-}
-
-.model3d-modal__stage {
-  position: relative; flex: 1; min-height: 0;
-  /* The same pool of light the cards use, so the piece is lit rather than
-     floating in a void. */
-  background: radial-gradient(60% 55% at 50% 60%, rgba(201,169,110,.13) 0%, transparent 72%);
-}
-.model3d-modal__viewer {
-  width: 100%; height: 100%;
-  background-color: transparent;
-  --poster-color: transparent;
-}
-.model3d-modal__status {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-size: .9rem; color: var(--bone-dim);
-  pointer-events: none;
-}
-.model3d-modal__status[hidden] { display: none; }
-
-.model3d-modal__hint {
-  padding: .7rem 1.35rem 1rem;
-  font-size: .78rem; color: var(--bone-faint);
-  text-align: center; flex-shrink: 0;
-}
-
-@keyframes model3dFade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes model3dRise {
-  from { opacity: 0; transform: translateY(14px) scale(.985); }
-  to   { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-@media (max-width: 640px) {
-  .model3d-modal { padding: 0; }
-  .model3d-modal__panel { width: 100%; height: 100%; border-radius: 0; border: none; }
-}
-
-/* =====================================================
-   SEARCH — navbar and sidebar
-===================================================== */
 
 .nav-search {
   position: relative;
-  flex: 0 1 260px;
+  flex: 0 1 240px;
   min-width: 0;
   margin-left: auto;
-  margin-right: .25rem;
 }
 .nav-search__icon {
-  position: absolute; left: .8rem; top: 50%; transform: translateY(-50%);
-  width: 16px; height: 16px; color: var(--bone-faint);
+  position: absolute;
+  left: 0.8rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
   pointer-events: none;
-  transition: color var(--transition-fast);
 }
 .nav-search__input {
   width: 100%;
-  padding: .52rem .9rem .52rem 2.35rem;
-  font-family: inherit; font-size: .85rem;
-  color: var(--bone);
-  background: rgba(var(--ground-rgb), .55);
-  border: 1px solid var(--line-strong);
+  padding: 0.55rem 0.9rem 0.55rem 2.3rem;
+  font-size: 0.88rem;
+  background: var(--card);
   border-radius: 999px;
-  transition: border-color var(--transition), background var(--transition),
-              box-shadow var(--transition);
 }
-.nav-search__input::placeholder { color: var(--bone-faint); }
-.nav-search:focus-within .nav-search__icon { color: var(--brass); }
-.nav-search__input:hover { border-color: rgba(201,169,110,.30); }
-.nav-search__input:focus {
-  outline: none;
-  border-color: var(--brass);
-  background: rgba(var(--ground-rgb), .80);
-  box-shadow: 0 0 0 3px rgba(201,169,110,.14);
-}
-/* The browser's own clear affordance is a light glyph on a dark field. */
-.nav-search__input::-webkit-search-cancel-button { filter: invert(1) opacity(.45); }
-
-/* ── Search suggestion drawer ───────────────────────
-   Hangs off the field rather than the navbar so it stays aligned to the
-   input at every width. Width is set from the panel, not the field, because
-   a 260px column cannot hold a thumbnail, a name and a price. */
 .nav-search__drawer {
   position: absolute;
-  top: calc(100% + .5rem);
+  top: calc(100% + 0.5rem);
   right: 0;
   width: min(360px, calc(100vw - 2rem));
   max-height: 68vh;
   overflow-y: auto;
-  padding: .35rem;
-  background: var(--surface-raised);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md, 12px);
-  box-shadow: 0 20px 44px rgba(0,0,0,.48);
+  padding: 0.35rem;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg);
   z-index: 1200;
-  animation: navSearchIn .16s ease-out;
-}
-@keyframes navSearchIn {
-  from { opacity: 0; transform: translateY(-6px); }
-  to   { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .nav-search__drawer { animation: none; }
 }
 .nav-search__item {
-  display: flex; align-items: center; gap: .7rem;
-  padding: .5rem .55rem;
-  border-radius: 9px;
-  color: var(--bone);
-  text-decoration: none;
-  transition: background var(--transition-fast);
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.5rem 0.55rem;
+  border-radius: 8px;
+  color: var(--text);
 }
 .nav-search__item:hover,
-.nav-search__item:focus-visible { background: rgba(201,169,110,.12); outline: none; }
+.nav-search__item:focus-visible {
+  background: var(--bg);
+  color: var(--text);
+  outline: none;
+}
 .nav-search__thumb {
-  width: 46px; height: 46px; flex: none;
+  width: 46px;
+  height: 46px;
+  flex: none;
   object-fit: contain;
-  background: var(--surface-sunken);
+  background: var(--bg);
   border-radius: 8px;
 }
-.nav-search__text { display: flex; flex-direction: column; gap: .12rem; min-width: 0; }
-.nav-search__name {
-  font-size: .85rem; font-weight: 600;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+.nav-search__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
-.nav-search__meta { font-size: .74rem; color: var(--bone-dim); }
+.nav-search__name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-search__meta {
+  font-size: 0.76rem;
+  color: var(--text-2);
+}
 .nav-search__note {
-  margin: 0; padding: .85rem .6rem;
-  font-size: .82rem; color: var(--bone-dim); text-align: center;
+  margin: 0;
+  padding: 0.85rem 0.6rem;
+  font-size: 0.84rem;
+  color: var(--text-2);
+  text-align: center;
 }
 .nav-search__all {
-  display: block; width: 100%;
-  margin-top: .3rem; padding: .55rem;
-  font-family: inherit; font-size: .78rem; font-weight: 600;
-  color: var(--brass);
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.6rem;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent-dark);
   background: none;
-  border: none; border-top: 1px solid var(--line);
+  border: none;
+  border-top: 1px solid var(--border);
   cursor: pointer;
-  transition: color var(--transition-fast);
 }
-.nav-search__all:hover { color: var(--brass-bright); }
-
-/* The navbar has four links, a cart, a button and now a search field; below
-   this the search is the first thing that has to give. */
-@media (max-width: 1080px) {
-  .nav-search { flex-basis: 190px; }
-}
-@media (max-width: 900px) {
-  .nav-search { display: none; }
+.nav-search__all:hover {
+  color: var(--text);
 }
 
-/* ── Sidebar search ────────────────────────────────── */
-.filter-search { position: relative; }
+.filter-search {
+  position: relative;
+}
 .filter-search > svg {
-  position: absolute; left: .75rem; top: 50%; transform: translateY(-50%);
-  width: 16px; height: 16px; color: var(--bone-faint);
+  position: absolute;
+  left: 0.75rem;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
   pointer-events: none;
-  transition: color var(--transition-fast);
 }
-.filter-search:focus-within > svg { color: var(--brass); }
 .filter-search__input {
   width: 100%;
-  padding: .62rem 2.2rem .62rem 2.25rem;
-  font-family: inherit; font-size: .88rem;
-  color: var(--bone);
-  background: var(--surface-sunken);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  transition: border-color var(--transition), box-shadow var(--transition);
+  padding: 0.62rem 2.2rem 0.62rem 2.25rem;
+  font-size: 0.9rem;
 }
-.filter-search__input::placeholder { color: var(--bone-faint); }
-.filter-search__input:hover { border-color: rgba(201,169,110,.30); }
-.filter-search__input:focus {
-  outline: none;
-  border-color: var(--brass);
-  box-shadow: 0 0 0 3px rgba(201,169,110,.14);
+.filter-search__input::-webkit-search-cancel-button {
+  display: none;
 }
-.filter-search__input::-webkit-search-cancel-button { display: none; }
-
 .filter-search__clear {
-  position: absolute; right: .45rem; top: 50%; transform: translateY(-50%);
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 26px; height: 26px;
-  background: transparent; border: none; border-radius: 50%;
-  color: var(--bone-faint); cursor: pointer;
-  transition: color var(--transition-fast), background var(--transition-fast);
+  position: absolute;
+  right: 0.45rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border: none;
+  border-radius: 50%;
+  color: var(--text-3);
+  cursor: pointer;
 }
-.filter-search__clear svg { width: 14px; height: 14px; }
+.filter-search__clear svg {
+  width: 14px;
+  height: 14px;
+}
 .filter-search__clear:hover {
-  color: var(--brass-bright);
-  background: rgba(201,169,110,.14);
+  color: var(--text);
+  background: var(--bg);
 }
-.filter-search__clear[hidden] { display: none; }
+.filter-search__clear[hidden] {
+  display: none;
+}
+
+.model3d-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(1rem, 4vw, 3rem);
+}
+.model3d-modal[hidden] {
+  display: none;
+}
+.model3d-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(37, 37, 37, 0.55);
+}
+.model3d-modal__panel {
+  position: relative;
+  width: min(100%, 900px);
+  height: min(84vh, 720px);
+  display: flex;
+  flex-direction: column;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-xl);
+  overflow: hidden;
+}
+.model3d-modal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.model3d-modal__title {
+  font-size: 1.02rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.model3d-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-2);
+  cursor: pointer;
+}
+.model3d-modal__close:hover {
+  color: var(--text);
+  border-color: var(--text);
+}
+.model3d-modal__close svg {
+  width: 17px;
+  height: 17px;
+}
+.model3d-modal__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+.model3d-modal__viewer {
+  width: 100%;
+  height: 100%;
+  background-color: transparent;
+  --poster-color: transparent;
+}
+.model3d-modal__status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9rem;
+  color: var(--text-2);
+  pointer-events: none;
+}
+.model3d-modal__status[hidden] {
+  display: none;
+}
+.model3d-modal__hint {
+  padding: 0.7rem 1.25rem 1rem;
+  font-size: 0.8rem;
+  color: var(--text-3);
+  text-align: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1080px) {
+  .nav-search {
+    flex-basis: 180px;
+  }
+}
+@media (max-width: 960px) {
+  .nav-search {
+    display: none;
+  }
+  .menu-toggle {
+    display: inline-flex;
+  }
+  .navbar__links {
+    display: none;
+    position: absolute;
+    top: var(--nav-h);
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0.5rem 1rem 1rem;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    box-shadow: var(--shadow-md);
+  }
+  .navbar__links.open {
+    display: flex;
+  }
+  .navbar__links .nav-link {
+    padding: 0.85rem 0.5rem;
+    border-bottom: 1px solid var(--border);
+    font-size: 1rem;
+  }
+  .navbar__links .nav-link::after {
+    display: none;
+  }
+  .navbar__links .nav-link--scanner {
+    margin-top: 0.75rem;
+    justify-content: center;
+    border-bottom: none;
+    border-radius: var(--radius-md);
+  }
+  .footer__grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .footer__brand {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 520px) {
+  .brandmark__word {
+    font-size: 1.05rem;
+  }
+  .footer__grid {
+    grid-template-columns: 1fr;
+  }
+  .footer__bottom {
+    flex-direction: column;
+  }
+  .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem 0.75rem;
+  }
+  .product-card__name {
+    font-size: 0.92rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 640px) {
+  .model3d-modal {
+    padding: 0;
+  }
+  .model3d-modal__panel {
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+  }
+}
+
+/* ── Cart quantity (UC-06) ─────────────────────────── */
+.cart-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  margin-top: 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cart-qty__btn {
+  width: 1.7rem;
+  height: 1.7rem;
+  border: none;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 1rem;
+  line-height: 1;
+}
+.cart-qty__btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.cart-qty__val {
+  min-width: 1.6rem;
+  text-align: center;
+  font-size: 0.9rem;
+}
+.cart-item__note {
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+/* ── Favorites (UC-08) ─────────────────────────────── */
+.product-card__fav {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.6rem;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text-2);
+  cursor: pointer;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+.product-card__fav svg,
+.pd-fav svg,
+.fav-link svg {
+  fill: none;
+}
+.product-card__fav:hover {
+  color: #c0392b;
+}
+.product-card__fav.is-fav,
+.pd-fav.is-fav {
+  color: #c0392b;
+}
+.product-card__fav.is-fav svg,
+.pd-fav.is-fav svg {
+  fill: currentColor;
+}
+.product-card__fav:focus-visible,
+.pd-fav:focus-visible {
+  outline: 2px solid var(--primary, #8a5a2b);
+  outline-offset: 2px;
+}
+.pd-fav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  font: inherit;
+}
+.fav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  color: inherit;
+}
+.fav-link svg {
+  width: 22px;
+  height: 22px;
+}
+.fav-count {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #c0392b;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.fav-unavailable {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  justify-content: center;
+  padding: 1rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  text-align: center;
+}

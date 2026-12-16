@@ -17,7 +17,15 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class DevServer(ThreadingHTTPServer):
+    # A page asks for dozens of ES modules at once. The default listen backlog
+    # (5) made Windows refuse some of them outright (ERR_CONNECTION_REFUSED),
+    # so a page could load with a module missing.
+    request_queue_size = 128
+    daemon_threads = True
+
+
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", 5500), NoCacheHandler)
+    server = DevServer(("127.0.0.1", 5500), NoCacheHandler)
     print("Serving the frontend at http://127.0.0.1:5500 (no caching)")
     server.serve_forever()

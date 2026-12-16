@@ -74,10 +74,16 @@ class TestImageValidator:
         with pytest.raises(ImageQualityError):
             validator.validate(filename="x.jpg", content_type="image/jpeg", raw_bytes=b"notanimage")
 
-    def test_rejects_too_small_image(self, validator):
+    # There is no minimum resolution: the 200 px rule was removed on purpose
+    # (commit 9fd96d7), and an image is refused only when it cannot be read.
+    def test_accepts_small_but_readable_image(self, validator):
         tiny = _make_jpeg(w=50, h=50)
+        validator.validate(filename="x.jpg", content_type="image/jpeg", raw_bytes=tiny)
+
+    def test_rejects_unreadable_truncated_image(self, validator):
+        header_only = _make_jpeg()[:40]
         with pytest.raises(ImageQualityError):
-            validator.validate(filename="x.jpg", content_type="image/jpeg", raw_bytes=tiny)
+            validator.validate(filename="x.jpg", content_type="image/jpeg", raw_bytes=header_only)
 
 
 # ── Static catalog tests ──────────────────────────────────────────────────
