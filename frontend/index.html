@@ -15,7 +15,7 @@
       href="./assets/images/rooms/hero-living-room.jpg"
       fetchpriority="high"
     />
-    <link rel="stylesheet" href="./assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="./assets/css/main.css?v=34" />
     <link rel="stylesheet" href="./assets/css/home.css?v=20" />
   </head>
   <body>
@@ -236,7 +236,7 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "./assets/js/components/navbar.js";
+      } from "./assets/js/components/navbar.js?v=2";
       import { initTheme } from "./assets/js/utils/theme.js";
       import { renderFooter } from "./assets/js/components/footer.js";
       import { fetchProducts } from "./assets/js/api/productsApi.js";
@@ -253,10 +253,7 @@
       document.getElementById("footer-root").innerHTML = renderFooter("root");
       initNavbar();
 
-      /**
-       * One product per furniture type, so the row shows the catalogue's range
-       * rather than eight beds (the catalogue arrives grouped by type).
-       */
+      /** One product per furniture type, so the row shows the catalogue's range rather than eight beds. */
       function oneOfEachType(products, slots = 8) {
         const seen = new Set();
         const picked = [];

@@ -1,10 +1,4 @@
-"""
-Order routes — guest checkout (no accounts).
-
-POST /api/orders                → place an order (Cash on Delivery or Safepay)
-GET  /api/orders/payment-info   → which online payments are on offer
-GET  /api/orders/track          → status of one order, given its number AND phone
-"""
+"""Order routes — guest checkout (no accounts)."""
 
 import hmac
 import logging
@@ -19,26 +13,25 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.db.models import Coupon, Order, Product
+from app.db.models import Order, Product
 from app.db.session import get_db
 from app.api.payments import reconcile as reconcile_safepay, safepay_enabled
-from app.security import coupon_access
 from app.security.order_access import authorized_order
-from app.services import coupons as coupon_rules
+from app.services import discounts as discount_rules
 from app.services.mailer import send_order_confirmation
 from app.services.receipt import build_receipt
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/orders", tags=["orders"])
 
-#: What a new order may be paid with. Checkout offers exactly these two.
-#: NayaPay is no longer offered; orders already placed with it keep their
-#: method and the admin can still settle them.
 PAYMENT_METHODS = {"cod", "safepay"}
 
-#: A NayaPay transaction ID is a run of letters, digits and dashes. The floor
-#: rejects "123" and "paid"; nothing here can prove a transfer happened, only
-#: the admin comparing it with the account can.
+COUPONS_CLOSED = "Coupon codes are no longer accepted. Discounts now apply automatically."
+
+#: The order is refused when the total the shopper was shown is not the total
+#: it would be placed at (a discount or a price changed in between).
+PRICES_CHANGED = "Prices have changed since you opened your cart. Please check the new total."
+
 _REFERENCE = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
 
 
@@ -53,16 +46,15 @@ class OrderCreate(BaseModel):
     customer_name:  str
     customer_email: EmailStr
     customer_phone: str
-    # Required: an order with nowhere to go is not an order. The frontend
-    # gates on the same four fields, and this is the backstop for anything
-    # that posts directly.
     shipping_address: str
     payment_method: str
     # Required for NayaPay: the ID of the transfer the customer just made.
     payment_reference: str | None = None
-    # UC-12: only the CODE. Any discount or total the client might send is not
-    # a field here and is ignored; the server works both out itself.
+    # Kept only to refuse it (see COUPONS_CLOSED).
     discount_code:  str | None = Field(default=None, max_length=64)
+    # What the shopper was shown. Never used as a price: the server works out
+    # the total itself and only checks that the two agree.
+    expected_total: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     items:          list[OrderItemIn]
 
     @model_validator(mode="after")
@@ -134,9 +126,6 @@ class OrderOut(BaseModel):
     # total_amount is already the payable amount after the discount.
     discount_code:   str | None = None
     discount_amount: float | None = None
-    # Whether the confirmation email actually went out. The order stands
-    # either way, so the frontend tells the customer which happened rather
-    # than promising an email that may never arrive.
     email_sent:      bool = False
 
     model_config = {"from_attributes": True}
@@ -166,6 +155,8 @@ def payment_info():
 def create_order(payload: OrderCreate, request: Request, db: Session = Depends(get_db)):
     if not payload.items:
         raise HTTPException(status_code=400, detail="Order must contain at least one item.")
+    if payload.discount_code is not None and payload.discount_code.strip():
+        raise HTTPException(status_code=400, detail=COUPONS_CLOSED)
 
     if payload.payment_method == "safepay" and not safepay_enabled():
         raise HTTPException(status_code=400, detail="Safepay is not available right now.")
@@ -188,17 +179,10 @@ def create_order(payload: OrderCreate, request: Request, db: Session = Depends(g
     resolved_items: list[dict] = []
     decrements: list[tuple] = []
     subtotal = Decimal("0.00")
-    # Rows are locked for the duration of the transaction so two people
-    # checking out the last unit cannot both succeed: the second waits, then
-    # re-reads the decremented value and is refused.
     wanted: dict[int, int] = {}
     for entry in payload.items:
         wanted[entry.product_id] = wanted.get(entry.product_id, 0) + max(1, entry.quantity)
 
-    # Lock every product first, in ONE fixed order (by id). Two orders that
-    # contain the same products in a different order would otherwise each hold
-    # one lock and wait for the other, and PostgreSQL would abort one of them
-    # as a deadlock. The checks below still run in the shopper's order.
     locked_products = {}
     for product_id in sorted(wanted):
         product = (
@@ -210,6 +194,8 @@ def create_order(payload: OrderCreate, request: Request, db: Session = Depends(g
         if product is None:
             raise HTTPException(status_code=404, detail=f"Product {product_id} not found.")
         locked_products[product_id] = product
+
+    offers = discount_rules.offers_for(db, locked_products.values())
 
     for product_id, qty in wanted.items():
         product = locked_products[product_id]
@@ -228,33 +214,25 @@ def create_order(payload: OrderCreate, request: Request, db: Session = Depends(g
                         f"Only {on_hand} left of “{product.name}” "
                         f"— you asked for {qty}."),
             )
-        # The order is what consumes stock; the decrement is applied below (after
-        # the coupon check, so a rejected code changes nothing) and commits in
-        # the same transaction as the order row.
         decrements.append((product, on_hand - qty))
-        resolved_items.append({
+        offer = offers.get(product.id)
+        line = {
             "product_id": product.id,
             "name": product.name,
-            "price": product.price,
+            # "price" stays what one unit is charged, so receipts, e-mails,
+            # tracking and the admin need no change.
+            "price": float(offer.sale) if offer else product.price,
             "quantity": qty,
-        })
-        subtotal += coupon_rules.money(product.price) * qty
+        }
+        if offer:
+            line["original_price"] = float(offer.original)
+        resolved_items.append(line)
+        subtotal += discount_rules.money(line["price"]) * qty
 
-    # UC-12. Revalidated here, from the database, whatever the preview said.
-    discount_code = discount_amount = None
-    total_dec = subtotal
-    if payload.discount_code is not None and payload.discount_code.strip():
-        coupon_access.check(request)
-        code = coupon_rules.normalize_code(payload.discount_code)
-        coupon = (db.query(Coupon).filter(Coupon.code == code).first() if code else None)
-        applied = coupon_rules.quote(subtotal, coupon)
-        if applied is None:
-            coupon_access.record_failure(request)
-            # The order is not placed with a code that does not work (and the
-            # stock locks taken above are released when the request ends).
-            raise HTTPException(status_code=400, detail=coupon_rules.INVALID_MESSAGE)
-        discount_code, discount_amount, total_dec = applied.code, applied.discount, applied.total
-    total = float(total_dec)
+    if payload.expected_total is not None and discount_rules.money(payload.expected_total) != subtotal:
+        # The stock locks taken above are released when the request ends.
+        raise HTTPException(status_code=409, detail=PRICES_CHANGED)
+    total = float(subtotal)
     for product, left in decrements:
         product.stock = left
 
@@ -270,8 +248,6 @@ def create_order(payload: OrderCreate, request: Request, db: Session = Depends(g
         payment_reference=payload.payment_reference,
         items=resolved_items,
         total_amount=total,
-        discount_code=discount_code,
-        discount_amount=discount_amount,
         status="pending",
     )
     db.add(order)
@@ -292,10 +268,6 @@ def create_order(payload: OrderCreate, request: Request, db: Session = Depends(g
     return result
 
 
-#: Failed order lookups allowed per client within TRACK_WINDOW_S before further
-#: lookups are refused (HTTP 429). Only failures count, so a customer who
-#: types their details correctly is never locked out. In memory, like the
-#: review and admin-login limiters: it resets when the server restarts.
 TRACK_MAX_FAILURES = 10
 TRACK_WINDOW_S = 15 * 60
 _track_failures: dict[str, list[float]] = {}
@@ -321,12 +293,7 @@ class TrackedItemOut(BaseModel):
 
 
 class TrackedOrderOut(BaseModel):
-    """What public order tracking returns: the order's progress, nothing more.
-
-    Deliberately not OrderOut: no e-mail, phone, name, delivery address or
-    payment reference (Safepay's tracker token). Whoever holds an order number
-    and its phone gets the status of that one order, not the customer's file.
-    """
+    """What public order tracking returns: the order's progress, nothing more."""
     id:             int
     status:         str
     payment_method: str
@@ -383,13 +350,7 @@ class ReceiptAccessIn(BaseModel):
 
 @router.post("/{order_id}/receipt", summary="The receipt of one order (order number + phone)")
 def get_receipt(order_id: int, payload: ReceiptAccessIn, request: Request, db: Session = Depends(get_db)):
-    """Built from the stored order only (see services/receipt.py).
-
-    POST so the phone is in the body, not a URL or a log. Same proof of
-    ownership, one uniform 404 and failed-attempt limit as the Safepay routes
-    and tracking. A Safepay payment made but not yet returned from is settled
-    first, so the receipt never shows a stale "awaiting".
-    """
+    """Built from the stored order only (see services/receipt.py)."""
     if not 1 <= order_id <= 2_147_483_647:
         raise HTTPException(status_code=404, detail=TRACK_NOT_FOUND)
     order = authorized_order(db, request, order_id, payload.phone)

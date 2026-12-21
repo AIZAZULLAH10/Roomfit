@@ -1,15 +1,4 @@
-/**
- * Announcement bar.
- *
- * Sits above the navbar in the document rather than being pinned, so it
- * scrolls away and leaves the sticky navbar at the top. A second fixed strip
- * would eat vertical space on every screen for a message that only needs to
- * be read once.
- *
- * Dismissal is remembered per message, not globally: the stored value is the
- * message's id, so changing MESSAGE.id later brings the bar back for people
- * who dismissed the previous one instead of hiding the new one from them.
- */
+/** Announcement bar. */
 
 const STORAGE_KEY = "srm_announcement";
 
@@ -29,10 +18,7 @@ function dismissed() {
   }
 }
 
-/**
- * Markup for the bar, or an empty string when it has been dismissed.
- * `depth` matches renderNavbar's: "pages" for anything under /pages.
- */
+/** Markup for the bar, or an empty string when it has been dismissed. */
 export function renderAnnouncement(depth = "root") {
   if (dismissed()) return "";
   const base = depth === "pages" ? "../" : "";

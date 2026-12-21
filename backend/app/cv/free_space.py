@@ -1,39 +1,4 @@
-"""
-Where on the floor a piece of furniture can actually stand.
-
-The room analyser already finds free floor well: it masks the floor, carves
-out every YOLO footprint, rejects cluttered and occupied cells, and cleans the
-result morphologically. What happened to that mask afterwards threw the work
-away — the largest blob was reduced to its bounding box and the furniture was
-dropped at the box's centre.
-
-Two things go wrong with that. A bounding box is not its region: free floor
-around existing furniture is L-shaped or crescent-shaped, and the centre of
-the box can sit outside the free area entirely. And blobs were ranked by pixel
-area, which perspective makes meaningless — a square metre at the camera's
-feet covers many times the pixels of a square metre at the far wall, so the
-largest blob in pixels is nearly always the foreground, and furniture ends up
-crowding the viewer.
-
-This module answers the question on the floor plane instead of in the image.
-The free mask is resampled into a top-down grid in metres via the camera pose,
-and every measurement is taken there: a square metre is a square metre
-wherever it lies, so no perspective correction is needed because no
-perspective remains.
-
-On that grid:
-
-  * a distance transform gives, per cell, the metres to the nearest obstacle.
-    Its peak is the most open point, it always lies inside the free region,
-    and its value *is* the clearance — so position and breathing room come
-    from one computation rather than being tuned separately.
-
-  * the largest free rectangle through that peak gives the footprint actually
-    available, in metres, which is what decides whether a 200 cm sofa fits.
-
-Nothing here raises. A room whose pose could not be solved, or whose floor was
-never found, yields None and the caller falls back to its previous behaviour.
-"""
+"""Where on the floor a piece of furniture can actually stand."""
 
 from __future__ import annotations
 
@@ -47,17 +12,10 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: Extent of the top-down grid, in metres, in the pose's *view* frame: X
-#: across the picture, Z away from the camera, measured from where the camera
-#: stands (see `CameraPose.view_to_floor`). Matches the debug grid so the two
-#: can be read together.
 GRID_HALF_WIDTH_M: Final[float] = 4.0
 GRID_NEAR_M: Final[float] = 0.5
 GRID_FAR_M: Final[float] = 8.0
 
-#: Grid resolution. 5 cm is far finer than the floor mask's own accuracy, so
-#: it never limits the result, and the grid stays small enough (160x150) that
-#: the distance transform is immediate.
 CELL_M: Final[float] = 0.05
 
 #: A placement needs at least this much clear floor around it. Below it the
@@ -67,10 +25,6 @@ MIN_CLEARANCE_M: Final[float] = 0.25
 #: Ignore free patches smaller than this — usually mask noise between objects.
 MIN_ZONE_AREA_M2: Final[float] = 0.35
 
-#: Furniture keeps this many cells (5 cm each) of clear floor between it and
-#: anything else. The free mask's edge is only as good as the segmentation
-#: behind it, so a piece fitted flush to that edge overlaps the chair or table
-#: beside it in the render. 2 cells = 10 cm on every side.
 SAFETY_MARGIN_CELLS: Final[int] = 2
 
 @dataclass
@@ -95,9 +49,6 @@ class FreeSpace:
     #: placement point. This is the biggest piece that could stand somewhere.
     max_width_m: float = 0.0
     max_depth_m: float = 0.0
-    #: "marker" when the scale is measured from an ArUco marker, "assumed"
-    #: when it rests on a standing-height camera. Areas are only as exact as
-    #: this: an assumed pose gives a plausible scale, not a surveyed one.
     scale_source: str = "assumed"
 
     @property
@@ -145,12 +96,7 @@ def build_occupancy_grid(
     pose: Any,
     image_shape: tuple[int, int],
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
-    """Resample an image-space free mask into a top-down metric grid.
-
-    Returns (grid, xs, zs) where grid is uint8, 255 where that patch of floor
-    is free. Cells that fall outside the photo, or beyond the horizon, are not
-    free: we cannot see them, and unseen floor is not known to be empty.
-    """
+    """Resample an image-space free mask into a top-down metric grid."""
     if free_mask is None or pose is None or getattr(pose, "floor_homography", None) is None:
         return None
 
@@ -181,13 +127,7 @@ def build_occupancy_grid(
 
 
 def _largest_rect_through(grid: np.ndarray, row: int, col: int) -> tuple[int, int, int, int]:
-    """Free axis-aligned rectangle in `grid` containing (row, col), as (top, bottom, left, right).
-
-    Grown outward from the point one edge at a time, always taking whichever
-    single-cell expansion is still entirely free and yields the larger area.
-    Greedy rather than optimal: the exact maximal rectangle is far more work
-    for a result the floor mask is nowhere near accurate enough to justify.
-    """
+    """Free axis-aligned rectangle in `grid` containing (row, col), as (top, bottom, left, right)."""
     height, width = grid.shape
     top = bottom = row
     left = right = col
@@ -226,14 +166,7 @@ def _largest_rect_through(grid: np.ndarray, row: int, col: int) -> tuple[int, in
 
 
 def _largest_rect_anywhere(grid: np.ndarray) -> tuple[int, int, int, int]:
-    """Exact maximum-area all-free rectangle in a boolean grid.
-
-    Returned as (top, bottom, left, right) cells, inclusive; all -1 when the
-    grid has no free cell. The classic histogram-and-stack method: each row
-    becomes a histogram of consecutive free cells above it, and the largest
-    rectangle under each histogram is found in linear time. Exact, unlike the
-    greedy growth from a single point, and cheap at this grid size.
-    """
+    """Exact maximum-area all-free rectangle in a boolean grid."""
     best_area, best = 0, (-1, -1, -1, -1)
     heights = np.zeros(grid.shape[1], dtype=np.int32)
     for row_idx, row in enumerate(grid):
@@ -276,17 +209,7 @@ def _envelope_area_m2(
     pose: Any,
     image_shape: tuple[int, int],
 ) -> float:
-    """Floor including what furniture hides, from free cells and contact lines.
-
-    Floor under a sofa is invisible, so it is inferred: in each column of the
-    top-down grid (one strip running away from the camera) everything between
-    the nearest and the farthest known floor cell is floor. Known floor is the
-    free floor plus each piece's contact line, where it meets the floor.
-
-    It is a lower bound. Floor hidden behind furniture that stands against the
-    far wall, with no visible floor beyond it, is not counted, because nothing
-    in the photo shows how deep that piece is.
-    """
+    """Floor including what furniture hides, from free cells and contact lines."""
     known = free_grid > 0
     if contact_mask is not None:
         built = build_occupancy_grid(contact_mask, pose, image_shape)
@@ -300,18 +223,7 @@ def _envelope_area_m2(
 def _snap_to_free_pixel(
     free_mask: np.ndarray, point_px: tuple[float, float],
 ) -> tuple[float, float] | None:
-    """Guarantee the returned pixel is one the mask calls free.
-
-    The placement is chosen on the metric grid and projected back, and the two
-    representations do not always agree at the edges: a grid cell near the
-    camera can cover many pixels, and rounding at its boundary can land the
-    projected point just outside the region the cell stood for. The furniture
-    then stands on an obstacle for the sake of a rounding error.
-
-    Rather than trust the round trip, the nearest genuinely free pixel is
-    used. The correction is sub-cell in every case that matters, so it moves
-    the furniture imperceptibly while making the guarantee exact.
-    """
+    """Guarantee the returned pixel is one the mask calls free."""
     if free_mask is None:
         return point_px
     height, width = free_mask.shape[:2]
@@ -340,12 +252,7 @@ def analyse(
     floor_mask: np.ndarray | None = None,
     contact_mask: np.ndarray | None = None,
 ) -> FreeSpace | None:
-    """Pick the most open, genuinely-fitting spot on the floor.
-
-    `floor_mask` and `contact_mask` only feed the floor / occupied totals.
-
-    Never raises: any failure means the caller keeps its previous placement.
-    """
+    """Pick the most open, genuinely-fitting spot on the floor."""
     try:
         return _analyse(free_mask, pose, image_shape, floor_mask, contact_mask)
     except Exception as exc:
@@ -371,13 +278,6 @@ def _analyse(
         logger.info("Free space: only %.2f m2 of visible free floor — skipping.", total_area)
         return None
 
-    # Border must read as blocked, or the transform treats the edge of what we
-    # can see as open floor and happily places furniture half outside the room.
-    #
-    # Everything below is measured on the grid *shrunk* by the safety margin.
-    # A footprint that lies inside the shrunk grid is at least the margin away
-    # from anything blocked, so the rectangle found here is the space a piece
-    # may occupy, not merely the space that is free.
     padded = cv2.copyMakeBorder(grid, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
     k = 2 * SAFETY_MARGIN_CELLS + 1
     shrunk = cv2.erode(padded, np.ones((k, k), np.uint8))[1:-1, 1:-1]
@@ -398,19 +298,12 @@ def _analyse(
         )
         return None
 
-    # Stand the piece in the biggest rectangle the floor offers. Growing one
-    # from the most open point is usually that rectangle, but not always: an
-    # open point in a narrow gap grows a small one while a larger area sits
-    # elsewhere, and a piece placed there overruns space that was available.
     through = _largest_rect_through(shrunk > 0, int(row), int(col))
     anywhere = _largest_rect_anywhere(shrunk > 0)
     w_through, d_through = _rect_size(through)
     w_any, d_any = _rect_size(anywhere)
     top, bottom, left, right = through
     if w_any * d_any > w_through * d_through:
-        # Clearance is measured where the piece would actually stand. The
-        # biggest rectangle can be a long thin sliver whose middle is tighter
-        # than the minimum; the open point it was compared against never is.
         clearance_any = (
             float(distance[(anywhere[0] + anywhere[1]) // 2, (anywhere[2] + anywhere[3]) // 2])
             + SAFETY_MARGIN_CELLS
@@ -419,9 +312,6 @@ def _analyse(
             top, bottom, left, right = anywhere
             clearance = clearance_any
     cells_w, cells_d = right - left + 1, bottom - top + 1
-    # Place at the rectangle's own centre. The peak of the distance transform
-    # is the most open point but not the middle of the rectangle grown from it,
-    # and a piece centred on the peak can overhang one side of that rectangle.
     col_c, row_c = (left + right) / 2.0, (top + bottom) / 2.0
     point_xz = (
         float(xs[0] + col_c * CELL_M),
@@ -436,11 +326,6 @@ def _analyse(
         return None
 
     max_w, max_d = _rect_size(_largest_rect_anywhere(grid > 0))
-    # Two cases. The classical analyser hands over a genuine floor mask that
-    # includes whatever stands on it, so it is measured directly. The scene
-    # parser's floor mask *is* the free mask, so it says nothing about the
-    # occupied part and the floor is inferred from contact lines instead.
-    # With neither, the floor is unknown and reported as 0, not as "all free".
     if floor_mask is not None and floor_mask is not free_mask:
         floor_area = _grid_area_m2(floor_mask, pose, image_shape)
     elif contact_mask is not None:
@@ -479,25 +364,7 @@ def placement_frame(
     pose: Any,
     image_shape: tuple[int, int],
 ) -> dict[str, Any] | None:
-    """Everything a client needs to move furniture across the floor itself.
-
-    Dragging a piece must stay on the floor and out of everything standing on
-    it, and must do so at pointer speed — a server round trip per mouse move
-    is far too slow. So the geometry the placement was decided with is handed
-    over instead, and the client repeats the same checks locally:
-
-      * ``homography`` / ``camera_xyz`` — pixel <-> floor metres, and the
-        camera to re-aim at whichever floor point the piece is dragged to;
-      * ``grid`` — the free-floor occupancy grid this module measures on,
-        bit-packed row-major (row = Z, column = X, most significant bit first),
-        in the view frame; ``view_to_floor`` (2x3 affine) carries a grid
-        point into the homography's floor frame;
-      * ``margin_m`` — the clearance every footprint must keep.
-
-    Using the exact grid the server placed with means a drag cannot accept a
-    spot the server would have rejected, or the reverse. None when the pose
-    or the floor is missing.
-    """
+    """Everything a client needs to move furniture across the floor itself."""
     try:
         camera = getattr(pose, "camera_floor_xyz", None)
         homography = getattr(pose, "floor_homography", None)
@@ -537,23 +404,11 @@ def placement_frame(
         return None
 
 
-#: How far beyond the largest free rectangle a piece may run, on an *assumed*
-#: scale, and still be called a tight fit rather than too large. Without a
-#: marker the camera height and lens are estimates, so floor measurements can
-#: be off by this much either way; a piece within it might genuinely fit.
 ASSUMED_FIT_TOLERANCE: Final[float] = 0.25
 
 
 def fit_status(space: FreeSpace, width_cm: float, depth_cm: float) -> str:
-    """Classify a product against the free floor: "fits", "tight" or "too_large".
-
-    "fits" means it stands in the placement rectangle, margins kept. On a
-    marker-measured floor anything else is "too_large": the metres are real.
-    On an assumed scale the measurement itself is uncertain, so a piece is
-    only "too_large" when it overruns even the largest free rectangle by more
-    than `ASSUMED_FIT_TOLERANCE` — far enough that no plausible error in the
-    estimate would make it fit. Between the two it is "tight".
-    """
+    """Classify a product against the free floor: "fits", "tight" or "too_large"."""
     if fits(space, width_cm, depth_cm):
         return "fits"
     if space.scale_source == "marker":
@@ -567,11 +422,5 @@ def fit_status(space: FreeSpace, width_cm: float, depth_cm: float) -> str:
 
 
 def fits(space: FreeSpace, width_cm: float, depth_cm: float) -> bool:
-    """Whether a product's footprint fits the available rectangle.
-
-    Only as it is drawn: width across the room, depth away from the camera.
-    Turning a piece sideways used to count as fitting, but the 3D layer draws
-    it unturned, so a "fit" that needed a quarter turn overflowed the space it
-    had been declared to fit.
-    """
+    """Whether a product's footprint fits the available rectangle."""
     return (width_cm / 100.0 <= space.width_m) and (depth_cm / 100.0 <= space.depth_m)

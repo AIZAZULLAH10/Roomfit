@@ -1,17 +1,4 @@
-/**
- * paymentResult.js
- * What the payment-result page may say, decided from the BACKEND's verified
- * answer and nothing else.
- *
- * Safepay sends the shopper back to a URL like `payment-result.html?status=success
- * &order=7`. Anyone can type that URL, so it is only a pointer to which order to
- * ask about: never evidence. The page asks the backend (POST .../status, which
- * needs the order number AND the phone, and itself re-checks with Safepay) and
- * shows success only if that answer says the payment is confirmed. If no
- * trustworthy answer can be had, the page says so, neutrally.
- *
- * Pure functions, no DOM, so every state can be tested.
- */
+/** paymentResult.js What the payment-result page may say, decided from the BACKEND's verified answer and nothing else. */
 
 export const NEUTRAL = {
   key: "unverified",
@@ -78,12 +65,7 @@ export function orderRef(raw) {
   return /^\d{1,10}$/.test(text) && Number(text) > 0 ? Number(text) : null;
 }
 
-/**
- * The view for the backend's answer `data` (the JSON of POST .../status) about
- * order `orderId`. `hint` is the URL's `status`: it may only choose between two
- * honest wordings for an unpaid order, and can never produce success.
- * Anything missing, inconsistent or unrecognised gives the neutral view.
- */
+/** The view for the backend's answer `data` (the JSON of POST .../status) about order `orderId`. */
 export function viewFor(data, orderId, hint = "") {
   if (!data || typeof data !== "object" || Number(data.order_id) !== Number(orderId)) return NEUTRAL;
   const { status, payment_status: pay, order_status: order } = data;
@@ -99,13 +81,7 @@ export function viewFor(data, orderId, hint = "") {
   return key ? { key, ...VIEWS[key] } : NEUTRAL;
 }
 
-/**
- * Where the customer goes after a payment the BACKEND has confirmed: that
- * order's tracking page. Only a verified success sends anyone there
- * automatically; the order number is the only thing put in the address (the
- * phone stays in this tab's memory, never in a URL). Any other state stays on
- * the result page, which explains what happened.
- */
+/** Where the customer goes after a payment the BACKEND has confirmed: that order's tracking page. */
 export function trackingUrl(view, orderId, base = "./track-order.html") {
   const id = orderRef(orderId);
   if (!view || view.key !== "success" || id === null) return null;

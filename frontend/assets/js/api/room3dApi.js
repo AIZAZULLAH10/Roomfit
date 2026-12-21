@@ -1,22 +1,9 @@
 import { ROUTES } from "../../../config.js";
 import { apiFetch } from "./apiClient.js";
 
-/**
- * 3D room view API.
- *
- * Everything is in metres with the room's origin at the back-left floor
- * corner: +x toward the right wall, +y up, +z toward the camera (see
- * backend/app/services/room_3d_service.py).
- */
+/** 3D room view API. */
 
-/**
- * Pre-filled back-wall corners for a scanned photo. With the room's size the
- * suggestion follows its real proportions (the top corners are often above
- * the photo, since phone shots cut off the ceiling).
- * @param {string} uploadId
- * @param {{unit?:string, width?:number, length?:number, height?:number}} [dims]
- * @returns {Promise<{corners:number[][], vanishing_point:number[], image_url:string, image_size:number[]}>}
- */
+/** Pre-filled back-wall corners for a scanned photo. */
 export function suggestCorners(uploadId, dims = {}) {
   const params = new URLSearchParams();
   if (dims.width && dims.height) {
@@ -29,11 +16,7 @@ export function suggestCorners(uploadId, dims = {}) {
   return apiFetch(ROUTES.room3dSuggest(uploadId) + (query ? `?${query}` : ""));
 }
 
-/**
- * Build the textured room at real size.
- * @param {{upload_id:string, unit:"ft"|"m", width:number, length:number, height:number,
- *          back_wall_corners:number[][], vanishing_point?:number[]}} body
- */
+/** Build the textured room at real size. back_wall_corners:number[][], vanishing_point?:number[]}} body */
 export function buildRoom(body) {
   return apiFetch(ROUTES.room3d, {
     method: "POST",
@@ -42,14 +25,7 @@ export function buildRoom(body) {
   });
 }
 
-/**
- * Fill the zones with furniture that fits. With `zone_ids` only those zones
- * are arranged, working around the pieces in `fixed`.
- * @param {{upload_id:string, room:{width:number,length:number,height:number},
- *          zones:object[], openings:object[], category?:string,
- *          subcategories?:string[], exclude_product_ids?:number[],
- *          zone_ids?:string[], fixed?:object[]}} body
- */
+/** Fill the zones with furniture that fits. */
 export function autoLayout(body) {
   return apiFetch(ROUTES.layoutAuto, {
     method: "POST",
@@ -58,14 +34,7 @@ export function autoLayout(body) {
   });
 }
 
-/**
- * Products that physically fit each zone, best first, with the reason each
- * fits. A zone nothing fits comes back with no products and a `reason`.
- * @param {{upload_id:string, room:{width:number,length:number,height:number},
- *          zones:object[], openings:object[], category?:string,
- *          subcategories?:string[], per_zone?:number}} body
- * @returns {Promise<{zones:{zone_id:string, recommendations:object[], reason:string|null}[], note:string}>}
- */
+/** Products that physically fit each zone, best first, with the reason each fits. */
 export function recommendForZones(body) {
   return apiFetch(ROUTES.layoutRecommend, {
     method: "POST",

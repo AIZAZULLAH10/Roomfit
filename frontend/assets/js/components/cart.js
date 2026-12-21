@@ -1,6 +1,4 @@
-/**
- * cart.js — simple persisted cart
- */
+/** cart.js — simple persisted cart */
 
 import {
   addItem,
@@ -32,14 +30,7 @@ function notify() {
   } catch {}
 }
 
-/**
- * Ids arrive in two forms and have to compare equal.
- *
- * The API returns integers, but anything that has been through a DOM
- * attribute comes back a string — `data-id="35"` reads as "35", never 35.
- * A strict comparison between those is always false, which is why removing
- * an item silently did nothing: the filter kept every row.
- */
+/** Ids arrive in two forms and have to compare equal. */
 const key = (id) => String(id ?? "");
 
 export const cart = {
@@ -56,10 +47,7 @@ export const cart = {
     return cartTotal(load());
   },
 
-  /**
-   * Add `qty` units; an item already there has its quantity raised, up to
-   * its stock. Returns {added, capped, blocked} so the caller can say so.
-   */
+  /** Add `qty` units; an item already there has its quantity raised, up to its stock. */
   add(product, qty = 1) {
     const r = addItem(load(), product, qty);
     if (r.added > 0) {

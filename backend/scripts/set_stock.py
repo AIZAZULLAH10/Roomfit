@@ -1,35 +1,4 @@
-"""
-Set opening stock quantities.
-
-Stock is real data: orders decrement it, cancellations restore it, and a
-product at zero cannot be bought or recommended. What the system cannot know
-is the *opening* balance — how many of each piece you actually have. That is
-a fact about your warehouse, not about the code, so it is set here
-deliberately rather than guessed at seed time.
-
-Usage
-─────
-    # See what is set now, change nothing
-    python -m scripts.set_stock --show
-
-    # Give every product the same opening quantity
-    python -m scripts.set_stock --all 10
-
-    # Only products that currently have none
-    python -m scripts.set_stock --missing 10
-
-    # Per furniture type, for when big pieces are stocked more thinly
-    python -m scripts.set_stock --type sofas=4 --type beds=3 --type coffee_tables=12
-
-    # One product, by id
-    python -m scripts.set_stock --id 35=6
-
-    # From a CSV of your real counts: product_id,quantity  (or name,quantity)
-    python -m scripts.set_stock --csv my_inventory.csv
-
-Nothing is written until the change is printed and confirmed, unless --yes
-is passed.
-"""
+"""Set opening stock quantities."""
 
 from __future__ import annotations
 

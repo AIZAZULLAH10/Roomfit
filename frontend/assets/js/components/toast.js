@@ -1,9 +1,4 @@
-/**
- * toast.js — dismissible notification component.
- * @param {string} message
- * @param {"info"|"success"|"error"} type
- * @param {number} durationMs
- */
+/** toast.js — dismissible notification component. */
 
 let _container = null;
 

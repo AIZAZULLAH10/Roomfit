@@ -1,33 +1,4 @@
-"""
-Finding the far wall's corners from the photo's own lines.
-─────────────────────────────────────────────────────────────────────────────
-The 3D room is cut out of the photo along the far wall's four corners, so
-everything downstream — which pixels become the floor, the side walls, how far
-away the camera stood — hangs on them. The camera-model guess in
-room_3d_service assumes a phone held 1.4 m up at the doorway with a 65° lens;
-when the photo was taken from anywhere else (most web and stock images) it put
-the wall's base 40 % too low and swallowed the side walls and floor into the
-"far wall" texture, leaving every other surface a flat fill colour.
-
-A room photographed square-on is a one-point perspective. Its far wall is
-bounded by a horizontal base line (wall meets floor) and the room's four edge
-lines (floor and ceiling meet the side walls) run diagonally into one
-vanishing point. So:
-
-    1. Line segments (LSD) on a normalised copy of the photo, split into
-       horizontal, vertical and diagonal.
-    2. Vanishing point: the point most diagonal length points at (RANSAC).
-    3. Base line: the long horizontal below the vanishing point whose two
-       ends are both confirmed as corners — a diagonal through the
-       vanishing point or a vertical edge meets it there. The confirmation is
-       what rejects a sofa's or rug's edge.
-    4. Top: a horizontal above the vanishing point spanning the same corners;
-       without one, the shopper's height:width ratio places it.
-
-Nothing is returned without corner evidence at both bottom corners: a wrong
-wall chosen confidently is worse than the fallback the caller already has.
-Never raises (see CLAUDE.md: app/cv returns None and lets the caller degrade).
-"""
+"""Finding the far wall's corners from the photo's own lines."""
 
 from __future__ import annotations
 
@@ -79,11 +50,7 @@ def detect_back_wall(
     image_bgr: np.ndarray,
     room_m: tuple[float, float, float] | None = None,
 ) -> BackWall | None:
-    """Far wall from line evidence, or None when the photo does not show one.
-
-    `room_m` (width, length, height) is only used to place the top edge when
-    no ceiling line is visible.
-    """
+    """Far wall from line evidence, or None when the photo does not show one."""
     try:
         return _detect(image_bgr, room_m)
     except Exception as exc:          # pragma: no cover - defensive
@@ -131,9 +98,6 @@ def _detect(image_bgr, room_m):
     _, y_base, x0, x1 = best
     evidence = ["base", "left", "right"]
 
-    # Top edge: a horizontal above the vanishing point within the wall's
-    # columns, or where a ceiling edge running to the vanishing point crosses
-    # a corner's vertical.
     def plausible(y):
         return EYE_SHARE_RANGE[0] <= (y_base - vy) / max(y_base - y, 1e-6) <= EYE_SHARE_RANGE[1]
 
@@ -143,9 +107,6 @@ def _detect(image_bgr, room_m):
         if (y < vy - 0.04 * h and overlap >= 0.15 * (x1 - x0)
                 and a0 > x0 - tol * 2 and a1 < x1 + tol * 2):
             lines_above.append((overlap, y))
-    # A ceiling line along the wall is direct evidence. A diagonal crossing a
-    # corner's column is weaker: window frames on a side wall also point at
-    # the vanishing point, so crossings are used only without a line.
     crossings = [y for y in (_ceiling_crossing(x0, rays, vp, -1),
                              _ceiling_crossing(x1, rays, vp, +1)) if y is not None]
     y_top = None
@@ -279,12 +240,7 @@ def _ceiling_crossing(x, rays, vp, side):
 
 
 def _corner_support(x, y, rays, vert, vp, tol, side, below):
-    """2 if a room-edge diagonal meets (x, y), 1 for a wall-corner vertical, else 0.
-
-    The diagonal must lie outside the wall on that side (it is the floor or
-    ceiling edge running toward the camera), on the line from the vanishing
-    point through the corner.
-    """
+    """2 if a room-edge diagonal meets (x, y), 1 for a wall-corner vertical, else 0."""
     vx, vy = vp
     for x1, y1, x2, y2, _ in rays:
         ex, ey = (x1, y1) if abs(y1 - vy) > abs(y2 - vy) else (x2, y2)     # far end

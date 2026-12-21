@@ -1,12 +1,4 @@
-"""
-Windows and doors: a lit wall is not a window, a panel is not a door.
-
-Synthetic label maps and photos (no model is loaded). The numbers in the
-comments are what was measured offline on two saved scans: a real photo where
-a poster-lit wall patch was reported as a window (the patch was 100 % wall-
-labelled) and a plain dark room where a 1.27:1 patch at the frame's edge was
-reported as a door (46 % confidence, 17 % of the frame's height).
-"""
+"""Windows and doors: a lit wall is not a window, a panel is not a door."""
 
 import numpy as np
 import pytest

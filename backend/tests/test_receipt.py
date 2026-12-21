@@ -1,12 +1,4 @@
-"""
-UC-14: the receipt of an order.
-
-Built only from the stored order. These tests pin: a pending or failed Safepay
-payment is never "paid"; Cash on Delivery is never "paid"; historical prices
-come from the order, not the product table; the receipt is behind the same
-order-number-plus-phone proof as the rest of the guest flow; nothing secret
-(Safepay tracker, other customers) appears. In-memory fake database.
-"""
+"""UC-14: the receipt of an order."""
 from __future__ import annotations
 
 import json

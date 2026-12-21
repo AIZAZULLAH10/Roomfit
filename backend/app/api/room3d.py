@@ -1,14 +1,4 @@
-"""
-3D room view
-────────────
-GET  /api/room3d/suggest/{upload_id}   pre-filled back-wall corners for the picker
-                                       (?unit=&width=&length=&height= to follow the room)
-POST /api/room3d                       build the textured room at real size
-
-Coordinates and units are documented in services/room_3d_service.py:
-metres, origin at the back-left floor corner, +x right, +y up, +z toward
-the camera.
-"""
+"""3D room view GET  /api/room3d/suggest/{upload_id}   pre-filled back-wall corners for the picker."""
 
 import logging
 from typing import Any, Literal
@@ -54,9 +44,6 @@ class SuggestOut(BaseModel):
     #: Verdict of the geometry check on the corners that were examined (see
     #: room_3d_service.assess_pose); None when there was no room size to check with.
     pose_status: str | None = None
-    #: True when no candidate agreed with the floor the photo shows: the corners
-    #: are only a draft, and the room should not be built until the shopper
-    #: has placed them.
     needs_review: bool = False
     review_reasons: list[str] = Field(default_factory=list)
     #: "exif" (from the photo) or "default" (assumed); None for older scans.
@@ -85,9 +72,6 @@ class Room3DIn(BaseModel):
     #: Corrected zones from an earlier build. When given they replace the
     #: detected ones (after a bounds check), so a rebuild keeps the edits.
     zones: list[ZoneEditIn] | None = Field(default=None, max_length=40)
-    #: Where the corners came from: a suggestion's `corner_source`, or "user"
-    #: once the shopper has moved them. The shopper's own corners are never
-    #: replaced by a fallback; they only get warnings.
     corner_source: Literal["image_lines", "camera_model", "wall_detection", "floor_detection",
                            "default", "user"] | None = None
 
@@ -110,9 +94,6 @@ class Zone3DOut(BaseModel):
     area_m2: float
     against_wall: str | None = None
     near: list[str] = Field(default_factory=list)
-    # "auto" = free floor the photo shows; "assumed" = floor below the photo's
-    # bottom edge (where the photographer stood), offered but labelled as a
-    # guess; "manual" = drawn by the shopper.
     source: Literal["auto", "assumed", "manual"] = "auto"
     units: Literal["m"] = "m"
     #: "estimated" from the photo, or "user_adjusted" once edited.
@@ -143,15 +124,7 @@ class Room3DOut(BaseModel):
     coordinate_system: dict[str, str]
     #: What this reconstruction had to guess, in plain language.
     warnings: list[str]
-    #: How far the geometry can be trusted and what was done about it (which
-    #: surfaces are a photo or a plain colour, whether the camera is inside the
-    #: room, whether the lens was assumed, where the sizes came from).
     geometry: dict[str, Any] = Field(default_factory=dict)
-    #: Existing objects found in the photo, in room metres. Each says what it is
-    #: (`kind`: physical | wall_picture | elevated | uncertain), whether it blocks
-    #: new furniture (`blocks`), and how its numbers were obtained (`estimated`,
-    #: `position_source`, `size_source`). Empty for scans made before objects
-    #: were kept.
     objects: list[dict[str, Any]] = Field(default_factory=list)
     #: How far the photo's size can be trusted for detection (`status`: ok | low |
     #: too_small), or null for a scan made before this was recorded.
@@ -176,9 +149,6 @@ def suggest(
     length: float | None = Query(default=None, gt=0),
     service: Room3DService = Depends(get_room3d_service),
 ) -> SuggestOut:
-    # With the room's size the suggestion follows the camera model (far wall
-    # about one room-length away), which usually puts the top corners above
-    # the photo.
     width_m = to_metres(width, unit) if width else None
     height_m = to_metres(height, unit) if height else None
     length_m = to_metres(length, unit) if length else None
@@ -215,11 +185,7 @@ class InvalidZoneError(ValidationError):
 
 
 def _edited_zones(zones: list[ZoneEditIn], room, openings, detected) -> list[dict]:
-    """The shopper's zones, bounds-checked, clipped and re-described.
-
-    A zone still marked "auto" keeps its detected confidence; anything moved
-    or drawn is the shopper's own and is labelled user-adjusted.
-    """
+    """The shopper's zones, bounds-checked, clipped and re-described."""
     width, length, _ = room
     t = _ZONE_TOLERANCE_M
     known = {z["id"]: z for z in detected}

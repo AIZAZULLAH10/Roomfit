@@ -1,15 +1,4 @@
-/**
- * Good / bad buttons on a recommendation.
- *
- * A vote is about one piece in one scanned room, so it is keyed by the scan's
- * upload id. The backend stores it with that room and the recommender uses it
- * on later scans: bad votes push a piece down (most for similar rooms), good
- * votes lift it.
- *
- * Pressing the active button again takes the vote back. The same piece can
- * appear twice on the page (the 3D preview and its card), so every bar for a
- * product is kept in step rather than each holding its own idea of the vote.
- */
+/** Good / bad buttons on a recommendation. */
 
 import { API_BASE } from "../../../config.js";
 import { apiFetch, ApiError } from "../api/apiClient.js?v=2";

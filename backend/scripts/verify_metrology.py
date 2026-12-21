@@ -1,21 +1,4 @@
-"""
-Standalone verification for app/cv/metrology.py — run before wiring the API.
-
-Part A: synthetic ground-truth checks. A known homography projects a floor
-        patch of exactly known size into a fake camera view, so the calibrated
-        path can be scored against the true answer. Also covers contextual
-        scale maths, shape classification, the erosion fit test, and edge cases.
-
-Part B: real-image run over backend/storage/uploads/, exercising all three
-        modes on actual photos via ArucoDetector / RoomAnalyser / YOLO.
-
-Usage (from the backend/ folder, venv active):
-    python scripts/verify_metrology.py                 # everything
-    python scripts/verify_metrology.py --synthetic     # Part A only (fast)
-    python scripts/verify_metrology.py --images 5      # 5 real photos
-    python scripts/verify_metrology.py --no-yolo       # skip YOLO load
-    python scripts/verify_metrology.py --image storage/uploads/xyz.jpeg
-"""
+"""Standalone verification for app/cv/metrology.py — run before wiring the API."""
 
 from __future__ import annotations
 
@@ -59,9 +42,6 @@ def within(actual: float, expected: float, tolerance_pct: float) -> bool:
 
 # ── Synthetic scene construction ───────────────────────────────────────────
 
-#: A fake camera view of a 400 x 300 cm floor patch. The trapezoid makes the
-#: far edge (world y=0) narrow and high, the near edge (world y=300) wide and
-#: low — i.e. ordinary perspective.
 IMAGE_W, IMAGE_H = 1280, 760
 WORLD_QUAD = np.float32([[0, 0], [400, 0], [400, 300], [0, 300]])
 IMAGE_QUAD = np.float32([[430, 360], [850, 360], [1150, 700], [130, 700]])
@@ -470,14 +450,7 @@ def _raises(callable_obj: Any) -> bool:
 def collect_zone_masks(
     image: np.ndarray, object_boxes: list[Any]
 ) -> tuple[np.ndarray | None, list[np.ndarray], list[Any]]:
-    """
-    Reproduce RoomAnalyser's internal stages to obtain the floor and placeable
-    MASKS plus door boxes.
-
-    RoomAnalyser.analyse() now also stores floor_mask / placeable_masks on
-    RoomRegions. This helper still uses the private stages so the script can
-    run without constructing an ImageProcessor (which would load YOLO twice).
-    """
+    """Reproduce RoomAnalyser's internal stages to obtain the floor and placeable MASKS plus door boxes."""
     from app.services.room_analyser import RoomAnalyser
 
     analyser = RoomAnalyser()

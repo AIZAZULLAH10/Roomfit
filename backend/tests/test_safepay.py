@@ -1,11 +1,4 @@
-"""
-Safepay — signing rules (pure) and the payment routes with a MOCKED Safepay.
-
-No test here talks to Safepay. `FakeSafepay` stands in for its API
-(order/v1/init and order/v1/{tracker}); the signature rules are the ones in
-Safepay's official SDK (@sfpy/node-sdk: HMAC-SHA256 of the tracker for the
-redirect, HMAC-SHA512 of JSON.stringify(data) for webhooks).
-"""
+"""Safepay — signing rules (pure) and the payment routes with a MOCKED Safepay."""
 
 from __future__ import annotations
 
@@ -359,7 +352,7 @@ def test_only_cod_and_safepay_are_accepted_for_new_orders(monkeypatch):
     monkeypatch.setattr(orders_api, "send_order_confirmation", lambda o: True)
     added = []
     product = SimpleNamespace(id=7, name="Sofa", price=45_000.0, stock=3, is_hidden=False)
-    q = SimpleNamespace(filter=lambda *a: q, with_for_update=lambda: q, first=lambda: product)
+    q = SimpleNamespace(filter=lambda *a: q, with_for_update=lambda: q, first=lambda: product, all=lambda: [])
 
     def refresh(o):
         o.id = 101

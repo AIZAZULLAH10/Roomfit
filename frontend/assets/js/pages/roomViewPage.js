@@ -1,18 +1,4 @@
-/**
- * roomViewPage.js — the 3D room view: room size -> far wall -> 3D layout.
- *
- * Opened from the scanner as room-view.html?upload_id=...&category=...
- *
- *   1. Room size   width / length / height in ft or m
- *   2. Far wall    drag four dots onto the far wall's corners (pre-filled
- *                  from GET /api/room3d/suggest)
- *   3. 3D room     POST /api/room3d builds the textured box; the layout
- *                  editor shows the zones and furniture, and auto-arrange
- *                  (POST /api/layout/auto) fills the zones
- *
- * Layout state lives in the layout editor; this page only wires DOM controls
- * to it and renders the side panels and summary from the state it reports.
- */
+/** roomViewPage.js — the 3D room view: room size -> far wall -> 3D layout. */
 
 import {
   suggestCorners,
@@ -86,9 +72,7 @@ let panel = null;
 let catalog = [];
 let room = null;
 let zoneRecs = null;
-/** The furniture colour the shopper prefers ("" = any). From the scanner's
- *  link or a saved layout, changed with the Colour control; sent with every
- *  recommendation request and applied to the catalogue panel. */
+/** The furniture colour the shopper prefers ("" = any). */
 let preferredColor = "";
 let plan = null;
 let info = null;
@@ -141,9 +125,6 @@ export function initRoomViewPage() {
     if (!dims) return;
     showStep("corners");
     if (!picker) {
-      // Asked for once the size is known, so the suggested wall has the
-      // room's real proportions. Corners the shopper has already placed are
-      // kept if they come back to change the size.
       try {
         suggestion = await suggestCorners(uploadId, dims);
       } catch (err) {
@@ -218,11 +199,7 @@ export function initRoomViewPage() {
 
 // ── Step 1 ────────────────────────────────────────────────────────────────
 
-/**
- * Fill the size form from the scanner, when the shopper already gave it
- * there (`w_cm`, `l_cm`, `h_cm`). Shown in feet, the form's default unit,
- * and still editable — it is a starting point, not a lock.
- */
+/** Fill the size form from the scanner, when the shopper already gave it there (`w_cm`, `l_cm`, `h_cm`). */
 function prefillDims(params) {
   const fromUrl = ["w_cm", "l_cm", "h_cm"].map((k) => Number(params.get(k)));
   if (fromUrl.some((cm) => cm > 0)) {
@@ -365,9 +342,6 @@ async function openRoom(roomData, categories, category) {
   if (!preferredColor && typeof saved?.color === "string" && saved.color) {
     setPreferredColor(saved.color);
   }
-  // Zones are measured through the far-wall corners, so a layout saved for
-  // other corners would put its zones (and the furniture in them) on the
-  // wrong floor. Only the same room size AND the same corners restore.
   const restorable =
     saved &&
     sameRoom(saved.room, initial.room) &&
@@ -599,10 +573,7 @@ function setMode(mode) {
   renderSelection();
 }
 
-/**
- * Whole room: replaces every piece. One zone (`zoneId`): only that space is
- * refilled; pieces elsewhere stay put and the arranger works around them.
- */
+/** Whole room: replaces every piece. */
 async function runAutoArrange({ quiet = false, zoneId = null } = {}) {
   if (!editor) return;
   const state = editor.state;

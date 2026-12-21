@@ -1,11 +1,4 @@
-"""
-POST /api/classify-furniture
-─────────────────────────────
-Uploads a photo of a single furniture item and returns the top predicted
-subcategories using our own fine-tuned ResNet18 (trained on Colab GPU on
-this project's 480-image catalog) — useful for auto-tagging new product
-photos when adding them to the catalog.
-"""
+"""POST /api/classify-furniture Uploads a photo of a single furniture item and returns the top predicted subcategories using our own fine-tuned ResNet18 (trained on Colab GPU on this project's 480-image catalog) — useful for auto-tagging new product photos when adding them to the catalog."""
 
 import io
 import logging

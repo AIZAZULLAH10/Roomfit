@@ -1,10 +1,4 @@
-"""
-Existing-object classification (cv/room_objects.py): what is physical, what is a
-picture of an object, what is only a possibility, and how a small photo is judged.
-
-Everything is synthetic: boolean masks and tiny stand-in detector objects. No
-model, file or database is touched.
-"""
+"""Existing-object classification (cv/room_objects.py): what is physical, what is a picture of an object."""
 
 from dataclasses import dataclass
 

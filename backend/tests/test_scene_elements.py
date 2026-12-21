@@ -1,10 +1,4 @@
-"""
-Room elements read from the SegFormer label map, and how the analyser uses them.
-
-Synthetic label maps with known contents, so every rule — extraction, the
-confidence gates, the fallbacks, floor provenance and overlay/measurement
-agreement — is asserted rather than eyeballed. No model is loaded.
-"""
+"""Room elements read from the SegFormer label map, and how the analyser uses them."""
 
 import numpy as np
 import pytest

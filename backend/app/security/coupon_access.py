@@ -1,11 +1,4 @@
-"""
-Limits guessing of coupon codes.
-
-Every failed code check (preview or order creation) is counted per client
-address; after MAX_FAILURES within WINDOW_S the client gets HTTP 429 until the
-window passes. Only failures count, so a shopper who types a real code is
-never held up. In memory like the other limiters (resets on restart).
-"""
+"""Limits guessing of coupon codes."""
 
 from __future__ import annotations
 

@@ -954,9 +954,7 @@
   visibility: hidden;
 }
 
-/* A piece that does not fit: the red 3D outline always stays; its label is a
-   small "Doesn't fit here" chip until the piece is hovered or selected, when
-   the full label shows with the warning as its last line. Text, not colour alone. */
+/* A piece that does not fit: the red 3D outline always stays. */
 .room3d__warn {
   display: none;
 }

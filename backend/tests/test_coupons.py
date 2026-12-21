@@ -1,16 +1,4 @@
-"""
-UC-12: coupons.
-
-Approved rules under test: percent and fixed coupons; case-insensitive 3-32
-character codes (letters, digits, hyphens); one coupon per order; no expiry,
-minimum, limits or eligibility; the discount never exceeds the subtotal and
-the payable amount is never below Rs. 1; decimal maths rounded half-up to two
-places; one generic "Invalid coupon code" message; the server decides every
-amount and re-checks the code when the order is placed.
-
-In-memory fake database (no network, no real database). Real PostgreSQL
-coverage is in test_postgres_integration.py.
-"""
+"""UC-12: coupons."""
 from __future__ import annotations
 
 from decimal import Decimal
@@ -119,6 +107,9 @@ class _Q:
             return self.db.coupons.get(self.val)
         return None
 
+    def all(self):
+        return []                                    # no product discounts
+
 
 @pytest.fixture
 def shop(monkeypatch):
@@ -154,73 +145,16 @@ def _order(shop, items=None, **extra):
     return shop.client.post("/api/orders", json={**CUSTOMER, "items": items or [{"product_id": 7, "quantity": 2}], **extra})
 
 
-# ── Preview endpoint ───────────────────────────────────────────────────────
+def test_the_preview_endpoint_is_gone(shop):
+    assert _preview(shop, "SAVE10").status_code in (404, 405)
 
-def test_preview_percentage_coupon(shop):
-    r = _preview(shop, "SAVE10")
-    assert r.status_code == 200
-    assert r.json() == {"code": "SAVE10", "discount_type": "percent", "subtotal": 90000.0,
-                        "discount_amount": 9000.0, "total": 81000.0}
-
-
-def test_preview_fixed_coupon(shop):
-    b = _preview(shop, "FLAT500").json()
-    assert (b["discount_type"], b["discount_amount"], b["total"]) == ("fixed", 500.0, 89500.0)
-
-
-def test_preview_is_case_insensitive_and_trims(shop):
-    for typed in ("save10", "Save10", "  SAVE10 ", "sAvE10"):
-        r = _preview(shop, typed)
-        assert r.status_code == 200 and r.json()["code"] == "SAVE10", typed
-
-
-@pytest.mark.parametrize("code", ["", "NOPE", "ab", "A" * 33, "SAVE 10", "SAVE10;", "OLDONE", "' OR 1=1 --", "save10,flat500"])
-def test_every_failure_gives_the_same_message(shop, code):
-    r = _preview(shop, code)
-    assert r.status_code == 400 and r.json() == {"detail": INVALID}
-
-
-def test_the_price_comes_from_the_database_not_the_browser(shop):
-    r = shop.client.post("/api/coupons/preview", json={
-        "code": "SAVE10", "items": [{"product_id": 8, "quantity": 2, "price": 1}], "subtotal": 1, "total": 1, "discount_amount": 4999})
-    assert r.status_code == 200
-    assert (r.json()["subtotal"], r.json()["discount_amount"], r.json()["total"]) == (5000.0, 500.0, 4500.0)
-
-
-def test_preview_cap_and_minimum_rupee(shop):
-    assert _preview(shop, "FREEISH", [{"product_id": 9, "quantity": 1}]).json() == {
-        "code": "FREEISH", "discount_type": "percent", "subtotal": 100.0, "discount_amount": 99.0, "total": 1.0}
-    shop.coupons["HUGE"] = SimpleNamespace(code="HUGE", discount_type="fixed", value=D("999999"), is_active=True)
-    assert _preview(shop, "HUGE", [{"product_id": 9, "quantity": 1}]).json()["total"] == 1.0
-
-
-def test_preview_uses_the_whole_cart_and_merges_repeated_lines(shop):
-    r = _preview(shop, "SAVE10", [{"product_id": 8, "quantity": 2}, {"product_id": 8, "quantity": 2}, {"product_id": 9, "quantity": 1}])
-    assert r.json()["subtotal"] == 10_100.0 and r.json()["discount_amount"] == 1010.0
-
-
-@pytest.mark.parametrize("items,status", [([], 422), ([{"product_id": 999, "quantity": 1}], 404),
-                                          ([{"product_id": 10, "quantity": 1}], 409), ([{"product_id": 7, "quantity": 0}], 422)])
-def test_preview_refuses_a_bad_cart(shop, items, status):
-    assert _preview(shop, "SAVE10", items).status_code == status
-
-
-def test_guessing_codes_is_rate_limited_but_good_codes_never_count(shop):
-    for _ in range(coupon_access.MAX_FAILURES):
-        assert _preview(shop, "SAVE10").status_code == 200         # successes are free
-    for i in range(coupon_access.MAX_FAILURES):
-        assert _preview(shop, f"WRONG{i}").status_code == 400
-    blocked = _preview(shop, "SAVE10")
-    assert blocked.status_code == 429 and "Too many attempts" in blocked.json()["detail"]
-
-
-# ── Order creation ─────────────────────────────────────────────────────────
 
 def test_an_order_without_a_coupon_is_exactly_as_before(shop):
     r = _order(shop)
     assert r.status_code == 200
     assert (r.json()["total_amount"], r.json()["discount_code"], r.json()["discount_amount"]) == (90000.0, None, None)
     assert shop.placed[0].discount_code is None and shop.placed[0].discount_amount is None
+    assert shop.placed[0].items == [{"product_id": 7, "name": "Sofa", "price": 45000.0, "quantity": 2}]
     assert shop.products[7].stock == 3
 
 
@@ -230,82 +164,23 @@ def test_an_empty_code_means_no_coupon(shop, empty):
     assert r.status_code == 200 and r.json()["total_amount"] == 90000.0 and shop.placed[0].discount_code is None
 
 
-def test_percentage_coupon_is_stored_and_the_total_is_the_payable_amount(shop):
-    r = _order(shop, discount_code="save10")
-    assert r.status_code == 200
-    b = r.json()
-    assert (b["total_amount"], b["discount_code"], b["discount_amount"]) == (81000.0, "SAVE10", 9000.0)
-    o = shop.placed[0]
-    assert (o.total_amount, o.discount_code, o.discount_amount) == (81000.0, "SAVE10", D("9000.00"))
-    assert o.payment_status == "cod"                                  # COD unchanged: still unpaid until delivery
-
-
-def test_fixed_coupon_on_a_cod_order(shop):
-    b = _order(shop, discount_code="FLAT500").json()
-    assert (b["total_amount"], b["discount_amount"]) == (89500.0, 500.0)
-
-
-def test_safepay_order_stores_the_discounted_amount_to_be_paid(shop, monkeypatch):
-    monkeypatch.setattr(orders_api, "safepay_enabled", lambda: True)
-    r = _order(shop, payment_method="safepay", discount_code="SAVE10")
-    assert r.status_code == 200
-    assert shop.placed[0].total_amount == 81000.0 and shop.placed[0].payment_status == "awaiting"
-
-
-def test_the_client_cannot_set_the_discount_or_the_total(shop):
-    r = _order(shop, discount_code="SAVE10", discount_amount=89999, total_amount=1, total=1, discount=89999,
-               items=[{"product_id": 7, "quantity": 2, "price": 1}])
-    assert r.status_code == 200
-    assert (r.json()["total_amount"], r.json()["discount_amount"]) == (81000.0, 9000.0)
-    r2 = _order(shop, discount_amount=500, total_amount=1)             # amounts without a code do nothing
-    assert r2.json()["total_amount"] == 90000.0 and r2.json()["discount_code"] is None
-
-
-def test_the_code_is_revalidated_when_the_order_is_placed(shop):
-    assert _preview(shop, "SAVE10").status_code == 200
-    shop.coupons["SAVE10"].is_active = False                           # switched off between preview and order
-    r = _order(shop, discount_code="SAVE10")
-    assert r.status_code == 400 and r.json() == {"detail": INVALID}
-    assert shop.placed == [] and shop.products[7].stock == 5          # no order, and no stock taken
-    del shop.coupons["FLAT500"]
-    assert _order(shop, discount_code="FLAT500").status_code == 400 and shop.placed == []
-
-
-@pytest.mark.parametrize("code", ["NOPE", "ab", "A" * 40, "SAVE10 SAVE10", "SAVE10,FLAT500", "SAVE10&FLAT500"])
-def test_bad_codes_never_create_an_order(shop, code):
+@pytest.mark.parametrize("code", ["SAVE10", "save10", "FLAT500", "OLDONE", "NOPE", "ab"])
+def test_no_code_is_accepted_and_nothing_is_ordered(shop, code):
     r = _order(shop, discount_code=code)
-    assert r.status_code == 400 and r.json() == {"detail": INVALID} and shop.placed == []
+    assert r.status_code == 400 and r.json() == {"detail": orders_api.COUPONS_CLOSED}
+    assert shop.placed == [] and shop.products[7].stock == 5
 
 
-def test_only_one_coupon_per_order(shop):
-    assert _order(shop, discount_code=["SAVE10", "FLAT500"]).status_code == 422
-    assert _order(shop, discount_code="SAVE10 FLAT500").status_code == 400
-    assert _order(shop, discount_code="SAVE10", discount_codes=["FLAT500"]).json()["discount_code"] == "SAVE10"
+def test_amounts_sent_by_the_client_are_ignored(shop):
+    r = _order(shop, discount_amount=500, total_amount=1, items=[{"product_id": 7, "quantity": 2, "price": 1}])
+    assert r.status_code == 200 and r.json()["total_amount"] == 90000.0
 
 
-def test_discount_is_applied_to_the_whole_order_after_quantities(shop):
-    b = _order(shop, items=[{"product_id": 7, "quantity": 1}, {"product_id": 8, "quantity": 4}], discount_code="SAVE10").json()
-    assert (b["total_amount"], b["discount_amount"]) == (49500.0, 5500.0)       # 10% of 55,000
-
-
-def test_minimum_payable_amount_is_one_rupee_on_an_order(shop):
-    b = _order(shop, items=[{"product_id": 9, "quantity": 1}], discount_code="FREEISH").json()
-    assert (b["total_amount"], b["discount_amount"]) == (1.0, 99.0)
-    shop.coupons["HUGE"] = SimpleNamespace(code="HUGE", discount_type="fixed", value=D("5000"), is_active=True)
-    assert _order(shop, items=[{"product_id": 9, "quantity": 1}], discount_code="HUGE").json()["total_amount"] == 1.0
-
-
-def test_wrong_codes_at_order_time_count_towards_the_guessing_limit(shop):
-    for _ in range(coupon_access.MAX_FAILURES):
-        assert _order(shop, discount_code="NOPE1").status_code == 400
-    assert _order(shop, discount_code="NOPE1").status_code == 429
-    assert _preview(shop, "SAVE10").status_code == 429               # one shared limit per client
-
-
-def test_an_ordinary_order_is_never_blocked_by_the_limit(shop):
-    for _ in range(coupon_access.MAX_FAILURES):
-        _preview(shop, "NOPE1")
-    assert _order(shop).status_code == 200                           # no code: limiter not consulted
+def test_a_total_that_does_not_match_what_was_shown_refuses_the_order(shop):
+    r = _order(shop, expected_total=81000)
+    assert r.status_code == 409 and r.json() == {"detail": orders_api.PRICES_CHANGED}
+    assert shop.placed == [] and shop.products[7].stock == 5
+    assert _order(shop, expected_total=90000).status_code == 200
 
 
 # ── Receipts and e-mails read what was stored ──────────────────────────────

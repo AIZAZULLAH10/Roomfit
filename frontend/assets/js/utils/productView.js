@@ -1,10 +1,4 @@
-/**
- * productView.js — decisions the product page makes, with no DOM in them.
- *
- *  - parseProductId: what in the URL counts as a product id at all
- *  - stockState:     what to tell the shopper about availability
- *  - loadOutcome:    what a failed lookup means (gone vs. cannot reach the server)
- */
+/** productView.js — decisions the product page makes, with no DOM in them. */
 import { limitFor, MAX_QTY } from "./cartLogic.js";
 
 /** Largest value the backend's integer id can take (PostgreSQL integer). */
@@ -20,12 +14,7 @@ export function parseProductId(raw) {
 /** Low-stock threshold: at or below this the page says "Only N left". */
 export const LOW_STOCK = 5;
 
-/**
- * Availability as shown on the page.
- * kind: "in" | "low" | "out" | "unknown" (no stock figure from the server).
- * canBuy: whether Add to Cart / Buy Now may be used. "unknown" is NOT
- * treated as available: the page only offers purchase on a figure it was given.
- */
+/** Availability as shown on the page. kind: "in" | "low" | "out" | "unknown" (no stock figure from the server). canBuy. */
 export function stockState(stock) {
   const n = Number(stock);
   if (stock == null || stock === "" || !Number.isFinite(n))
@@ -38,11 +27,7 @@ export function stockState(stock) {
   return { kind: "in", label: "In stock", canBuy: true, max };
 }
 
-/**
- * Why a product lookup failed.
- *  - "gone":        the server answered 404 (deleted, hidden, never existed) or 422 (not an id)
- *  - "unreachable": no answer, or a server error; the product may well exist
- */
+/** Why a product lookup failed. - "gone":        the server answered 404 (deleted, hidden, never existed) or 422. */
 export function loadOutcome(err) {
   const status = Number(err?.status) || 0;
   if (status === 404 || status === 422) return "gone";

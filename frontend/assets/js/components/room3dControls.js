@@ -1,25 +1,4 @@
-/**
- * room3dControls.js — plain-language controls and guidance for the 3D room.
- *
- * Adds, around an existing viewer (room3dViewer.js) and layout editor
- * (layoutEditor.js), without changing either's scene or state:
- *
- *   toolbar   view presets (My room, Walk inside, Top, Front, Side, Reset)
- *             and display toggles (Floor grid, Empty spaces, Furniture,
- *             Measurements, Clean view), plus Help. Rendered into a host
- *             element above the canvas, so it never covers the room.
- *   caption   which view is showing and how to move in it (top-left of the
- *             canvas); while inside, how to get back out.
- *   help      a compact, optional panel: gestures, keys, what the colours
- *             and dashed edges mean. Closed by default.
- *   tip       a one-line hint on the first visit only, dismissed for good.
- *   card      what is selected: a piece (name, price, size, space, fit,
- *             where its size comes from) or an empty space (size, area,
- *             free floor, what stands in it), with a way to deselect.
- *
- * Everything here reads the viewer's view/layers and the editor's state;
- * the only writes are viewer.setView / setLayer and editor.select.
- */
+/** room3dControls.js — plain-language controls and guidance for the 3D room. */
 
 import {
   formatArea,
@@ -141,16 +120,6 @@ const icon = (name) =>
 
 let instances = 0;
 
-/**
- * @param {HTMLElement} host       where the toolbar goes (above the canvas)
- * @param {object} opts
- * @param {object} opts.viewer     from createRoom3dViewer()
- * @param {object} opts.editor     from createLayoutEditor()
- * @param {"ft"|"m"} opts.unit     the shopper's unit
- * @param {(id:string) => string} [opts.zoneName]  "Empty Space 2" for "Z2"
- * @param {(id:string) => void} [opts.onShowZoneFits]  open the "what fits" list for a space
- * @param {() => Record<string,string>} [opts.zoneReasons]  why nothing fits a space, by id
- */
 export function createRoom3dControls(
   host,
   { viewer, editor, unit, zoneName, onShowZoneFits, zoneReasons = () => ({}) },

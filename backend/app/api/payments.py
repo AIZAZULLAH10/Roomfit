@@ -1,19 +1,4 @@
-"""
-Payment gateway routes — Safepay (hosted checkout).
-
-POST /api/payment/safepay/{order_id}/start   → a Safepay checkout link for the order (body: phone)
-GET|POST /api/payment/safepay/return         → Safepay sends the customer back here
-GET  /api/payment/safepay/cancel             → the customer cancelled on Safepay
-POST /api/payment/safepay/webhook            → Safepay's signed notifications (optional)
-POST /api/payment/safepay/{order_id}/status  → where the order's payment stands (body: phone)
-
-The order is placed first (POST /api/orders, payment_method "safepay"), so
-stock is held and the amount is fixed by the database before any money
-moves; the amount sent to Safepay is read from the order row, never from
-the browser. An order is marked paid only when Safepay's signature checks
-out AND Safepay's own record of the tracker matches the order (see
-services/safepay.py).
-"""
+"""Payment gateway routes — Safepay (hosted checkout)."""
 
 from __future__ import annotations
 
@@ -40,9 +25,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/payment/safepay", tags=["payment"])
 
 
-#: payment_status of an order Safepay really was paid for but which had
-#: already been cancelled (or was cancelled after payment). Shown to the admin
-#: as "Paid — refund required"; the refund itself is made by hand.
 REFUND_REQUIRED = "refund_required"
 
 
@@ -122,13 +104,7 @@ class OrderAccessIn(BaseModel):
 
 
 def lock_order(db: Session, order_id: int) -> Order | None:
-    """Re-read the order under a row lock, for one short write.
-
-    The lock is taken only after every call to Safepay has returned and is
-    released by the commit that follows, so it is never held while waiting on
-    the network. ``populate_existing`` makes the read see what other requests
-    committed in the meantime.
-    """
+    """Re-read the order under a row lock, for one short write."""
     return (db.query(Order).filter(Order.id == order_id)
             .with_for_update().populate_existing().first())
 
@@ -195,9 +171,6 @@ def start_safepay(order_id: int, payload: OrderAccessIn, request: Request, db: S
         if not new_token.startswith("track_"):
             raise HTTPException(status_code=502, detail="Safepay did not return a payment.")
 
-        # Now the short, locked write. Re-check under the lock: the order may
-        # have been paid or cancelled, or a double click may have attached a
-        # tracker while this one was being created.
         locked = lock_order(db, oid)
         if locked is None:
             db.commit()
@@ -242,18 +215,7 @@ def start_safepay(order_id: int, payload: OrderAccessIn, request: Request, db: S
 
 def _confirm(db: Session, order: Order, token: str, *, quiet: bool = False,
              tracker: dict | None = None, notify: bool = True) -> str:
-    """Mark ``order`` paid if Safepay's own record of ``token`` proves it.
-
-    The proof is server-side and signed (safepay.payment_problem): the
-    tracker, fetched from Safepay, ended with a transaction for this tracker
-    whose signature is HMAC-SHA256 of the tracker with our secret, for this
-    amount, currency and merchant key. So it does not depend on the
-    customer's browser coming back. Returns 'success', 'pending', 'failed',
-    or 'refund': verified as paid, but the order had already been cancelled
-    (see ``_settle``). ``tracker`` is Safepay's record when the caller has
-    just fetched it (so it is not fetched twice); ``notify=False`` records the
-    payment without the customer e-mail (the caller is about to cancel).
-    """
+    """Mark ``order`` paid if Safepay's own record of ``token`` proves it."""
     if order.payment_status == REFUND_REQUIRED:
         return "refund"                                    # already flagged: nothing more to do
     if order.payment_status == "paid" and order.status not in CLOSED_STATUSES:
@@ -296,14 +258,7 @@ def _confirm(db: Session, order: Order, token: str, *, quiet: bool = False,
 
 
 def _settle(db: Session, order: Order, token: str, outcome: str, *, notify: bool = True) -> str:
-    """Write the verdict. The only place a payment becomes paid or rejected.
-
-    Safepay has already been asked and answered by now, so the row lock is
-    taken only for this write and released by the commit. Under the lock the
-    order is read afresh: a duplicate return/webhook that got here first has
-    already paid it (no second e-mail), and a tracker replaced in the meantime
-    is no longer this order's.
-    """
+    """Write the verdict."""
     locked = lock_order(db, order.id)
     if locked is None:
         db.commit()
@@ -325,11 +280,6 @@ def _settle(db: Session, order: Order, token: str, outcome: str, *, notify: bool
         db.commit()
         return "failed"
     if cancelled_and_paid:
-        # Safepay really took the money, for an order that no longer exists as
-        # a sale (cancelled, or expired unpaid). Record that truthfully and
-        # flag it for the admin. Stock is left alone: closing the order
-        # already released it, and it may since have been sold to someone
-        # else. No refund is made here.
         locked.payment_status = REFUND_REQUIRED
         db.commit()
         logger.error("Safepay: order #%s was paid (tracker %s) AFTER it was %s: flagged %s; "
@@ -345,16 +295,7 @@ def _settle(db: Session, order: Order, token: str, outcome: str, *, notify: bool
 
 
 def settle_before_cancel(db: Session, order: Order) -> None:
-    """Before cancelling a Safepay order, ask Safepay whether it was paid.
-
-    An open Safepay page can still be paid while the admin cancels. If Safepay
-    says it was, the payment is recorded (verified exactly as for a return)
-    before the cancellation proceeds, which then flags it for refund. Raises
-    502 when Safepay cannot be asked (cancelling blind is what this prevents)
-    and 503 when it is not configured. Runs without any row lock. A tracker
-    that is still open and unpaid is not an obstacle: a payment that lands
-    later is handled by ``_settle``.
-    """
+    """Before cancelling a Safepay order, ask Safepay whether it was paid."""
     if order.payment_method != "safepay" or order.payment_status in ("paid", REFUND_REQUIRED):
         return
     token = order.payment_reference
@@ -394,18 +335,7 @@ def order_has_expired(order, now: datetime | None = None) -> bool:
 
 
 def expire_order(db: Session, order_id: int, *, now: datetime | None = None) -> str:
-    """Expire one unpaid Safepay order whose time is up, releasing its stock once.
-
-    Returns ``'expired'``, ``'paid'`` (Safepay shows it paid, so it is a sale
-    after all), ``'unchecked'`` (Safepay could not be asked; try again later)
-    or ``'not_due'`` (not eligible, or someone else already settled it).
-
-    Safe to call repeatedly and from several workers: the decision is taken
-    under the order's row lock and re-checked there, and stock is released only
-    by the one call that moves the order from ``pending`` to ``expired``.
-    A payment that completes after that is verified as usual and flagged
-    ``refund_required`` by ``_settle``; the order never becomes a sale.
-    """
+    """Expire one unpaid Safepay order whose time is up, releasing its stock once."""
     now = now or datetime.now(timezone.utc)
     minutes = get_settings().ORDER_EXPIRY_MINUTES
     order = db.query(Order).filter(Order.id == order_id).first()
@@ -453,15 +383,7 @@ def expire_order(db: Session, order_id: int, *, now: datetime | None = None) -> 
 
 
 def reconcile(db: Session, orders) -> int:
-    """Settle Safepay orders by asking Safepay, and expire the ones out of time.
-
-    For payments whose customer never came back to the return URL (tab
-    closed, redirect lost): called when the admin order list, a customer's
-    order lookup or the status endpoint is loaded. Unpaid orders past their
-    time limit are expired here too (the background sweep does it as well, so
-    nothing depends on someone opening a page). Returns how many orders
-    became paid. Never raises.
-    """
+    """Settle Safepay orders by asking Safepay, and expire the ones out of time."""
     enabled = safepay_enabled()
     now = datetime.now(timezone.utc)
     minutes = get_settings().ORDER_EXPIRY_MINUTES
@@ -555,16 +477,7 @@ async def _read_capped(request: Request, limit: int) -> bytes | None:
 
 @router.post("/webhook", summary="Safepay webhook (signed)")
 async def safepay_webhook(request: Request, db: Session = Depends(get_db)):
-    """Safepay's signed notification: only a pointer to a tracker, never proof.
-
-    Signed with HMAC-SHA512 over JSON.stringify(body.data) in X-SFPY-SIGNATURE
-    (see safepay.webhook_signature). Safepay documents no signed timestamp, so
-    there is no replay window to enforce; replays are made harmless instead:
-    whatever a genuine webhook says, the order is changed only by ``_confirm``,
-    after asking Safepay itself, and an order already settled answers a repeat
-    from our own record without another call to Safepay or another e-mail.
-    Off (404) unless SAFEPAY_WEBHOOK_SECRET is set.
-    """
+    """Safepay's signed notification: only a pointer to a tracker, never proof."""
     secret = get_settings().SAFEPAY_WEBHOOK_SECRET.strip()
     if not secret:
         raise HTTPException(status_code=404, detail="Webhooks are not configured.")

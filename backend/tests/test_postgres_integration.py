@@ -1,24 +1,4 @@
-"""
-REAL PostgreSQL integration tests for the Safepay order lifecycle (finding S-8, and the S-7 index).
-
-Everything else in the Safepay test files uses an in-memory fake database, which
-cannot prove locking. These tests run the real application code against a real
-PostgreSQL server, with separate sessions in separate threads:
-
-* they connect with the application's own DATABASE_URL, create a throw-away
-  schema (``it_s8_<random>``) holding only fresh ``orders`` and ``products``
-  tables, point every connection's ``search_path`` at it, and drop it at the
-  end, so the real application data in the database is never read or written;
-* if PostgreSQL cannot be reached or the schema cannot be created, the whole
-  module is SKIPPED (set ROOMFIT_SKIP_PG_TESTS=1 to skip on purpose);
-* Safepay is still a stand-in (no real sandbox, no network): the "gateway"
-  below answers from memory, and a separate connection checks, at the moment
-  each Safepay call is made, that no row lock is held on the order.
-
-Races are made likely by starting threads together on a barrier and repeating
-them; a passing run shows the final states are consistent in the runs
-executed, which is evidence, not a proof.
-"""
+"""REAL PostgreSQL integration tests for the Safepay order lifecycle (finding S-8, and the S-7 index)."""
 
 from __future__ import annotations
 
@@ -44,7 +24,7 @@ from app.api import orders as orders_api
 from app.api import payments as payments_api
 from app.config import get_settings
 from app.db import seed
-from app.db.models import Coupon, Order, Product
+from app.db.models import Coupon, Order, Product, ProductDiscount
 from app.db.session import Base, get_db
 from app.main import app
 from app.security import coupon_access, order_access
@@ -92,7 +72,7 @@ def pg():
                                       "options": f"-csearch_path={schema} -clock_timeout=20000 "
                                                  f"-cidle_in_transaction_session_timeout=60000"})
     try:
-        Base.metadata.create_all(eng, tables=[Product.__table__, Order.__table__, Coupon.__table__])
+        Base.metadata.create_all(eng, tables=[Product.__table__, Order.__table__, Coupon.__table__, ProductDiscount.__table__])
         with eng.connect() as c:
             # The guard that makes this safe: the tables we use live in the private schema, nowhere else.
             assert c.execute(text("select current_schema()")).scalar() == schema
@@ -121,12 +101,7 @@ _THREAD_PID = threading.local()
 
 
 class Gateway:
-    """Safepay in memory. At every call it checks that the CALLING thread's transaction holds no row lock.
-
-    A transaction that has written or taken ``FOR UPDATE`` holds a ``transactionid`` lock in pg_locks; one that
-    only read does not. (Probing the row from another connection would also trip over another request's
-    legitimate, momentary lock, which is not a fault.)
-    """
+    """Safepay in memory."""
 
     def __init__(self, eng, probe):
         self.eng, self.probe, self.trackers, self.order_of = eng, probe, {}, {}
@@ -178,7 +153,7 @@ class Gateway:
 def world(pg, monkeypatch):
     eng = pg.eng
     with eng.begin() as c:
-        c.execute(text("TRUNCATE orders, products, coupons RESTART IDENTITY"))
+        c.execute(text("TRUNCATE orders, products, coupons, product_discounts RESTART IDENTITY"))
     s = get_settings()
     for k, v in {"SAFEPAY_API_KEY": KEY, "SAFEPAY_SECRET_KEY": SECRET, "SAFEPAY_WEBHOOK_SECRET": WEBHOOK_SECRET,
                  "SAFEPAY_ENVIRONMENT": "sandbox", "FRONTEND_URL": "http://front", "ORDER_EXPIRY_MINUTES": 30,
@@ -675,16 +650,21 @@ def test_coupon_table_rules_are_enforced_by_the_database_itself(world):
             _coupon(world.eng, code, kind, value)
 
 
-def test_coupon_order_stores_code_discount_and_payable_total(world):
+def _discount(eng, pid, value="10", kind="percent"):
+    with Session(eng) as s_:
+        s_.add(ProductDiscount(product_id=pid, discount_type=kind, value=Decimal(value)))
+        s_.commit()
+
+
+def test_a_discounted_order_stores_the_payable_price_and_no_coupon(world):
     pid = world.product(10)                              # price 9,500
-    _coupon(world.eng, "SAVE10", "percent", "10")
-    client = TestClient(app)
-    r = _place_with(client, pid, "save10", qty=2)        # lower-case, as typed
+    _discount(world.eng, pid)
+    r = _place_with(TestClient(app), pid, qty=2)
     assert r.status_code == 200, r.text
     oid = r.json()["id"]
     row = _order_row(world.eng, oid)
-    assert (row.total, row.code, row.discount) == (17100.0, "SAVE10", Decimal("1900.00"))
-    assert r.json()["total_amount"] == 17100.0 and r.json()["discount_amount"] == 1900.0
+    assert (row.total, row.code, row.discount) == (17100.0, None, None)
+    assert r.json()["items"][0]["price"] == 8550.0 and r.json()["items"][0]["original_price"] == 9500.0
     assert world.snapshot(oid, pid).stock == 8
 
 
@@ -697,68 +677,53 @@ def test_an_order_without_a_coupon_stores_nulls_and_the_full_total(world):
     assert receipt["discount"] is None and receipt["total"] == 19000.0 and receipt["adjustments"] == 0.0
 
 
-def test_an_invalid_or_switched_off_code_places_no_order_and_takes_no_stock(world):
+def test_a_coupon_code_places_no_order_and_takes_no_stock(world):
     pid = world.product(10)
-    _coupon(world.eng, "SAVE10", "percent", "10")
-    _coupon(world.eng, "OFFCODE", "fixed", "100", active=False)
-    client = TestClient(app)
-    for code in ("NOPE", "OFFCODE", "ab", "SAVE10;"):
-        r = _place_with(client, pid, code)
-        assert r.status_code == 400 and r.json() == {"detail": "Invalid coupon code"}, code
+    _coupon(world.eng, "SAVE10", "percent", "10")         # even a code that used to work
+    r = _place_with(TestClient(app), pid, "SAVE10")
+    assert r.status_code == 400 and r.json() == {"detail": orders_api.COUPONS_CLOSED}
     with Session(world.eng) as s_:
-        assert s_.query(Order).count() == 0 and s_.get(Product, pid).stock == 10     # real rollback: nothing taken
+        assert s_.query(Order).count() == 0 and s_.get(Product, pid).stock == 10
 
 
-def test_the_code_is_checked_again_at_order_time_on_real_data(world):
-    pid = world.product(10)
-    _coupon(world.eng, "SAVE10", "percent", "10")
-    client = TestClient(app)
-    prev = client.post("/api/coupons/preview", json={"code": "SAVE10", "items": [{"product_id": pid, "quantity": 1}]})
-    assert prev.status_code == 200 and prev.json()["discount_amount"] == 950.0
-    with world.eng.begin() as c:
-        c.execute(text("UPDATE coupons SET is_active = false WHERE code = 'SAVE10'"))
-    assert _place_with(client, pid, "SAVE10").status_code == 400
-    with world.eng.begin() as c:
-        c.execute(text("UPDATE coupons SET is_active = true, value = 50 WHERE code = 'SAVE10'"))   # a changed value is used, not the preview's
-    oid = _place_with(client, pid, "SAVE10", qty=1).json()["id"]
-    assert _order_row(world.eng, oid).total == 4750.0
-
-
-def test_the_minimum_payable_amount_holds_in_the_database(world):
-    pid = world.product(10)
-    _coupon(world.eng, "ALLOFF", "percent", "100")
-    _coupon(world.eng, "BIGFIX", "fixed", "999999")
-    for code in ("ALLOFF", "BIGFIX"):
-        oid = _place_with(TestClient(app), pid, code, qty=1).json()["id"]
-        row = _order_row(world.eng, oid)
-        assert (row.total, row.discount) == (1.0, Decimal("9499.00")), code
+def test_a_past_coupon_order_keeps_its_code_and_discount(world):
+    pid = world.product(5)
+    with Session(world.eng) as s_:
+        o = Order(customer_name="Ayesha Khan", customer_email="a@example.com", customer_phone=PHONE,
+                  shipping_address="House 1, Lahore", payment_method="cod", payment_status="cod",
+                  items=[{"product_id": pid, "name": "Oak Sofa", "price": 9500.0, "quantity": 2}],
+                  total_amount=17100.0, status="pending", discount_code="SAVE10", discount_amount=Decimal("1900.00"))
+        s_.add(o)
+        s_.commit()
+        oid = o.id
+    receipt = TestClient(app).post(f"/api/orders/{oid}/receipt", json={"phone": PHONE}).json()
+    assert (receipt["subtotal"], receipt["discount"], receipt["total"]) == (
+        19000.0, {"code": "SAVE10", "amount": 1900.0}, 17100.0)
 
 
 def test_safepay_receives_and_verifies_the_discounted_amount(world):
     pid = world.product(10)
-    _coupon(world.eng, "SAVE10", "percent", "10")
+    _discount(world.eng, pid)
     client = TestClient(app)
-    oid = _place_with(client, pid, "SAVE10", method="safepay", qty=2).json()["id"]
+    oid = _place_with(client, pid, method="safepay", qty=2).json()["id"]
     started = client.post(f"/api/payment/safepay/{oid}/start", json={"phone": PHONE})
     assert started.status_code == 200 and started.json()["total_amount"] == 17100.0
     token = parse_qs(urlparse(started.json()["checkout_url"]).query)["beacon"][0]
     assert world.gw.trackers[token]["amount"] == 17100.0                  # what Safepay was asked to charge
     world.gw.pay(token)
     assert _return(token) == "success"
-    row = _order_row(world.eng, oid)
-    assert (row.pay, row.total, row.code) == ("paid", 17100.0, "SAVE10")
+    assert _order_row(world.eng, oid).pay == "paid"
     receipt = client.post(f"/api/orders/{oid}/receipt", json={"phone": PHONE}).json()
     assert (receipt["subtotal"], receipt["discount"], receipt["total"], receipt["title"]) == (
-        19000.0, {"code": "SAVE10", "amount": 1900.0}, 17100.0, "Payment receipt")
-    track = client.get("/api/orders/track", params={"order_id": oid, "phone": PHONE}).json()
-    assert track["total_amount"] == 17100.0
+        17100.0, None, 17100.0, "Payment receipt")
+    assert client.get("/api/orders/track", params={"order_id": oid, "phone": PHONE}).json()["total_amount"] == 17100.0
 
 
 def test_a_payment_for_the_full_price_does_not_settle_a_discounted_order(world):
     pid = world.product(10)
-    _coupon(world.eng, "SAVE10", "percent", "10")
+    _discount(world.eng, pid)
     client = TestClient(app)
-    oid = _place_with(client, pid, "SAVE10", method="safepay", qty=2).json()["id"]
+    oid = _place_with(client, pid, method="safepay", qty=2).json()["id"]
     token = parse_qs(urlparse(client.post(f"/api/payment/safepay/{oid}/start", json={"phone": PHONE}).json()["checkout_url"]).query)["beacon"][0]
     world.gw.trackers[token]["amount"] = 19000.0                         # the customer paid the undiscounted price
     world.gw.pay(token)
@@ -768,9 +733,9 @@ def test_a_payment_for_the_full_price_does_not_settle_a_discounted_order(world):
 
 def test_cancelling_a_paid_discounted_order_flags_a_refund_of_the_amount_paid(world):
     pid = world.product(10)
-    _coupon(world.eng, "SAVE10", "percent", "10")
+    _discount(world.eng, pid)
     client = TestClient(app)
-    oid = _place_with(client, pid, "SAVE10", method="safepay", qty=2).json()["id"]
+    oid = _place_with(client, pid, method="safepay", qty=2).json()["id"]
     token = parse_qs(urlparse(client.post(f"/api/payment/safepay/{oid}/start", json={"phone": PHONE}).json()["checkout_url"]).query)["beacon"][0]
     world.gw.pay(token)
     _return(token)
@@ -778,17 +743,16 @@ def test_cancelling_a_paid_discounted_order_flags_a_refund_of_the_amount_paid(wo
     assert _order_row(world.eng, oid).pay == REFUND
     r = client.post(f"/api/orders/{oid}/receipt", json={"phone": PHONE}).json()
     assert (r["payment"]["key"], r["refund_due"], r["total"]) == ("refund_pending", 17100.0, 17100.0)
-    assert "refunded" not in r["payment"]["label"].lower()
 
 
 def test_admin_revenue_counts_the_discounted_totals_only(world):
-    pid = world.product(20)
-    _coupon(world.eng, "SAVE10", "percent", "10")
+    pid, full = world.product(20), world.product(20, name="Teak Desk")
+    _discount(world.eng, pid)
     client = TestClient(app)
-    _place_with(client, pid, "SAVE10", qty=2)            # 17,100
-    _place_with(client, pid, None, qty=1)                # 9,500
-    cancelled = _place_with(client, pid, "SAVE10", qty=1).json()["id"]
-    assert _cancel(cancelled).status_code == 200         # excluded as before
+    _place_with(client, pid, qty=2)                       # 17,100
+    _place_with(client, full, qty=1)                      # 9,500
+    cancelled = _place_with(client, pid, qty=1).json()["id"]
+    assert _cancel(cancelled).status_code == 200          # excluded as before
     assert client.get("/api/admin/stats").json()["revenue"] == 26600.0
 
 
@@ -847,7 +811,7 @@ def test_the_real_catalogue_seeded_into_an_isolated_schema_builds_a_complete_cac
     rows, missing = seed.build_products(seed.load_manifest())
     assert not missing and len(rows) == 293
     with pg.eng.begin() as c:
-        c.execute(text("TRUNCATE products, orders, coupons RESTART IDENTITY"))
+        c.execute(text("TRUNCATE products, orders, coupons, product_discounts RESTART IDENTITY"))
     with Session(pg.eng) as s_:
         s_.bulk_insert_mappings(Product, rows)
         s_.commit()

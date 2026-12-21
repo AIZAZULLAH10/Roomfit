@@ -1,13 +1,4 @@
-/**
- * couponLogic.js — the browser's small share of UC-12, with no DOM in it.
- *
- * The browser never calculates a discount. It sends the typed code and the
- * cart's product ids and quantities; the server prices the cart, applies the
- * coupon and answers with the numbers, which are only displayed. The one
- * thing done here is the same format check as the server's (3-32 letters,
- * digits or hyphens), so an obviously malformed code gets the standard
- * message without a request.
- */
+/** couponLogic.js — the browser's small share of UC-12, with no DOM in it. */
 
 export const INVALID_MESSAGE = "Invalid coupon code";
 export const LIMITED_MESSAGE = "Too many attempts. Please wait a few minutes and try again.";

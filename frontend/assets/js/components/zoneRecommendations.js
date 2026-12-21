@@ -1,16 +1,4 @@
-/**
- * zoneRecommendations.js — "what fits this empty space", one zone at a time.
- *
- * Lists the room's empty zones as Empty Space 1, 2, … and, for the selected
- * one, the catalogue pieces that physically fit it (POST /api/layout/recommend).
- * Used by the scanner's 3D section and by the full room editor, so both say
- * the same thing about the same zone.
- *
- * The backend decides fit; this only displays it. A zone nothing fits shows
- * the backend's reason instead of padding the list with oversized pieces.
- * Zones are read from the layout state on every refresh, so edits (move,
- * resize, add, delete) are reflected as soon as `refresh()` is called.
- */
+/** zoneRecommendations.js — "what fits this empty space", one zone at a time. */
 
 import { recommendForZones, zonePayload } from "../api/room3dApi.js";
 import { formatPrice } from "./layoutEditor.js";
@@ -26,19 +14,6 @@ const SOURCE_LABEL = {
 /** Requests are coalesced: zone drags call refresh() many times a second. */
 const DEBOUNCE_MS = 250;
 
-/**
- * @param {HTMLElement} root
- * @param {object} opts
- * @param {string} opts.uploadId
- * @param {() => {room:object, zones:object[], openings:object[]}} opts.getState
- * @param {() => {category?:string, subcategories?:string[]}} [opts.getFilter]
- * @param {"ft"|"m"} [opts.unit]
- * @param {(p:object) => string} opts.thumbUrl
- * @param {(zoneId:string) => void} [opts.onSelectZone]
- * @param {(product:object, zoneId:string) => void} [opts.onAddToRoom]
- * @param {(zoneId:string) => void} [opts.onArrangeZone]
- * @param {(product:object) => void} [opts.onAddToCart]
- */
 export function createZoneRecommendations(root, opts) {
   const {
     uploadId,

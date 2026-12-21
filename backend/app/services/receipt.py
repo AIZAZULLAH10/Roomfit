@@ -1,23 +1,4 @@
-"""
-The receipt for an order, built only from what the order row stores.
-
-Nothing here reads the product table: names, unit prices and quantities are
-the snapshot taken when the order was placed (orders.items), and the total is
-the stored total_amount (the payable amount after any coupon). Changing a product's price later cannot change a
-receipt. The store has no discount or delivery-charge feature, so none is
-shown; if a stored total ever differs from the sum of its lines (an older row),
-the difference is shown as "other adjustments (as recorded)" rather than hidden
-or explained with a guess.
-
-What the receipt says about payment is decided here, once:
-
-* only a verified Safepay payment on an order that is still live is "paid";
-* Cash on Delivery is "to be paid on delivery" — the system never records
-  that cash was collected, so it never says it was;
-* a payment on a cancelled or expired order is never "paid" to the customer.
-
-The payment reference (Safepay's tracker) is never included.
-"""
+"""The receipt for an order, built only from what the order row stores."""
 
 from __future__ import annotations
 
@@ -128,9 +109,6 @@ def build_receipt(order) -> dict:
         # Anything the stored lines and discount do not explain is shown, not hidden.
         "adjustments": round(total - expected, 2) if abs(total - expected) > _EPS else 0.0,
         "total": total,
-        # A paid order that was cancelled is refunded by hand for what was
-        # ACTUALLY paid, which is the stored (discounted) total. This is the
-        # amount owed; it never says a refund was made.
         "refund_due": total if summary["key"] == "refund_pending" else None,
         "currency": "PKR",
         "customer": {

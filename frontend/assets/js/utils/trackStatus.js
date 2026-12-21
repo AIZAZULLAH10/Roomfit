@@ -1,16 +1,4 @@
-/**
- * trackStatus.js
- * Keeps the order tracking page's payment status up to date while a Safepay
- * payment is still unconfirmed.
- *
- * The BACKEND is the only authority. This module never decides that an order
- * is paid: it only asks the backend (POST /api/payment/safepay/{id}/status,
- * with the phone in the body, never in a URL), and shows what the backend
- * answers. That endpoint itself re-checks the payment with Safepay.
- *
- * Pure functions plus one small controller with injectable timers, so every
- * rule is testable without a browser.
- */
+/** trackStatus.js Keeps the order tracking page's payment status up to date while a Safepay payment is still unconfirmed. */
 
 export const POLL_INTERVAL_MS = 5000;
 export const POLL_MAX_MS = 5 * 60 * 1000;
@@ -103,15 +91,7 @@ export function paymentNotice(o, { watching = false } = {}) {
   return null;
 }
 
-/**
- * Asks for the status every `intervalMs` until it is final, `maxMs` has passed,
- * or `stop()` is called. One request at a time: the next one is scheduled only
- * after the previous one has finished, so requests can never overlap.
- *
- *   fetchStatus()  -> Promise of the backend's answer (throws on failure)
- *   onUpdate(order, data)   called with each accepted answer
- *   onStop(reason)          'final' | 'timeout' | 'stopped' | 'error' | 'denied'
- */
+/** Asks for the status every `intervalMs` until it is final, `maxMs` has passed, or `stop()` is called. */
 export function createStatusPoller({
   order,
   fetchStatus,

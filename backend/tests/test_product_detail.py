@@ -1,11 +1,4 @@
-"""
-UC-01: GET /api/products/{id} — what the product page is built from.
-
-Pins: the fields the page shows come from the database row (nothing is
-hardcoded), stock is exposed exactly (including 0), hidden and unknown
-products are a clean 404, and a non-numeric id is refused before any lookup.
-In-memory fake database; no network.
-"""
+"""UC-01: GET /api/products/{id} — what the product page is built from."""
 from __future__ import annotations
 
 from types import SimpleNamespace

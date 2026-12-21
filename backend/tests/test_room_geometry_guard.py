@@ -1,11 +1,4 @@
-"""
-Geometry guard: corner suggestion, build-time checks and texture policy.
-
-Scenes are synthetic and built in a temporary folder: a noisy "photo", a free
-floor mask and a scan.json carrying the numbers measured offline on one
-problematic scan (1280x720, 65 degree assumed lens, horizon row 283.5, floor
-starting around row 456). Nothing touches the real uploads, storage or database.
-"""
+"""Geometry guard: corner suggestion, build-time checks and texture policy."""
 
 import json
 import math

@@ -1,9 +1,4 @@
-"""
-Exception hierarchy for the 30% milestone.
-
-Trimmed from the full FYP design — only what upload validation and
-image processing actually need.
-"""
+"""Exception hierarchy for the 30% milestone."""
 
 
 class AppError(Exception):

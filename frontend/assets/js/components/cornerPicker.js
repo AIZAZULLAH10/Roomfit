@@ -1,21 +1,4 @@
-/**
- * cornerPicker.js — mark the far wall's four corners on the room photo.
- *
- * The photo is drawn on a canvas with four draggable handles (pre-filled by
- * the backend's guess) and a fifth, the vanishing point: where the room's
- * depth lines meet, at the photographer's eye height. Lines from it through
- * each corner preview how the photo will be cut into floor, ceiling and side
- * walls, so a misplaced handle is visible before the room is built.
- *
- * The canvas extends past the photo on every side. Phone photos usually cut
- * off the ceiling (and often a side wall), so the far wall's real corners lie
- * outside the frame; the shopper must be able to put a handle there.
- *
- * All coordinates are in the analysed image's pixels (`imageSize`), the frame
- * the backend works in — never in screen pixels — so the result can be sent
- * as-is whatever size the canvas is shown at. Points off the photo simply have
- * negative or over-size coordinates.
- */
+/** cornerPicker.js — mark the far wall's four corners on the room photo. */
 
 const HANDLE_R = 9; // drawn radius, CSS px
 const HIT_R_MOUSE = 16; // grab distance, CSS px
@@ -25,15 +8,6 @@ const LABELS = ["TL", "TR", "BR", "BL"];
  *  Matches the backend's CORNER_MARGIN_FRAC closely enough to stay valid. */
 const MARGIN_FRAC = 0.35;
 
-/**
- * @param {Element} container
- * @param {object}  opts
- * @param {string}  opts.imageUrl         absolute URL of the photo
- * @param {number[]} opts.imageSize       [width, height] the corners refer to
- * @param {number[][]} opts.corners       TL, TR, BR, BL
- * @param {number[]} opts.vanishingPoint  [x, y]
- * @param {Function} [opts.onChange]      () => void after any drag
- */
 export function createCornerPicker(
   container,
   { imageUrl, imageSize, corners, vanishingPoint, onChange = () => {} },

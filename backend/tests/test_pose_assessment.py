@@ -1,15 +1,4 @@
-"""
-`assess_pose` — the pure camera-pose diagnostic in room_3d_service.
-
-Every input is synthetic. The "T3" fixture reproduces the *numbers* measured
-offline on one problematic scan (image 1280x720, room 3.6576 x 3.048 x 3.6576 m,
-65 degree default lens, horizon row 283.5, the camera-model quad cut by both
-clamps) without carrying any photo or production data.
-
-The function is a diagnostic only: these tests also pin that nothing in the
-reconstruction calls it and that it neither mutates its inputs nor touches the
-filesystem.
-"""
+"""`assess_pose` — the pure camera-pose diagnostic in room_3d_service."""
 
 import builtins
 import copy
@@ -633,11 +622,7 @@ def test_it_touches_neither_the_filesystem_nor_image_files(monkeypatch):
 # ── Who may call it ───────────────────────────────────────────────────────
 
 def test_assess_pose_is_called_only_by_the_service_check_and_nothing_else():
-    """The diagnostic feeds one place: `Room3DService._assess`, which guards geometry.
-
-    It must not leak into the API, the frontend or the other services: those
-    consume the service's result, not the diagnostic.
-    """
+    """The diagnostic feeds one place: `Room3DService._assess`, which guards geometry."""
     import re
     root = Path(__file__).resolve().parents[2]
     own = root / "backend" / "app" / "services" / "room_3d_service.py"
@@ -660,11 +645,7 @@ def test_assess_pose_is_called_only_by_the_service_check_and_nothing_else():
 # Overall status, R1 masks and clipping, R2 base edge, independence, boundaries.
 
 def _polygon_clip_area_perimeter(poly, x0, y0, x1, y1):
-    """Area and perimeter of `poly` clipped to a rectangle (Sutherland-Hodgman).
-
-    Written independently of `assess_pose` so the pixel counts can be checked
-    against geometry rather than against themselves.
-    """
+    """Area and perimeter of `poly` clipped to a rectangle (Sutherland-Hodgman)."""
     def clip(points, inside, cross):
         out = []
         for i, cur in enumerate(points):

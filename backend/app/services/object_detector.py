@@ -1,18 +1,4 @@
-"""
-YOLO Object Detector
-─────────────────────
-Uses YOLOv8n (pre-trained on COCO) to detect and label specific objects
-in room images: person, bed, chair, couch, mattress, shoes, laptop, etc.
-
-Draws colour-coded bounding boxes with class labels and confidence scores
-directly on the image alongside the OpenCV zone overlays.
-
-Installation (run once on your PC):
-    pip install ultralytics
-
-The model (yolov8n.pt, ~6 MB) downloads automatically on first use
-from ultralytics CDN — no manual download needed.
-"""
+"""YOLO Object Detector"""
 
 import logging
 from dataclasses import dataclass, field
@@ -23,9 +9,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# ── COCO classes we care about in a room context ───────────────────────────
-# Maps COCO class ID → (display label, box colour)
-# Full COCO reference: https://cocodataset.org/#stuff-eval
 ROOM_CLASSES = {
     0:  ("Person",        (  0, 100, 255)),   # orange
     13: ("Bench",         (200, 100,   0)),   # dark cyan
@@ -108,15 +91,7 @@ class ObjectDetectionResult:
 
 
 class ObjectDetector:
-    """
-    Wraps YOLOv8 inference for room object detection.
-
-    Single responsibility: detect objects, draw labelled boxes,
-    return structured results. Does not validate or save files.
-
-    Lazy-loads the model on first use so startup is instant even
-    if ultralytics is freshly installed.
-    """
+    """Wraps YOLOv8 inference for room object detection."""
 
     def __init__(self, model_name: str = "yolov8n-seg.pt") -> None:
         self._model_name = model_name
@@ -138,18 +113,7 @@ class ObjectDetector:
             raise RuntimeError(f"Failed to load YOLO model: {exc}")
 
     def detect(self, image: np.ndarray) -> tuple[np.ndarray, ObjectDetectionResult]:
-        """
-        Run YOLOv8 on the image, draw labelled boxes, return results.
-
-        Parameters
-        ----------
-        image : np.ndarray  BGR image (already preprocessed)
-
-        Returns
-        -------
-        annotated : np.ndarray           image with YOLO boxes drawn
-        result    : ObjectDetectionResult structured detection data
-        """
+        """Run YOLOv8 on the image, draw labelled boxes, return results."""
         self._load_model()
 
         annotated = image.copy()
@@ -260,11 +224,7 @@ class ObjectDetector:
         return found
 
     def _largest_polygon(self, mask_xy: np.ndarray) -> np.ndarray | None:
-        """
-        YOLO-seg's mask.xy is already the polygon outline of the segment
-        in pixel coordinates. Simplify it slightly (cv2.approxPolyDP) so the
-        drawn outline is smooth rather than pixel-jagged.
-        """
+        """YOLO-seg's mask.xy is already the polygon outline of the segment in pixel coordinates."""
         if mask_xy is None or len(mask_xy) < 3:
             return None
         pts = np.array(mask_xy, dtype=np.float32).reshape((-1, 1, 2))

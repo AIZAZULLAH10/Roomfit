@@ -1,14 +1,4 @@
-/**
- * Interaction logging for the admin dashboard's charts.
- *
- * Every call is fire-and-forget and every failure is swallowed: a chart
- * losing a row must never be visible to a shopper, and must never delay the
- * navigation that triggered it.
- *
- * Card clicks are the awkward case — the page is usually unloading by the
- * time the request would go out, and a normal fetch gets cancelled.
- * `sendBeacon` exists for exactly this and is used when available.
- */
+/** Interaction logging for the admin dashboard's charts. */
 
 import { API_BASE } from "../../../config.js";
 
@@ -46,13 +36,7 @@ export function trackSearch(query) {
   send({ kind: "search", query: q });
 }
 
-/**
- * One visit per page load, with where it came from.
- *
- * `document.referrer` is empty for direct visits and for navigation within
- * the site in some browsers; the backend reduces whatever arrives to a bare
- * host and drops our own, so both end up counted as Direct.
- */
+/** One visit per page load, with where it came from. */
 export function trackVisit() {
   send({ kind: "visit", referrer: document.referrer || "", path: location.pathname });
 }

@@ -1,6 +1,3 @@
-// node --test frontend/tests/trackStatus.test.mjs
-// The tracking page watches an unpaid Safepay order, one request at a time, and only
-// ever shows what the BACKEND answers. COD is never polled.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

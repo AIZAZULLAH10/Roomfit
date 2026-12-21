@@ -1,9 +1,4 @@
-"""
-Grouped arrangement: every zone, every suitable type, several pieces per zone.
-
-Synthetic catalogue and zones; deterministic, no database or model calls
-(the API tests use the same stub session as test_zone_fit).
-"""
+"""Grouped arrangement: every zone, every suitable type, several pieces per zone."""
 
 from collections import Counter
 from types import SimpleNamespace

@@ -1,6 +1,4 @@
-/* =====================================================
-   ADMIN.CSS — order dashboard
-===================================================== */
+/* ADMIN.CSS — order dashboard */
 
 /* ── Sign in ────────────────────────────────────────── */
 .admin-login {
@@ -614,4 +612,45 @@
   white-space: nowrap;
   display: flex;
   gap: 0.4rem;
+}
+
+/* ── Discounts tab ──────────────────────────────────── */
+.admin-form select {
+  padding: 0.6rem 0.8rem;
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--bone);
+  background: var(--surface-sunken);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  max-width: 100%;
+}
+.admin-form select:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(114, 123, 97, 0.14);
+}
+.admin-form label.admin-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.admin-form__error {
+  color: var(--danger);
+  font-size: 0.88rem;
+  margin-bottom: 0.75rem;
+}
+.admin-form__error:empty {
+  display: none;
+}
+.admin-note {
+  margin-bottom: 1rem;
+  padding: 0.7rem 1rem;
+  font-size: 0.86rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-md);
 }

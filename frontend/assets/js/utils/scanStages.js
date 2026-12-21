@@ -1,15 +1,4 @@
-/**
- * scanStages.js — the scanner's progress steps, from real events only.
- *
- * Two sources feed it, both real:
- *   * the browser's own count of bytes uploaded (step 1), and
- *   * the server's report of which pipeline step is running
- *     (GET /api/upload/progress/{id}; backend services/scan_progress.py).
- *
- * The percentage is the share of steps finished — not a guess at how much
- * work is left inside a step. Only the upload step moves within itself,
- * because the browser measures it. Pure functions: frontend/tests/scanStages.test.mjs.
- */
+/** scanStages.js — the scanner's progress steps, from real events only. */
 
 /** The steps the shopper sees, in pipeline order. `server` lists the
  *  backend stage names that belong to each step. */

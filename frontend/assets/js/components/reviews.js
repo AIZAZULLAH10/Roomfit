@@ -1,13 +1,4 @@
-/**
- * Product reviews: the summary, the list, and the form.
- *
- * Everything shown comes from the server. A product nobody has reviewed says
- * so, rather than displaying an invented rating, and the header stars on the
- * product page are filled from the same summary.
- *
- * All review text is user-written, so it is escaped on the way into the page
- * and never inserted as markup.
- */
+/** Product reviews: the summary, the list, and the form. */
 
 import { ROUTES } from "../../../config.js";
 import { apiFetch, ApiError } from "../api/apiClient.js?v=2";
@@ -41,11 +32,6 @@ function when(iso) {
       });
 }
 
-/**
- * @param {Element} root       where the section is drawn
- * @param {number}  productId
- * @param {(summary: object) => void} [onSummary]  called whenever the average changes
- */
 export async function initReviews(root, productId, onSummary) {
   if (!root) return;
   root.innerHTML = `<p class="rv__loading">Loading reviews…</p>`;

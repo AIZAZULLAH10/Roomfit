@@ -1,47 +1,18 @@
-/**
- * Checkout, as four steps.
- *
- *   1  Your cart     — what is being bought, and at least one of it
- *   2  Delivery      — name, email, phone, address; all four required
- *   3  Payment       — Cash on Delivery or Safepay
- *   4  Confirm       — everything together, then one irreversible button
- *
- * One long form asks for everything at once and validates it all at the end,
- * which is where a shopper discovers three mistakes simultaneously. Steps
- * check as you leave each one, so a problem is found next to the field that
- * caused it.
- *
- * Nothing here trusts the step order for correctness. `canPlaceOrder()` is
- * re-checked at the final button regardless of which steps were walked
- * through, and the backend validates the same four fields again — a gate
- * that only exists in the UI is not a gate.
- *
- * Safepay: the order is placed first (so the server fixes the amount and
- * holds the stock), then the backend creates the Safepay payment and the
- * shopper completes it on Safepay's secure checkout page (card details are
- * never typed on this site). Safepay sends them back to the backend, which
- * verifies the signed result with Safepay before the order counts as paid.
- * `checkout.html?pay=<order id>` resumes payment for an order already placed.
- */
+/** Checkout, as four steps. */
 
 import { cart } from "../components/cart.js";
 import { limitFor, lineTotal } from "../utils/cartLogic.js";
-import {
-  INVALID_MESSAGE,
-  normalizeCode,
-  couponErrorMessage,
-  formatRs,
-  toCoupon,
-} from "../utils/couponLogic.js";
+import { formatRs } from "../utils/couponLogic.js";
+import { applyQuote, priceHtml, totals } from "../utils/offers.js";
 import {
   placeOrder,
-  previewCoupon,
+  quoteCart,
   fetchPaymentInfo,
   startSafepay,
   fetchSafepayStatus,
   rememberOrderPhone,
   recallOrderPhone,
-} from "../api/ordersApi.js?v=7";
+} from "../api/ordersApi.js?v=8";
 import { toastError } from "../components/toast.js";
 import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
 import { createStatusPoller } from "../utils/trackStatus.js";
@@ -100,9 +71,6 @@ export function initCheckoutPage(rootId = "checkout-root") {
   // Paying an order already placed: no cart needed.
   const payId = Number(new URLSearchParams(location.search).get("pay"));
   if (Number.isInteger(payId) && payId > 0) {
-    // Opening a payment needs the order number AND the phone it was placed
-    // with. The phone is remembered for this tab when the order was placed or
-    // tracked; otherwise ask for it (it is never carried in the URL).
     const phone = recallOrderPhone(payId);
     if (phone) goToSafepay(root, payId, null, phone);
     else askPhoneToPay(root, payId);
@@ -126,15 +94,14 @@ export function initCheckoutPage(rootId = "checkout-root") {
     return;
   }
 
-  // `subtotal` is the cart's sum; `total` is what will be paid: the subtotal, or
-  // the server's discounted total while a coupon is applied (UC-12). The
-  // browser never works out a discount: it displays what the server returned.
+  // `subtotal` is before discounts, `total` is what will be paid. Both come from
+  // the server's quote for this cart; until it answers, the stored prices show.
   let subtotal = cart.total;
   let total = subtotal;
-  let coupon = null;        // {code, subtotal, discount, total} from the server, or null
-  let couponInput = "";
-  let couponMsg = "";
-  let couponBusy = false;
+  let discount = 0;
+  let quote = null;         // the server's prices for the cart, or null
+  let quoting = true;       // no order while the total is still being fetched
+  let quoteRun = 0;
   const values = { name: "", email: "", phone: "", address: "" };
   let payment = "cod";
   // Safepay can be chosen only when the backend says it is set up (keys
@@ -205,75 +172,42 @@ export function initCheckoutPage(rootId = "checkout-root") {
                    onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" />
               <div>
                 <div class="name">${esc(i.name)}</div>
-                <div class="price">${i.quantity > 1 ? `${i.quantity} × ${money(i.price)} = ` : ""}${money(lineTotal(i))}</div>
+                <div class="price">${i.quantity > 1 ? `${i.quantity} × ${money(i.price)} = ` : ""}${priceHtml(lineTotal(i), i.original_price && i.original_price * i.quantity)}</div>
               </div>
             </div>`,
             )
             .join("")}
         </div>
         ${
-          coupon
+          discount > 0
             ? `<div class="checkout-summary__row"><span>Subtotal</span><span>${money(subtotal)}</span></div>
-               <div class="checkout-summary__row checkout-summary__row--discount"><span>Discount (${esc(coupon.code)})</span><span>−${money(coupon.discount)}</span></div>`
+               <div class="checkout-summary__row checkout-summary__row--discount"><span>Discount</span><span>−${money(discount)}</span></div>`
             : ""
         }
         <div class="checkout-summary__total"><span>Total</span><span>${money(total)}</span></div>
       </aside>`;
   }
 
-  /** One coupon per order: while one is applied the field is replaced by the applied line. */
-  function couponBlock() {
-    return `
-      <div class="checkout-coupon">
-        ${
-          coupon
-            ? `<p class="checkout-coupon__applied">
-                 Coupon <strong>${esc(coupon.code)}</strong> applied — you save ${money(coupon.discount)}.
-                 <button type="button" class="checkout-step__link" data-coupon-remove>Remove</button>
-               </p>`
-            : `<label for="cp-code">Coupon code</label>
-               <div class="checkout-coupon__row">
-                 <input id="cp-code" type="text" maxlength="40" autocomplete="off" autocapitalize="characters"
-                        spellcheck="false" value="${esc(couponInput)}" ${couponBusy ? "disabled" : ""} />
-                 <button type="button" class="btn btn--outline" data-coupon-apply ${couponBusy ? "disabled" : ""}>${couponBusy ? "Checking…" : "Apply"}</button>
-               </div>`
-        }
-        ${couponMsg ? `<p class="checkout-coupon__msg is-error" role="alert">${esc(couponMsg)}</p>` : ""}
-      </div>`;
-  }
-
-  /** Ask the server what this code does to this cart. */
-  async function applyCoupon(raw) {
-    couponInput = String(raw ?? "");
-    const code = normalizeCode(couponInput);
-    if (code === null) {
-      couponMsg = INVALID_MESSAGE; // same message as the server's, no request for an impossible code
-      render();
-      return;
-    }
-    couponBusy = true;
-    couponMsg = "";
-    render();
+  /** Ask the server what the cart costs now. */
+  async function refreshQuote() {
+    const run = ++quoteRun;
+    quoting = true;
+    let answer = null;
     try {
-      const res = toCoupon(await previewCoupon(code, items));
-      if (!res) throw new Error("bad answer");
-      coupon = res;
-      total = res.total;
-      couponInput = "";
-    } catch (err) {
-      coupon = null;
-      total = subtotal;
-      couponMsg = couponErrorMessage(err);
+      answer = await quoteCart(cart.items);
+    } catch {
+      /* stored prices stay; the server still prices the order itself */
     }
-    couponBusy = false;
+    if (run !== quoteRun) return; // the cart changed again meanwhile
+    quote = answer;
+    quoting = false;
+    reprice();
     render();
   }
 
-  function removeCoupon() {
-    coupon = null;
-    total = subtotal;
-    couponMsg = "";
-    render();
+  function reprice() {
+    items = applyQuote(cart.items, quote);
+    ({ subtotal, total, discount } = totals(items));
   }
 
   function stepBody() {
@@ -297,14 +231,13 @@ export function initCheckoutPage(rootId = "checkout-root") {
                 <span aria-live="polite">${i.quantity}</span>
                 <button type="button" data-qty="1" data-id="${esc(i.id)}" aria-label="Increase quantity" ${i.quantity >= limitFor(i) ? "disabled" : ""}>+</button>
               </div>
-              <p class="checkout-line__price">${money(lineTotal(i))}</p>
+              <p class="checkout-line__price">${priceHtml(lineTotal(i), i.original_price && i.original_price * i.quantity)}</p>
               <button type="button" class="checkout-line__remove" data-remove="${esc(i.id)}" aria-label="Remove ${esc(i.name)}">✕</button>
             </div>`,
             )
             .join("")}
         </div>
-        <a class="checkout-step__link" href="./products.html">Add something else</a>
-        ${couponBlock()}`;
+        <a class="checkout-step__link" href="./products.html">Add something else</a>`;
     }
 
     if (STEPS[step].id === "delivery") {
@@ -377,7 +310,7 @@ export function initCheckoutPage(rootId = "checkout-root") {
         <div><dt>Address</dt><dd>${esc(values.address) || "—"}</dd></div>
         <div><dt>Payment</dt><dd>${PAY_LABEL[payment]}</dd></div>
         <div><dt>Items</dt><dd>${cart.count} · ${money(subtotal)}</dd></div>
-        ${coupon ? `<div><dt>Coupon</dt><dd>${esc(coupon.code)} · −${money(coupon.discount)}</dd></div>` : ""}
+        ${discount > 0 ? `<div><dt>Discount</dt><dd>−${money(discount)}</dd></div>` : ""}
         <div><dt>You pay</dt><dd><strong>${money(total)}</strong></dd></div>
       </dl>
       <p class="checkout-step__hint">A confirmation goes to ${esc(values.email) || "your email"} once the order is placed.</p>`;
@@ -392,7 +325,7 @@ export function initCheckoutPage(rootId = "checkout-root") {
         ${
           last
             ? `<button type="button" class="btn btn--primary btn--lg" data-place
-                     ${blocked || placing ? "disabled" : ""}>
+                     ${blocked || placing || quoting ? "disabled" : ""}>
                ${
                  placing
                    ? "Placing order…"
@@ -409,18 +342,15 @@ export function initCheckoutPage(rootId = "checkout-root") {
   /** The cart changed under the page: re-read it, and show the empty state if it is now empty. */
   function resync() {
     items = cart.items;
-    subtotal = cart.total;
-    total = subtotal;
     // Emptied here: reload so the page's own empty-cart state takes over.
     if (!items.length) {
       location.reload();
       return;
     }
-    // A coupon's discount depends on the cart, so it is asked for again.
-    const again = coupon?.code;
-    coupon = null;
+    quote = null;
+    reprice();
+    refreshQuote();
     render();
-    if (again) applyCoupon(again);
   }
 
   function render({ toTop = false } = {}) {
@@ -434,9 +364,6 @@ export function initCheckoutPage(rootId = "checkout-root") {
         ${summaryAside()}
       </div>`;
     bind();
-    // Only when the step actually changes. Re-rendering for a radio button
-    // should not yank the page around. scroll-padding-top on <html> keeps
-    // the heading clear of the fixed header.
     if (toTop) root.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -514,14 +441,6 @@ export function initCheckoutPage(rootId = "checkout-root") {
       }),
     );
 
-    const cpInput = root.querySelector("#cp-code");
-    cpInput?.addEventListener("input", () => { couponInput = cpInput.value; });
-    cpInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); applyCoupon(cpInput.value); }
-    });
-    root.querySelector("[data-coupon-apply]")?.addEventListener("click", () => applyCoupon(cpInput?.value ?? ""));
-    root.querySelector("[data-coupon-remove]")?.addEventListener("click", removeCoupon);
-
     root.querySelector("[data-goto]")?.addEventListener("click", (e) => {
       step = Number(e.currentTarget.dataset.goto);
       render({ toTop: true });
@@ -533,7 +452,7 @@ export function initCheckoutPage(rootId = "checkout-root") {
   async function submit() {
     // Re-checked here on purpose: the button being enabled is a convenience,
     // not the guarantee.
-    if (placing || !canPlaceOrder()) {
+    if (placing || quoting || !canPlaceOrder()) {
       toastError(
         payment === "safepay" && !safepayOn
           ? "Safepay is not available right now. Please choose Cash on Delivery."
@@ -541,10 +460,6 @@ export function initCheckoutPage(rootId = "checkout-root") {
       );
       return;
     }
-    // Safepay opens in a second tab, so this page stays here and can show the
-    // order as soon as the backend confirms the payment (Safepay does not
-    // always send the customer back). It has to be opened now, in the click:
-    // a tab opened after the order is placed would be blocked as a pop-up.
     const payTab = payment === "safepay" ? openPayTab() : null;
     placing = true;
     render();
@@ -557,8 +472,8 @@ export function initCheckoutPage(rootId = "checkout-root") {
         address: values.address.trim(),
         paymentMethod: payment,
         items: cart.items,
-        // Only the code; the server re-checks it and works out every amount.
-        discountCode: coupon?.code ?? null,
+        // Only when every line was priced; otherwise the server says what is wrong.
+        expectedTotal: quote?.complete ? quote.total : null,
       });
       cart.clear();
       if (order.payment_method === "safepay") {
@@ -576,27 +491,10 @@ export function initCheckoutPage(rootId = "checkout-root") {
     } catch (err) {
       placing = false;
       closeTab(payTab);
-      // The server validates the same fields again. When it is the one that
-      // objects, take the shopper back to the field rather than leaving a
-      // toast on a page with nothing to act on.
-      // 409 means the world moved between browsing and paying — the last one
-      // sold while this order was being filled in. That is not a field error
-      // and sending the shopper back to their address would be nonsense.
-      // The code stopped working between "Apply" and "Place order" (or was
-      // refused): no order was made. Back to the cart with the usual message.
-      if (coupon && (err?.status === 400 || err?.status === 429) &&
-          (err.message === INVALID_MESSAGE || err?.status === 429)) {
-        coupon = null;
-        total = subtotal;
-        couponMsg = couponErrorMessage(err);
-        step = STEPS.findIndex((x) => x.id === "cart");
-        render({ toTop: true });
-        toastError(couponMsg);
-        return;
-      }
       if (err?.status === 409) {
         step = STEPS.findIndex((x) => x.id === "cart");
         render({ toTop: true });
+        refreshQuote(); // a price or discount may be what changed
         toastError(err.message || "An item just went out of stock.");
         return;
       }
@@ -618,14 +516,12 @@ export function initCheckoutPage(rootId = "checkout-root") {
   }
 
   render();
+  refreshQuote();
 }
 
 // ── Safepay ────────────────────────────────────────────────────────────────
 
-/**
- * Create (or reuse) the order's Safepay payment and go to Safepay's checkout.
- * If that cannot happen, say so here with a way to retry: the order is held.
- */
+/** Create (or reuse) the order's Safepay payment and go to Safepay's checkout. */
 async function goToSafepay(root, orderId, total = null, phone = "", payTab = null) {
   const sideTab = payTab && !payTab.closed ? payTab : null;
   root.innerHTML = `<div class="checkout-done">
@@ -708,11 +604,7 @@ function closeTab(tab) {
   }
 }
 
-/**
- * This tab, while the customer pays in the Safepay tab. It asks the backend
- * (which asks Safepay) every 5 seconds for up to 5 minutes, and only the
- * backend's answer is shown: confirmed -> the order page with a message.
- */
+/** This tab, while the customer pays in the Safepay tab. */
 function waitForPayment(root, orderId, total, phone, checkoutUrl, payTab) {
   root.innerHTML = `<div class="checkout-done">
     <h2>Order #${esc(orderId)} placed</h2>

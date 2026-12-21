@@ -1,12 +1,4 @@
-"""
-POST /api/upload
-─────────────────
-Full pipeline response including:
-  - ArUco marker detection
-  - Sequential Scene Pipeline: Step1(HuggingFace entity detection) ->
-    Step2(Groq spatial zone reasoning) -> Step3(Gemini review/refine),
-    plus the final merged items list used for the overlay render.
-"""
+"""POST /api/upload Full pipeline response including: - ArUco marker detection - Sequential Scene Pipeline."""
 
 import logging
 import threading
@@ -171,11 +163,7 @@ class PlacementGridOut(BaseModel):
 
 
 class PlacementOut(BaseModel):
-    """What the 3D preview needs to let the shopper move and turn the piece.
-
-    The same floor geometry and free grid the server placed with, so a drag
-    can only end where the server would also have allowed the piece.
-    """
+    """What the 3D preview needs to let the shopper move and turn the piece."""
 
     homography: list[list[float]]   # floor (X, Z) metres -> image pixels
     camera_xyz: list[float]          # camera in that floor frame
@@ -208,28 +196,15 @@ class SceneAnalysisOut(BaseModel):
     # at all, in which case the frontend shows the catalog image instead.
     camera_pose: CameraPoseOut | None = None
     room_style: RoomStyleOut | None = None
-    # Free floor measured on the solved plane. Null when no pose or no floor
-    # mask was available, in which case placement fell back to the image-space
-    # heuristic and is not metric.
     free_space: FreeSpaceOut | None = None
     # Floor geometry for moving the piece in the 3D preview. Null whenever
     # free_space is, and the preview then offers no move or rotate controls.
     placement: PlacementOut | None = None
-    # How many otherwise-eligible products each filter removed (clashing
-    # light or colours, too big for the floor or the stated room), so the UI
-    # can say why nothing was shown; plus `room_size` (the shopper's measured
-    # room in metres and the unit they typed) when one was given.
     recommendation_filter: dict[str, Any] = Field(default_factory=dict)
     # 1m grid drawn on the solved floor — lets a wrong floor plane be seen.
     floor_debug_url: str | None = None
-    # How far the photo's size can be trusted for finding objects ("ok", "low" or
-    # "too_small", with a message), and the existing objects found in it. The 3D
-    # room reports the same objects in metres; these are the image-space facts.
     image_quality: dict[str, Any] | None = None
     objects: list[dict[str, Any]] = Field(default_factory=list)
-    # Cut-out of whatever stands nearer than the furniture, drawn over the 3D
-    # layer so existing furniture is not painted over. Null when depth was
-    # unavailable, in which case the model renders in front as it used to.
     occlusion_url: str | None = None
     # Every empty floor zone the analyser found (Z1 = largest). The 3D room
     # view re-measures them in metres once the room's size is known.
@@ -263,10 +238,6 @@ async def upload_image(
     subcategory: str | None = Form(default=None, description="Furniture type the user wants"),
     max_price: float | None = Form(default=None, description="Most the user will spend, in PKR"),
     color: str | None = Form(default=None, description="Colour bucket the user wants"),
-    # The shopper's own measurement of the room, in metres (the frontend
-    # converts feet before sending). Optional: without it nothing is removed
-    # for size except by the measured floor. Bounds match the 3D room view
-    # (1.5–20 m floor, 2–6 m ceiling).
     room_width_m: float | None = Form(default=None, ge=1.5, le=20,
                                       description="Room width, wall to wall, metres"),
     room_length_m: float | None = Form(default=None, ge=1.5, le=20,
@@ -294,9 +265,6 @@ async def upload_image(
     return response
 
 
-#: Scans run one at a time, as they did when the pipeline ran on the event
-#: loop; running it in a worker thread instead keeps the server free to answer
-#: progress polls (and every other page) while a scan works.
 _SCAN_LOCK = threading.Lock()
 
 
@@ -415,12 +383,7 @@ def _zones_out(raw: Any) -> list[ZoneOut]:
 
 
 def _optional(model: type[BaseModel], raw: Any, name: str) -> BaseModel | None:
-    """Validate one optional analysis block, dropping it rather than failing.
-
-    Each block is extra detail on a scan that has already succeeded, so a
-    malformed one is logged and left out instead of turning the whole
-    response into an error.
-    """
+    """Validate one optional analysis block, dropping it rather than failing."""
     if not isinstance(raw, dict):
         return None
     try:

@@ -1,26 +1,4 @@
-"""
-Rebuild the CLIP catalogue-embedding cache (backend/storage/clip_cache.npz).
-
-The application builds this itself on first start; this is for rebuilding it
-without starting the application, for example to recover a lost cache.
-
-It reads the product list (id + image) from whatever DATABASE_URL points at,
-so to avoid touching the real development database, point it at a throw-away
-schema that has been seeded from the catalogue manifests, e.g.:
-
-    DATABASE_URL="postgresql+psycopg2://...?options=-csearch_path%3Dmy_schema" \\
-        python -m scripts.build_clip_cache
-
-Safety: it refuses to run unless the URL selects a schema (search_path) or you
-pass --real-database. It only writes the cache file (atomically, and never over
-a populated cache it does not cover, unless --replace); it never writes to the
-database.
-
-    --rebuild          rebuild even when a valid cache already loads
-    --replace          allow replacing a populated cache this catalogue does not cover
-    --cache-path PATH  write somewhere other than the project's cache
-    --real-database    allow a DATABASE_URL without a schema selector
-"""
+"""Rebuild the CLIP catalogue-embedding cache (backend/storage/clip_cache.npz)."""
 
 from __future__ import annotations
 

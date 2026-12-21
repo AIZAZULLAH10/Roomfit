@@ -1,15 +1,4 @@
-"""
-FastAPI application — 30% milestone.
-
-Wires:
-  - CORS  (frontend on localhost:5500)
-  - Static file serving  (uploads and processed images)
-  - Error handler registration
-  - ImageProcessor dependency  (built once at startup, injected into the route)
-  - AI Ensemble (Gemini + Groq + HuggingFace combined for accuracy)
-
-This file is pure composition/wiring — no business logic lives here.
-"""
+"""FastAPI application — 30% milestone."""
 
 import asyncio
 import logging
@@ -23,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.products import router as products_router
 from app.api.orders import router as orders_router
-from app.api.coupons import router as coupons_router
+from app.api.discounts import admin_router as admin_discounts_router, router as discounts_router
 from app.api.admin import router as admin_router
 from app.api.events import router as events_router
 from app.api.feedback import router as feedback_router
@@ -198,10 +187,6 @@ def create_app() -> FastAPI:
         app.dependency_overrides[get_image_processor] = lambda: processor
         app.dependency_overrides[get_room3d_service] = lambda: room3d_service
         app.dependency_overrides[get_classifier_service] = lambda: classifier_service
-        # 8. Expire unpaid Safepay orders that ran out of time. A sweep now (a
-        # restart catches up) and then on an interval; also run by hand or
-        # from cron with scripts/expire_unpaid_orders.py. Safe with several
-        # workers: each order is decided under its row lock.
         expiry_task = None
         if settings.ORDER_EXPIRY_SWEEP_S > 0:
             from app.services.order_expiry import sweep_forever
@@ -243,7 +228,8 @@ def create_app() -> FastAPI:
     # ── Routers ────────────────────────────────────────────────────────
     app.include_router(products_router)
     app.include_router(orders_router)
-    app.include_router(coupons_router)
+    app.include_router(discounts_router)
+    app.include_router(admin_discounts_router)
     app.include_router(admin_router)
     app.include_router(events_router)
     app.include_router(feedback_router)

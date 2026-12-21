@@ -1,15 +1,4 @@
-/**
- * Drag-to-compare: one image revealed over another by a draggable handle.
- *
- * Built for the home hero, where the two images are a room photo and the
- * analysis the backend actually produced for it. A before/after that the
- * visitor works themselves shows the product better than a loop they watch,
- * because the thing being demonstrated is a transformation — and the only
- * way to be sure the two halves are the same room is to move the seam.
- *
- * The reveal is a clip on the top layer rather than a width change, so both
- * images stay the same size and nothing reflows while dragging.
- */
+/** Drag-to-compare: one image revealed over another by a draggable handle. */
 
 /** Where the seam sits before anyone touches it. */
 const START_PCT = 52;
@@ -50,9 +39,6 @@ export function initRevealShot(selector) {
     return ((event.clientX - rect.left) / rect.width) * 100;
   }
 
-  // The listener is on the frame, not the handle: a 40px grip is a small
-  // target, and pressing anywhere on the image is how people expect this
-  // control to work.
   frame.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     dragging = true;
@@ -108,11 +94,6 @@ export function initRevealShot(selector) {
     }
   });
 
-  // ── First-run hint ────────────────────────────────────
-  //
-  // One slow sweep on load, so the seam is visibly a thing that moves. It
-  // stops at the first real interaction and never repeats — an animation
-  // that keeps looping becomes something to ignore, or to be annoyed by.
   let hint = null;
   const reduced = window.matchMedia?.(
     "(prefers-reduced-motion: reduce)",

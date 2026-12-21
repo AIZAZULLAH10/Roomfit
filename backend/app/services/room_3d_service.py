@@ -1,39 +1,4 @@
-"""
-3D room reconstruction from one photo — "Tour Into the Picture".
-─────────────────────────────────────────────────────────────────────────────
-The shopper marks the four corners of the far (back) wall and types the
-room's real width, length and height. That is enough to turn the photo into a
-textured box at true size:
-
-  1. The back wall is taken as facing the camera (one-point perspective), so
-     the room's depth direction vanishes at a single point — the vanishing
-     point, which is also where the camera's optical axis meets the image.
-  2. The back wall's pixel size and its real size fix the camera: how far it
-     stands from the back wall, how high, and how far from the left wall.
-  3. Every surface (back, left, right, floor, ceiling) is then a known plane,
-     so each texel of a flat, rectified texture is projected into the photo
-     and sampled there (`cv2.remap`). Texels the photo does not show — the
-     wall behind the camera, floor below the frame — get a plain colour
-     sampled from what is visible.
-  4. The same camera maps floor pixels to floor metres, which converts the
-     analyser's empty floor, doors and windows into room coordinates.
-
-Coordinate convention (shared with the frontend, 1 unit = 1 metre):
-
-    origin  back-left floor corner
-    +x      toward the right wall      (0 .. width)
-    +y      up                         (0 .. height)
-    +z      toward the camera          (0 .. length)
-
-Zones are reported by their minimum corner (x, z) plus width_m (along x) and
-depth_m (along z). Openings are reported on their wall: `x` runs along the
-wall (back wall: along +x; left/right walls: along +z from the back corner)
-and `y` up from the floor.
-
-Validation errors are typed (InvalidCornersError, InvalidRoomDimensionsError,
-UploadNotFoundError). Optional evidence — zones, openings, the ArUco check —
-is non-fatal: missing scan data yields an empty list, never an error.
-"""
+"""3D room reconstruction from one photo — "Tour Into the Picture"."""
 
 from __future__ import annotations
 
@@ -69,9 +34,6 @@ MAX_ROOM_M: Final[float] = 20.0
 
 FEET_TO_M: Final[float] = 0.3048
 
-#: Texture resolution. 128 px per metre keeps a 4 m wall at 512 px — sharper
-#: than the photo region it comes from — and the longest side is capped so a
-#: 20 m room does not produce a 2560 px texture.
 TEXTURE_PX_PER_M: Final[int] = 128
 MAX_TEXTURE_PX: Final[int] = 1024
 
@@ -98,17 +60,8 @@ NEAR_OPENING_M: Final[float] = 0.60
 #: The back wall must cover at least this share of the photo to be usable.
 MIN_QUAD_AREA_FRAC: Final[float] = 0.01
 
-#: How far outside the photo a corner may be placed, as a share of the
-#: photo's size. Phone photos routinely cut off the ceiling or a side wall,
-#: so the far wall's real corners are often out of frame; refusing them would
-#: force the shopper to mark a wall shape that is not the wall.
 CORNER_MARGIN_FRAC: Final[float] = 0.5
 
-#: Zone confidence from photo evidence: how many analysed-image pixels each
-#: square metre of the zone covers. Floor near the camera is seen in detail
-#: (tens of thousands of px/m²); floor by the far wall is foreshortened to a
-#: few thousand. Below LOW the zone's edges are uncertain by more than a
-#: grid cell; above HIGH, extra pixels no longer make the measurement better.
 ZONE_EVIDENCE_LOW_PX_PER_M2: Final[float] = 1_000.0
 ZONE_EVIDENCE_HIGH_PX_PER_M2: Final[float] = 30_000.0
 #: Confidence range for zones the photo shows. Never 1.0: the free-floor mask
@@ -123,9 +76,6 @@ LOW_COVERAGE: Final[float] = 0.15
 #: ArUco disagreement worth a warning, in percent.
 ARUCO_WARN_PCT: Final[float] = 15.0
 
-#: Starting-corner confidence by where the suggestion came from. Heuristic
-#: priors, not measured accuracy: they only rank how much to trust the guess
-#: before the shopper corrects it.
 CORNER_CONFIDENCE: Final[dict[str, float]] = {
     # image_lines reports its own confidence (cv.back_wall); this is its floor.
     "image_lines": 0.55,
@@ -197,14 +147,7 @@ def order_corners(corners: Sequence[Sequence[float]]) -> np.ndarray:
 def validate_corners(
     corners: Sequence[Sequence[float]], image_size: tuple[int, int],
 ) -> np.ndarray:
-    """Check the back-wall quad and return it ordered TL, TR, BR, BL.
-
-    `image_size` is (width, height). Corners may lie outside the photo by up
-    to `CORNER_MARGIN_FRAC` of its size — a corner cut off by the frame is
-    still a corner — but the quad's floor edge must cross the photo, since
-    that is what every floor measurement hangs on. Raises InvalidCornersError
-    otherwise, or when the shape is not convex, upright and of usable size.
-    """
+    """Check the back-wall quad and return it ordered TL, TR, BR, BL."""
     try:
         pts = np.asarray(corners, dtype=float).reshape(-1, 2)
     except (TypeError, ValueError):
@@ -237,17 +180,7 @@ def validate_corners(
 
 @dataclass(frozen=True)
 class RoomCamera:
-    """One-point-perspective camera solved from the back wall.
-
-    Projection of a room point (X, Y, Z), with d = cz - Z its depth:
-
-        u = vpx + f  * (X - cx) / d
-        v = vpy - fy * (Y - cy) / d
-
-    `fy` may differ slightly from `f`: it absorbs any disagreement between
-    the shopper's width:height and the wall's shape in the photo, so both
-    the typed dimensions and the marked corners are honoured exactly.
-    """
+    """One-point-perspective camera solved from the back wall."""
 
     vpx: float
     vpy: float
@@ -325,9 +258,6 @@ def solve_camera(
     y_top, y_bottom = (tl[1] + tr[1]) / 2.0, (bl[1] + br[1]) / 2.0
 
     vpx, vpy = vanishing_point if vanishing_point is not None else default_vanishing_point(quad)
-    # The vanishing point must sit on the back wall's height band: below the
-    # floor line the camera would be under the floor, above the top line
-    # above the ceiling.
     margin = 0.02 * (y_bottom - y_top)
     vpy = float(min(max(float(vpy), y_top + margin), y_bottom - margin))
     vpx = float(vpx)
@@ -348,68 +278,29 @@ def solve_camera(
     )
 
 
-# ── Pose diagnostics ────────────────────────────────────────────────────────
-#
-# `assess_pose` looks at a candidate back-wall quad and the evidence around it
-# and reports, rule by rule, whether the geometry is believable. It is a
-# DIAGNOSTIC only: nothing in the reconstruction calls it, it never changes the
-# quad, the camera or a texture, and it does no I/O. The rules and their
-# provisional thresholds come from an offline evaluation of one real scan
-# (R1-R10); a threshold marked PROVISIONAL is one number from one photo, not a
-# calibrated limit.
-
-#: Rule statuses. `review` means "do not trust this candidate without a human
-#: look"; `warn` means "suspicious, still usable"; `unavailable` means the rule
-#: could not be measured from what was supplied (never a silent zero).
 POSE_PASS: Final[str] = "pass"
 POSE_WARN: Final[str] = "warn"
 POSE_REVIEW: Final[str] = "review"
 POSE_UNAVAILABLE: Final[str] = "unavailable"
-#: Overall-only outcome: too little was measured to call the geometry good.
-#: An overall `pass` is never returned without enough evidence (see
-#: `_pose_overall`); `warn` and `review` are never downgraded to it.
 POSE_INSUFFICIENT: Final[str] = "insufficient_evidence"
-#: An overall `pass` needs at least this many measured rules, and at least one
-#: of them must be floor evidence (R1 or R2): R3, R4 and R7 only restate the
-#: quad and the camera model, they say nothing about what the photo shows.
 OVERALL_MIN_MEASURED: Final[int] = 3
 
-#: R1 (PROVISIONAL): share of the floor mask that lies inside the back-wall
-#: quad. The floor is in front of the wall's base, so almost none of it should
-#: be inside the quad.
 R1_WARN_FRACTION: Final[float] = 0.10
 R1_REVIEW_FRACTION: Final[float] = 0.25
 #: A floor mask smaller than this share of the frame is too little evidence for
 #: a confident R1 reading.
 R1_MIN_MASK_FRAC: Final[float] = 0.005
 
-#: R2 (PROVISIONAL): quad base row minus the floor's top row, as a percentage of
-#: the image height. Wider than R1's slack because different floor-top
-#: estimators disagree by about 5 % of the height on the same photo.
 R2_WARN_PCT: Final[float] = 8.0
 R2_REVIEW_PCT: Final[float] = 15.0
 
-#: R3: the clamps `suggest_quad` applies. Its MODEL branch (a horizon was
-#: found) limits the base row to this share of the image height, the top row to
-#: -CORNER_MARGIN_FRAC times it, and the x range to the same margin either side
-#: of the frame. A quad sitting exactly on one of them was cut by the clamp,
-#: which means the camera model's premise did not hold for this photo.
 QUAD_CLAMP_FRAC: Final[float] = 0.95
-#: Its FALLBACK branch (no usable horizon; image features) clamps differently:
-#: the base row into [0.35, 0.9] of the height, the left x into [0.04, 0.45] and
-#: the right x into [0.55, 0.96] of the width, and the top row to the same
-#: -CORNER_MARGIN_FRAC * 0.95 as the model branch. (The fallback also floors the
-#: top row at 0.04 / 0.06 of the height, but only when no room size is given; that
-#: is not reported.) Tests keep every one of these in step with `suggest_quad`.
 FALLBACK_BOTTOM_FRAC: Final[tuple[float, float]] = (0.35, 0.9)
 FALLBACK_LEFT_FRAC: Final[tuple[float, float]] = (0.04, 0.45)
 FALLBACK_RIGHT_FRAC: Final[tuple[float, float]] = (0.55, 0.96)
 #: Corner coordinates are rounded to 0.1 px on their way to the client.
 R3_TOLERANCE_PX: Final[float] = 0.5
 
-#: R4 (PROVISIONAL): camera distance beyond the typed room length by more than
-#: max(R4_MIN_EXCESS_M, R4_EXCESS_FRAC * length) is a warning, never a review:
-#: the length is typed by the shopper and open-plan rooms are legitimate.
 R4_MIN_EXCESS_M: Final[float] = 0.3
 R4_EXCESS_FRAC: Final[float] = 0.10
 
@@ -435,9 +326,6 @@ R9_WARN_PCT: Final[float] = 5.0
 #: Corners whose left (and right) x agree this closely form an exact rectangle.
 RECTANGLE_TOL_PX: Final[float] = 1e-3
 
-#: Where a candidate quad came from. These were built from the camera model or
-#: from boxes, so their shape and proportions restate the inputs: they say
-#: nothing independent about the photo.
 CIRCULAR_QUAD_SOURCES: Final[frozenset[str]] = frozenset(
     {"camera_model", "default", "wall_detection", "floor_detection"})
 KNOWN_QUAD_SOURCES: Final[frozenset[str]] = CIRCULAR_QUAD_SOURCES | {"image_lines", "user"}
@@ -472,12 +360,7 @@ class PoseRule:
 
 @dataclass(frozen=True)
 class PoseAssessment:
-    """All ten rules, how many could be measured, and one overall verdict.
-
-    `status` is `review` or `warn` if any measured rule says so, `pass` only
-    when enough was measured (see `_pose_overall`), otherwise
-    `insufficient_evidence`. Unavailable rules are counted, never read as passes.
-    """
+    """All ten rules, how many could be measured, and one overall verdict."""
 
     status: str
     rules: dict[str, PoseRule]
@@ -534,13 +417,7 @@ def _pose_positive_triple(values: Any, what: str) -> tuple[float, float, float]:
 
 
 def _pose_floor_mask(floor_mask: Any, shape: tuple[int, int]) -> tuple[np.ndarray | None, str, str]:
-    """(mask as booleans of `shape`, kind, detail).
-
-    kind is "ok", "empty" (a valid binary mask with no floor pixel in it) or
-    "invalid" (not a usable mask at all). Binary masks may be bool, 0/1 or 0/255
-    integers, or 0.0/1.0 floats; anything with other values is refused rather
-    than guessed at, so a label map is never read as a floor mask.
-    """
+    """(mask as booleans of `shape`, kind, detail)."""
     try:
         arr = np.asarray(floor_mask)
     except (TypeError, ValueError):
@@ -585,32 +462,7 @@ def assess_pose(
     floor_top_row: float | None = None,
     floor_top_estimator: str | None = None,
 ) -> PoseAssessment:
-    """Diagnose a candidate back-wall quad; never alters it, never raises on optional input.
-
-    Required inputs, malformed -> ValueError (a caller bug, not a photo problem):
-      quad        four [x, y] corners in analysed-image pixels, any order
-      dims_m      (width, length, height) in metres, all positive
-      image_size  (width, height) in pixels
-
-    Optional evidence, missing or malformed -> the rules that need it report
-    `unavailable` and say why:
-      quad_source          "camera_model" | "image_lines" | "user" | "wall_detection" |
-                           "floor_detection" | "default" - where the quad came from
-      top_edge_measured    True when the quad's top edge was measured, not derived
-                           from the typed height (only then is R5 independent for
-                           "image_lines")
-      vanishing_point      [x, y] the camera model uses
-      vp_source            "lines" | "user" | "objects" | "model" | "default"
-      hfov_deg, lens_source  horizontal field of view; "exif" (read from the photo)
-                           or "default" (assumed)
-      floor_mask           2-D array the size of the image, True/255 on floor
-      floor_top_row        robust row where the floor starts (a percentile of each
-                           column's first floor pixel, not the single highest pixel)
-      floor_top_estimator  "percentile" | "bbox"
-
-    The camera numbers come from `solve_camera` itself, so the report describes
-    exactly the camera the reconstruction would build, not a re-derivation.
-    """
+    """Diagnose a candidate back-wall quad; never alters it, never raises on optional input."""
     if not _pose_size_ok(image_size):
         raise ValueError("image_size must be two positive numbers")
     iw, ih = (float(v) for v in np.asarray(image_size, dtype=float).reshape(-1))
@@ -682,13 +534,7 @@ def _pose_size_ok(image_size: Any) -> bool:
 
 
 def _pose_overall(rules: dict[str, PoseRule]) -> str:
-    """Worst measured status; `pass` only with enough evidence; never from nothing.
-
-    Unavailable rules are not passes and are not counted as measured. `review`
-    and `warn` always win. `pass` needs OVERALL_MIN_MEASURED measured rules, at
-    least one of them floor evidence (R1 or R2); anything less is
-    `insufficient_evidence`, including no measured rule at all.
-    """
+    """Worst measured status; `pass` only with enough evidence; never from nothing."""
     measured = {k: r for k, r in rules.items() if r.status != POSE_UNAVAILABLE}
     statuses = {r.status for r in measured.values()}
     if POSE_REVIEW in statuses:
@@ -701,14 +547,7 @@ def _pose_overall(rules: dict[str, PoseRule]) -> str:
 
 
 def _pose_r1(ordered: np.ndarray, iw: int, ih: int, floor_mask: Any) -> PoseRule:
-    """Floor pixels inside the quad. Two denominators, reported separately.
-
-    primary        inside / all floor-mask pixels  (how much of the floor the quad swallows)
-    supplementary  inside / quad area clipped to the image  (how floor-like the quad is)
-    Only the primary value sets the status. Pixel counts include the quad's
-    boundary pixels (OpenCV fills edges), a bias of roughly its perimeter in
-    pixels: ~0.2 % of a frame-sized quad, a few % of a tiny one.
-    """
+    """Floor pixels inside the quad."""
     threshold = {"warn_above": R1_WARN_FRACTION, "review_above": R1_REVIEW_FRACTION,
                  "applies_to": "primary", "provisional": True}
     if floor_mask is None:
@@ -748,14 +587,7 @@ def _pose_r1(ordered: np.ndarray, iw: int, ih: int, floor_mask: Any) -> PoseRule
 
 def _pose_r2(y_bottom: float, ih: float, floor_top_row: Any, estimator: Any,
              lowest_corner_row: float, base_tilt_px: float) -> PoseRule:
-    """Quad base row against a robust floor-top row, as a share of the image height.
-
-    "Base row" here is the MEAN of the two bottom corners' rows: the wall's base
-    line as the camera model (`solve_camera`) sees it. R3 instead looks at the
-    LOWEST bottom corner, because a clamp acts on a corner. For a level base the
-    two agree; for a tilted base R2 reports the lowest corner and the tilt too,
-    but still rates the mean, since that is the row the reconstruction uses.
-    """
+    """Quad base row against a robust floor-top row, as a share of the image height."""
     threshold = {"warn_above_pct": R2_WARN_PCT, "review_above_pct": R2_REVIEW_PCT,
                  "provisional": True, "base_row_is": "mean of the two bottom corners"}
     if floor_top_row is None:
@@ -802,16 +634,7 @@ def _pose_r3_checks(ordered: np.ndarray, iw: float, ih: float, branch: str) -> l
 
 
 def _pose_r3(ordered: np.ndarray, iw: float, ih: float, source: str | None) -> PoseRule:
-    """Did the quad end up exactly on a limit `suggest_quad` clamps to?
-
-    Which limits apply depends on the branch that made the quad, which the
-    quad's source tells: "camera_model" is the model branch; "wall_detection",
-    "floor_detection" and "default" are the fallback branch. A quad of unknown
-    origin is tested against both sets (and can only warn). A quad that
-    `suggest_quad` did not make ("image_lines", "user") has no clamp to hit, so
-    the rule does not apply. The lowest bottom corner and highest top corner are
-    tested, because a clamp acts on a corner (R2 uses the mean of the bottom pair).
-    """
+    """Did the quad end up exactly on a limit `suggest_quad` clamps to?"""
     if source in ("image_lines", "user"):
         return _pose_unavailable(
             "The clamps belong to suggest_quad; this quad did not come from it.",
@@ -996,13 +819,7 @@ def texture_size(along_m: float, up_m: float) -> tuple[int, int]:
 
 
 def surface_points(surface: str, camera: RoomCamera, cols: int, rows: int):
-    """Room coordinates of every texel centre, as (X, Y, Z) arrays (rows, cols).
-
-    Texture layout, which the frontend's UVs follow:
-      back            columns +x,           rows top (y=H) -> bottom (y=0)
-      left / right    columns +z (back->front), rows top -> bottom
-      floor / ceiling columns +x,           rows back (z=0) -> front (z=L)
-    """
+    """Room coordinates of every texel centre, as (X, Y, Z) arrays (rows, cols)."""
     W, L, H = camera.width, camera.length, camera.height
     a = (np.arange(cols) + 0.5) / cols
     b = (np.arange(rows) + 0.5) / rows
@@ -1030,15 +847,7 @@ def warp_surface(
     image_bgr: np.ndarray, camera: RoomCamera, surface: str,
     visible: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Rectified texture for one surface, plus a mask of texels the photo shows.
-
-    `visible` (optional, image-sized booleans) restricts the texels to photo
-    pixels that may belong to this surface: for the floor, the free-floor mask
-    (no people, no furniture, no wall); for a wall, everything that is not
-    floor. A texel whose photo pixel is excluded is "not shown", exactly like one
-    outside the frame, so it is filled or flattened rather than painted with an
-    object.
-    """
+    """Rectified texture for one surface, plus a mask of texels the photo shows."""
     ih, iw = image_bgr.shape[:2]
     cols, rows = texture_size(*surface_size_m(surface, camera))
     X, Y, Z = surface_points(surface, camera, cols, rows)
@@ -1067,13 +876,7 @@ def bgr_to_hex(bgr: Sequence[float]) -> str:
 # ── Floor grid, zones, openings ─────────────────────────────────────────────
 
 def floor_free_grid(free_mask: np.ndarray, camera: RoomCamera) -> np.ndarray:
-    """Top-down boolean grid over the room's floor (rows = z, cols = x).
-
-    A cell is free only when the photo shows it and the mask calls it free:
-    floor hidden behind furniture is not known to be empty, so it is not
-    offered as a zone. (Floor below the frame is handled separately, see
-    `below_frame_grid`.)
-    """
+    """Top-down boolean grid over the room's floor (rows = z, cols = x)."""
     cols = max(1, int(round(camera.width / CELL_M)))
     rows = max(1, int(round(camera.length / CELL_M)))
     xs = (np.arange(cols) + 0.5) * CELL_M
@@ -1086,11 +889,6 @@ def floor_free_grid(free_mask: np.ndarray, camera: RoomCamera) -> np.ndarray:
     ui, vi = u[valid].astype(np.int32), v[valid].astype(np.int32)
     strict = free_mask > 127
     free[valid] = strict[vi, ui]
-    # Where floor meets wall, the mask's edge is a pixel or two short of the
-    # junction, and far away one pixel is tens of centimetres of floor: a
-    # 270-px photo lost a 40 cm strip along every wall, so no bed could back
-    # onto one. Near the walls only, a cell within MASK_EDGE_PX of free floor
-    # counts as free. Mid-room (around furniture) the strict test stays.
     k = 2 * MASK_EDGE_PX + 1
     near_free = cv2.dilate(strict.astype(np.uint8), np.ones((k, k), np.uint8)) > 0
     wall_band = ((X < WALL_BAND_M) | (X > camera.width - WALL_BAND_M) | (Z < WALL_BAND_M))
@@ -1101,16 +899,7 @@ def floor_free_grid(free_mask: np.ndarray, camera: RoomCamera) -> np.ndarray:
 
 
 def below_frame_grid(camera: RoomCamera, image_size: tuple[int, int]) -> np.ndarray:
-    """Floor cells the photo does not show because they lie below its bottom edge.
-
-    That is the floor between the photographer and the bottom of the frame —
-    where they were standing. Unlike floor hidden behind furniture it is
-    normally open walking space, so it is offered as an *assumed* zone,
-    labelled as such, rather than silently dropped: in a typical room photo
-    it is most of the floor, and leaving it out left nowhere big enough for a
-    bed. Cells merely off the left or right edge are not included — those
-    are beside the view, not behind the camera, and could hold anything.
-    """
+    """Floor cells the photo does not show because they lie below its bottom edge."""
     iw, ih = image_size
     cols = max(1, int(round(camera.width / CELL_M)))
     rows = max(1, int(round(camera.length / CELL_M)))
@@ -1145,13 +934,7 @@ def zones_from_grid(
     openings: list[dict] | None = None,
     assumed: np.ndarray | None = None,
 ) -> list[dict]:
-    """Free floor grid -> zone dicts in metres, largest first (Z1, Z2, ...).
-
-    Zones the photo shows come first (`source: "auto"`). Then, when an
-    `assumed` grid is given (floor below the frame, see `below_frame_grid`),
-    its rectangles follow with `source: "assumed"`, kept clear of the seen
-    zones by the usual gap.
-    """
+    """Free floor grid -> zone dicts in metres, largest first (Z1, Z2, ...)."""
     openings = openings or []
     room = (camera.width, camera.length, camera.height)
     gap = int(round(ZONE_GAP_M / CELL_M))
@@ -1188,11 +971,7 @@ def zones_from_grid(
 
 
 def zone_confidence(camera: RoomCamera, x: float, z: float, w: float, d: float) -> float:
-    """0..1 from how many photo pixels support each square metre of the zone.
-
-    A log scale between ZONE_EVIDENCE_LOW and _HIGH, so halving the distance
-    to the camera raises confidence by a steady step rather than saturating.
-    """
+    """0..1 from how many photo pixels support each square metre of the zone."""
     xs = np.array([x, x + w, x + w, x])
     zs = np.array([z, z, z + d, z + d])
     u, v, valid = camera.project(xs, np.zeros(4), zs)
@@ -1284,10 +1063,6 @@ def _box_to_opening(kind: str, box: dict, camera: RoomCamera, image_w: float | N
     if kind == "door":
         y0 = 0.0          # doors stand on the floor whatever the box says
     if kind == "window" and wall in ("left", "right") and image_w:
-        # A side-wall window cut off by the photo's edge goes on past it,
-        # towards the camera, by an amount the photo cannot show: it is
-        # taken to run to the end of the wall, so nothing is placed where
-        # the rest of it may be.
         cut = (wall == "left" and x <= FRAME_EDGE_PX) or (wall == "right" and x + w >= float(image_w) - FRAME_EDGE_PX)
         if cut:
             a1 = along_max
@@ -1298,11 +1073,7 @@ def _box_to_opening(kind: str, box: dict, camera: RoomCamera, image_w: float | N
 
 
 def aruco_cross_check(meta: dict, camera: RoomCamera) -> dict:
-    """Compare the marker's measured size on the floor with its printed size.
-
-    The shopper's dimensions are never overridden; the mismatch is reported so
-    a wrong number (or badly placed corners) is visible.
-    """
+    """Compare the marker's measured size on the floor with its printed size."""
     corners = meta.get("marker_corners")
     size_cm = float(meta.get("marker_size_cm") or 0)
     if not corners or size_cm <= 0:
@@ -1331,14 +1102,7 @@ OBJECT_TEXTURE_PAD_PX: Final[int] = 5
 
 def _object_footprint(camera: RoomCamera, row: float, x0_px: float, x1_px: float,
                       depth_m: float, extra_front_m: float = 0.0) -> dict[str, float] | None:
-    """Floor rectangle of an object whose front-bottom edge is at image row `row`.
-
-    The row fixes how far the front edge is (a floor point), and the box's
-    left and right edges fix the width there. The depth is NOT measured — one
-    photo cannot show how far back an object goes — so it is the type's
-    typical depth, cut off at the far wall. Returns None when the row lies
-    above the horizon or the front edge falls at or behind the far wall.
-    """
+    """Floor rectangle of an object whose front-bottom edge is at image row `row`."""
     dv = row - camera.vpy
     if dv <= 1e-6:
         return None
@@ -1358,16 +1122,7 @@ def _object_footprint(camera: RoomCamera, row: float, x0_px: float, x1_px: float
 
 
 def place_objects(objects: list[dict], camera: RoomCamera) -> list[dict]:
-    """Saved image-space objects -> room-space objects (metres) for the viewer and the layout.
-
-    Every returned object keeps its image-space evidence and says how its
-    numbers were obtained. The front edge and width come from the photo and
-    the room size the shopper typed; the depth and, when the base is hidden,
-    the height are typical values — so every footprint is marked estimated,
-    and an object whose position cannot be worked out is kept but never
-    blocks anything. Only a `physical` object blocks (`blocks`); pictures,
-    elevated and uncertain objects are reported, not obstacles.
-    """
+    """Saved image-space objects -> room-space objects (metres) for the viewer and the layout."""
     room_h = float(camera.height)
     out: list[dict] = []
     foot: dict[str, dict[str, float]] = {}
@@ -1466,11 +1221,7 @@ def place_objects(objects: list[dict], camera: RoomCamera) -> list[dict]:
 
 
 def obstacle_grid(objects: list[dict], camera: RoomCamera) -> np.ndarray:
-    """Floor cells an existing object (plus its walking clearance) occupies.
-
-    Same grid as `floor_free_grid` (rows = z, cols = x). Only objects that
-    block count; the clearance is a separate band around the footprint.
-    """
+    """Floor cells an existing object (plus its walking clearance) occupies."""
     cols = max(1, int(round(camera.width / CELL_M)))
     rows = max(1, int(round(camera.length / CELL_M)))
     grid = np.zeros((rows, cols), dtype=bool)
@@ -1523,9 +1274,6 @@ class CornerSuggestion:
     #: Empty zones the scan found, in analysed-image pixels.
     zones: list[dict] = field(default_factory=list)
     detections: dict[str, int] = field(default_factory=dict)
-    #: Overall verdict of `assess_pose` on the candidate that was examined, or
-    #: None when it could not be (no room size yet). "insufficient_evidence"
-    #: means the photo gave too little to confirm the corners either way.
     pose_status: str | None = None
     #: True when no candidate agreed with the visible floor: the corners are only
     #: a draft to drag onto the real wall, and the room should not be built as is.
@@ -1593,15 +1341,7 @@ class Room3DResult:
 # ── Candidate checks ────────────────────────────────────────────────────────
 
 def geometry_blockers(assessment: PoseAssessment | None) -> list[tuple[str, str]]:
-    """(rule, plain-language reason) for every finding that makes a candidate wall untrustworthy.
-
-    Only evidence about the wall itself blocks a candidate: floor the photo
-    shows lying inside it (R1, R2), a quad that had to be cut by a clamp (R3),
-    or a camera outside the side walls (R6). A camera far from the front wall
-    (R4), the camera height (R7) and an assumed lens (R8) are reported but do
-    not block, because the shopper's room length and the lens are uncertain
-    inputs, not evidence against the wall. Without an assessment nothing blocks.
-    """
+    """(rule, plain-language reason) for every finding that makes a candidate wall untrustworthy."""
     if assessment is None:
         return []
     r = assessment.rules
@@ -1625,12 +1365,7 @@ def geometry_blockers(assessment: PoseAssessment | None) -> list[tuple[str, str]
 
 def draft_quad(meta: dict, image_size: tuple[int, int],
                free_mask: np.ndarray | None = None) -> list[tuple[float, float]]:
-    """A modest starting rectangle for the shopper to drag, when nothing better is known.
-
-    Centred, inside the photo, with its base at the floor the photo shows. Its
-    width and height are NOT measured: it is a handle, labelled "default", and
-    the room is not built from it until the shopper confirms the corners.
-    """
+    """A modest starting rectangle for the shopper to drag, when nothing better is known."""
     iw, ih = image_size
     floor = meta.get("floor") or None
     rows = [v for v in (floor_line_from_mask(free_mask), float(floor["y"]) if floor else None)
@@ -1660,18 +1395,7 @@ class Room3DService:
         height_m: float | None = None,
         length_m: float | None = None,
     ) -> CornerSuggestion:
-        """Pre-filled back-wall corners for the corner picker.
-
-        Candidates, best evidence first: the photo's own lines, then the camera
-        model (with the room's size), then features of the scan. Each is checked
-        with `assess_pose` against the floor the photo shows: a candidate whose
-        wall reaches down over visible floor, or that had to be clamped to fit,
-        is not a wall the photo contains and is passed over. If none survives,
-        the result is a modest draft flagged `needs_review`: the shopper is
-        asked to drag the dots, and the room is not built from a guess. Without
-        a room size there is nothing to check and the first candidate is
-        returned as before.
-        """
+        """Pre-filled back-wall corners for the corner picker."""
         original = self._original_path(upload_id)
         image = self._load_analysed(original)
         ih, iw = image.shape[:2]
@@ -1699,10 +1423,6 @@ class Room3DService:
                 lens_source=meta.get("lens_source"),
             )
 
-        # The photo's own lines first: the far wall's base, its corners and
-        # the vanishing point the room's edges run to. Only when the photo
-        # does not show them clearly (furniture, open plan, a corner view)
-        # do the camera-model and feature guesses below take over.
         found = detect_back_wall(image, (width_m, length_m or width_m, height_m)
                                  if width_m and height_m else None)
         if found is not None:
@@ -1718,9 +1438,6 @@ class Room3DService:
         quad = np.asarray(corners, dtype=float)
         vp = model_vp or default_vanishing_point(quad, None)
         if room_m is not None and model_vp is None:
-            # No horizon measured from the photo's own lines: eye height is a
-            # far better guess than a share of the wall once the wall's real
-            # height is known.
             px_per_m = (quad[1][0] - quad[0][0]) / width_m
             bottom = quad[2][1]
             vp = (vp[0], max(bottom - EYE_HEIGHT_M * px_per_m, quad[0][1] + 1.0))
@@ -1737,11 +1454,7 @@ class Room3DService:
         return make(corners, vp, source, CORNER_CONFIDENCE[source], assessment)
 
     def _assess(self, quad, vp, source, vp_source, meta, free_mask, size, room_m, top_edge_measured=None):
-        """`assess_pose` against the scan's own floor evidence, or None if it cannot run.
-
-        Diagnostics must never break a suggestion: an unusable room size or
-        quad (a ValueError from the required inputs) just means "not assessed".
-        """
+        """`assess_pose` against the scan's own floor evidence, or None if it cannot run."""
         if room_m is None:
             return None
         floor_top = floor_line_from_mask(free_mask)
@@ -1766,16 +1479,7 @@ class Room3DService:
         vanishing_point: Sequence[float] | None = None,
         corner_source: str | None = None,
     ) -> Room3DResult:
-        """Build the textured room from the corners and sizes given, exactly as given.
-
-        The shopper's sizes and corners are never changed to make them fit, and
-        the camera is solved from them as before. What is new is an honest
-        report (`geometry`, `warnings`): the corners are checked against the
-        floor the photo shows, and a far wall that does not match one is a
-        plain colour instead of a photograph of the floor and the people.
-        `corner_source` says where the corners came from ("user" once the
-        shopper has moved them); the shopper's own corners only ever warn.
-        """
+        """Build the textured room from the corners and sizes given, exactly as given."""
         validate_dimensions(width_m, length_m, height_m)
         original = self._original_path(upload_id)
         image = self._load_analysed(original)
@@ -1989,21 +1693,7 @@ class Room3DService:
         free_mask: np.ndarray | None = None, wall_from_photo: bool = True,
         object_codes: np.ndarray | None = None,
     ) -> tuple[dict[str, Any], dict[str, float], dict[str, str]]:
-        """Write the five textures; returns (urls, coverage, how each was made).
-
-        Each surface is either "photo" (what the photo shows, with the rest
-        filled) or "fallback" (one plain colour). A surface is a photo only if
-        it shows at least `MIN_OWN_COVERAGE` of itself, so a thin strip is never
-        stretched across a room. With a free-floor mask the floor takes only
-        free-floor pixels and the walls take only non-floor ones: people,
-        furniture and wall-coloured leaks never become floor. The far wall is
-        a fallback when `wall_from_photo` is False (its corners do not match a
-        wall the photo shows). With an object map, pixels of real objects standing in front of
-        a wall (furniture, plants, hanging lamps) are left out of every wall and
-        the ceiling and filled from the wall around them, so a sofa is never
-        painted onto a wall; pictures and uncertain detections stay. The photo
-        itself is never changed.
-        """
+        """Write the five textures; returns (urls, coverage, how each was made)."""
         floor_only = free_mask > 127 if free_mask is not None and free_mask.shape == image.shape[:2] else None
         not_floor = None
         if floor_only is not None:
@@ -2018,9 +1708,6 @@ class Room3DService:
                    "right": not_floor, "ceiling": not_floor}
         warped = {s: warp_surface(image, camera, s, visible[s]) for s in SURFACES}
 
-        # One plain colour for every wall the photo does not show, taken from
-        # the walls it does — the median, so a window or picture does not
-        # tint it. A far wall that is not trusted does not vote.
         trusted = ("back", "left", "right") if wall_from_photo else ("left", "right")
         wall_pixels = [warped[s][0][warped[s][1]] for s in trusted]
         wall_pixels = [p for p in wall_pixels if len(p)]
@@ -2051,10 +1738,6 @@ class Room3DService:
         return textures, coverage, surfaces
 
 
-#: A surface needs this much of itself in the photo before its own colours
-#: are used for the unseen part; below it the walls' shared colour is used.
-#: The same share the warnings use (`LOW_COVERAGE`): one policy, so a surface
-#: reported as "shown as a plain colour" really is one.
 MIN_OWN_COVERAGE: Final[float] = LOW_COVERAGE
 #: Floor colour when the photo shows no free floor to sample: a neutral grey,
 #: not the wall's colour (a white floor would look like a missing one).
@@ -2071,16 +1754,7 @@ FILL_COLOUR_TOL: Final[float] = 28.0
 
 def fill_unseen(texture: np.ndarray, valid: np.ndarray, surface: str,
                 fallback: np.ndarray) -> None:
-    """Fill the texels the photo does not show, in place, without inventing content.
-
-    Each unseen texel takes the median colour of what the photo shows of the
-    same surface along the direction that stays constant as you walk toward
-    the camera: a wall row (same height), or a floor/ceiling column (same
-    distance from the left wall). Baseboards, wall shading and plank tones
-    therefore carry on, but no object — a window, a picture, a rug — is ever
-    copied into floor or wall the photo did not show. A surface the photo
-    barely shows takes the shared wall colour. The seam is feathered.
-    """
+    """Fill the texels the photo does not show, in place, without inventing content."""
     if valid.all():
         return
     seen = valid
@@ -2094,9 +1768,6 @@ def fill_unseen(texture: np.ndarray, valid: np.ndarray, surface: str,
         # a window, picture or rug never tints the fill beside it.
         typical = valid & (np.abs(texture.astype(np.float32) - overall).max(axis=2) <= FILL_COLOUR_TOL)
         if surface in ("floor", "ceiling"):
-            # One colour for the whole unseen part. A per-column profile painted
-            # vertical streaks wherever a column's few seen texels differed (a
-            # rug edge, a shadow), and it stretched a thin strip across the room.
             fill[:] = np.median(texture[typical], axis=0) if typical.any() else overall
         else:
             # Walls: profile per row (height), so baseboards and shading carry on.
@@ -2172,13 +1843,7 @@ def corner_source(meta: dict, image_size: tuple[int, int],
 
 
 def floor_line_from_mask(free_mask: np.ndarray | None) -> float | None:
-    """Row where the visible floor ends in the middle of the photo, or None.
-
-    For each column in the central 70 % the first floor pixel from the top
-    marks how far the floor reaches. Furniture standing on the floor pushes
-    that row down (it hides the floor behind it), so a low percentile is
-    taken: the open columns, where the floor runs right up to the far wall.
-    """
+    """Row where the visible floor ends in the middle of the photo, or None."""
     if free_mask is None or free_mask.size == 0:
         return None
     h, w = free_mask.shape[:2]
@@ -2196,22 +1861,7 @@ def suggest_quad(
     room_m: tuple[float, float, float] | None = None,
     free_mask: np.ndarray | None = None,
 ) -> tuple[list[tuple[float, float]], tuple[float, float] | None]:
-    """Back-wall corners (TL, TR, BR, BL) and vanishing point guessed from the scan.
-
-    With the room's (width, length, height) and a believable horizon, the
-    guess comes from the camera model rather than from image features: a room
-    photo is nearly always taken from the doorway end at about chest height
-    (`PHONE_HEIGHT_M`), so the far wall stands about one room-length away and
-    the lens says exactly where its base line falls and how wide it looks:
-
-        base row  = horizon + f * camera_height / length
-        width px  = f * width / length
-
-    Image features alone proved unreliable: furniture along the far wall
-    hides where the floor ends, and wall boxes often cover only part of the
-    wall. They are the fallback, used when no horizon could be measured.
-    The vanishing point is returned when the model fixed it, else None.
-    """
+    """Back-wall corners (TL, TR, BR, BL) and vanishing point guessed from the scan."""
     iw, ih = image_size
     floor = meta.get("floor") or None
     walls = meta.get("walls") or []

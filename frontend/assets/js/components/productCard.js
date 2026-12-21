@@ -6,12 +6,7 @@ import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
 import { initModel3dButtons } from "./model3dViewer.js";
 import { trackClick } from "../utils/track.js";
 
-/**
- * Plain-language reasons for a recommendation, from the recommender's own
- * per-signal scores (`match_reasons`, each 0..1). Only strong signals are
- * named, and nothing is shown when the scores are absent — a card never
- * claims a reason the model did not produce.
- */
+/** Plain-language reasons for a recommendation, from the recommender's own per-signal scores (`match_reasons`, each 0..1). */
 const REASON_LABELS = {
   style: "Matches your room's style",
   colour: "Suits your colours",
@@ -32,13 +27,6 @@ function reasonChips(reasons) {
   return `<p class="product-card__reason">${strong.map(([key]) => `<span>${REASON_LABELS[key]}</span>`).join("")}</p>`;
 }
 
-/**
- * @param {object} p      product (catalogue row or recommendation)
- * @param {object} opts
- * @param {"root"|"pages"} [opts.depth]  where the page sits, for relative URLs
- * @param {boolean} [opts.showBadge]     category badge over the image
- * @param {boolean} [opts.showReasons]   recommendation reasons, when p.match_reasons exists
- */
 export function productCard(p, opts = {}) {
   const depth = opts.depth === "root" ? "" : "../";
   // Where does the detail page live relative to the page this card is rendered on?
@@ -47,16 +35,10 @@ export function productCard(p, opts = {}) {
     `product-detail.html?id=${encodeURIComponent(p.id)}`;
   const price = `Rs. ${Number(p.price).toLocaleString("en-PK")}`;
   const inCart = cart.has(p.id);
-  // Stock is real: orders decrement it. A card for something with none left
-  // says so and cannot be added, rather than letting the shopper discover it
-  // at checkout.
   const stock = Number(p.stock ?? 0);
   const soldOut = stock <= 0;
   const lastFew = !soldOut && stock <= 3;
   const imgSrc = `${depth}${p.image_url.replace("./", "")}`;
-  // Drawn inline rather than pointing at a file: the previous fallback was a
-  // catalog photo, which went missing with the rest of them when the catalog
-  // became 3D models, leaving a broken image behind a broken image.
   const fallback = PLACEHOLDER_IMG;
   const safeProduct = encodeURIComponent(
     JSON.stringify({ ...p, image_url: imgSrc }),
@@ -101,7 +83,7 @@ export function productCard(p, opts = {}) {
               ? `<p class="product-card__dims">${Number(p.width_cm)} × ${Number(p.depth_cm)} × ${Number(p.height_cm || 0)} cm</p>`
               : ""
           }
-          <p class="product-card__price">${price}</p>
+          <p class="product-card__price" data-offer-price="${e(p.id)}">${price}</p>
           ${opts.showReasons ? reasonChips(p.match_reasons) : ""}
         </div>
       </a>
@@ -130,13 +112,7 @@ export function productCard(p, opts = {}) {
     </article>`;
 }
 
-/**
- * Activate the interactive parts of rendered product cards.
- *
- * Named for the cart because that was all it did; it now also wires the
- * "View in 3D" control. Kept under one name so every grid that renders cards
- * gets both from the single call it already makes.
- */
+/** Activate the interactive parts of rendered product cards. */
 export function initCartButtons(root = document) {
   // Hearts: one shared listener for the whole page (see favorites.js).
   initFavoriteButtons((msg, kind) => (kind === "error" ? toastError(msg) : toastSuccess(msg)));

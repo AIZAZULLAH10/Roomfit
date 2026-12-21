@@ -1,18 +1,4 @@
-"""
-Room elements read straight from the SegFormer label map.
-
-The classical analyser guessed windows from "bright rectangles", doors from
-edge shapes, and walls from "plain areas". ADE20K is labelled for exactly
-these things — `windowpane`, `door`, `wall`, `floor`, `wardrobe`, `bookcase` —
-and the scene parser was already running on every scan, but its answer was
-only used to measure the floor. This module turns the same label map into the
-elements the overlay and the measurements both use.
-
-Pure functions over arrays: no model, no I/O, so every rule here is unit
-tested on synthetic label maps. Nothing raises; a missing or unusable parse
-yields `SemanticElements(usable=False)` and the caller keeps the classical
-detectors, which is what ran before.
-"""
+"""Room elements read straight from the SegFormer label map."""
 
 from __future__ import annotations
 
@@ -39,16 +25,9 @@ MIN_REGION_CONFIDENCE: Final[float] = 0.45
 #: is a sliver at the picture's edge, not a floor the shopper photographed.
 MIN_FLOOR_FRACTION: Final[float] = 0.06
 
-#: A door must stand on the floor: at least this share of its width has floor
-#: within `DOOR_FLOOR_BAND` of its bottom edge. A door-shaped patch floating
-#: above the floor is panelling or a cabinet front, not a door.
 DOOR_FLOOR_BAND: Final[float] = 0.06
 DOOR_MIN_FLOOR_CONTACT: Final[float] = 0.30
 
-#: A "window" that is tall, narrow and reaches the floor is a glass or French
-#: door (or a floor-length window): either way something to keep clear in
-#: front of, so it is reported as a door. The looser band allows for skirting
-#: and the floor-mask's ragged top edge.
 GLASS_DOOR_FLOOR_BAND: Final[float] = 0.15
 GLASS_DOOR_MIN_FLOOR_CONTACT: Final[float] = 0.50
 GLASS_DOOR_MIN_ASPECT: Final[float] = 2.0
@@ -83,9 +62,6 @@ WINDOW_BRIDGE_FRACTION: Final[float] = 0.012
 #: A door's box is at least this much taller than wide, unless it is a large
 #: opening (double or sliding door), which only needs to be tall in the frame.
 DOOR_MIN_ASPECT: Final[float] = 1.5
-#: A door that is not tall enough to count as a wide opening (below) must still
-#: be this share of the frame's height: a 1.27:1, 17 %-high "door" at the frame's
-#: edge was wall panelling in an empty room, labelled a door at 46 % confidence.
 DOOR_MIN_HEIGHT_FRACTION: Final[float] = 0.20
 DOOR_WIDE_MIN_HEIGHT_FRACTION: Final[float] = 0.30
 
@@ -192,13 +168,7 @@ def _regions(
 
 
 def fill_floor_holes(floor: np.ndarray, furniture: np.ndarray) -> np.ndarray:
-    """Close small enclosed holes in the floor that are not furniture.
-
-    A hole is filled only when it is surrounded by floor (does not reach the
-    frame's edge), is small, and under a fifth furniture — so the footprint of
-    a table or sofa is never filled in, only reflections and mislabelled
-    patches on an empty floor.
-    """
+    """Close small enclosed holes in the floor that are not furniture."""
     inverse = (floor == 0).astype(np.uint8)
     count, labels, stats, _ = cv2.connectedComponentsWithStats(inverse, connectivity=4)
     height, width = floor.shape[:2]
@@ -253,11 +223,7 @@ def _apply_opening_rules(elements: SemanticElements, frame_h: int) -> None:
 
 
 def _door_shaped(box: ElementBox, frame_h: int) -> bool:
-    """A believable door: tall enough to be a wide opening, or tall and narrow enough.
-
-    Anything shorter than a fifth of the frame, or not clearly taller than it is
-    wide, is a panel, a cabinet front or a patch of wall the model misread.
-    """
+    """A believable door: tall enough to be a wide opening, or tall and narrow enough."""
     if box.w <= 0:
         return False
     if box.h >= DOOR_WIDE_MIN_HEIGHT_FRACTION * frame_h:
@@ -270,12 +236,7 @@ def extract_elements(
     id2label: dict[int, str] | None,
     confidence: np.ndarray | None = None,
 ) -> SemanticElements:
-    """Floor, walls, windows, doors and furniture from one label map.
-
-    `confidence` is the model's per-pixel probability for the label it chose,
-    same shape as `segmentation`. Without it every region counts as confident,
-    which is how older callers (and tests) get the label-only behaviour.
-    """
+    """Floor, walls, windows, doors and furniture from one label map."""
     try:
         if segmentation is None or segmentation.ndim != 2:
             return SemanticElements(usable=False, reason="no_segmentation")
@@ -391,13 +352,7 @@ def merge_furniture(
     items: list[ElementBox],
     yolo: list[tuple[str, tuple[int, int, int, int]]],
 ) -> list[dict]:
-    """One list of existing furniture from both detectors.
-
-    Each entry: label, x, y, w, h, source. YOLO's name wins when both found the
-    object (COCO names are the finer ones it knows: "Couch"); a region only the
-    segmentation saw — a wardrobe, a bookcase, a rug-side table — is added under
-    ADE20K's name instead of being lost. Nothing is dropped.
-    """
+    """One list of existing furniture from both detectors."""
     merged: list[dict] = []
     used: set[int] = set()
     for label, box in yolo:

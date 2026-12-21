@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Scan Your Room — RoomFit</title>
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=34" />
     <link rel="stylesheet" href="../assets/css/room3d.css?v=6" />
     <link rel="stylesheet" href="../assets/css/zone-recs.css?v=2" />
     <link rel="stylesheet" href="../assets/css/scanner.css?v=57" />
@@ -239,9 +239,6 @@
             aria-live="polite"
           ></div>
 
-          <!-- "Furniture placed in your photo" (#staged-section) was removed: the
-           3D room below shows the same furniture. To bring it back, see
-           "documents/guidance_notes/understand the project/ROOM_3D_LAYOUT.md", section 3.7. -->
 
           <!-- The scanned room in 3D with the recommendations in its empty
            spaces (components/scanRoom3d.js). Filled after each scan. -->
@@ -277,7 +274,7 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "../assets/js/components/navbar.js";
+      } from "../assets/js/components/navbar.js?v=2";
       import { initTheme } from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
       import { initScannerPage } from "../assets/js/pages/scannerPage.js?v=63";

@@ -1,16 +1,4 @@
-"""
-scan_progress.py — which step of a room scan is running, for the scanner's
-progress bar.
-
-The browser makes up an id for each scan and sends it with the upload as
-``progress_id``; ``ImageProcessor.process`` reports each real pipeline step
-through a callback, and ``GET /api/upload/progress/{id}`` reads it back. No
-percentage is invented here: the stages are the pipeline's own steps, in the
-order it runs them.
-
-In memory only (one process, the demo setup); entries expire after
-``TTL_SECONDS`` and the store never holds more than ``MAX_ENTRIES``.
-"""
+"""scan_progress.py — which step of a room scan is running, for the scanner's progress bar."""
 
 from __future__ import annotations
 

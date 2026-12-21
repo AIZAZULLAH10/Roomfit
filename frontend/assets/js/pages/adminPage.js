@@ -1,15 +1,4 @@
-/**
- * Admin dashboard — order confirmation and fulfilment.
- *
- * Two screens in one page: a sign-in, and the orders table. Which one shows
- * is decided by whether a token exists, and by the `admin:signed-out` event
- * the API client fires when the server rejects one — so an expired session
- * returns here rather than leaving a dead table on screen.
- *
- * The status buttons are built from each order's own `next_statuses`, which
- * the server computes. The UI therefore cannot offer a transition the
- * backend would refuse, and adding a status later needs no change here.
- */
+/** Admin dashboard — order confirmation and fulfilment. */
 
 import {
   login,
@@ -26,6 +15,7 @@ import {
   renderAnalytics,
   renderReviews,
 } from "./adminCatalogue.js?v=2";
+import { renderDiscounts } from "./adminDiscounts.js?v=1";
 
 const PAY_LABEL = {
   cod: "Cash on Delivery",
@@ -92,6 +82,7 @@ export function initAdminPage(rootId = "admin-root") {
   const TABS = [
     { id: "orders", label: "Orders" },
     { id: "catalogue", label: "Catalogue" },
+    { id: "discounts", label: "Discounts" },
     { id: "reviews", label: "Reviews" },
     { id: "insights", label: "Insights" },
   ];
@@ -138,6 +129,8 @@ export function initAdminPage(rootId = "admin-root") {
           stats = null;
         },
       });
+    } else if (tab === "discounts") {
+      renderDiscounts(panel);
     } else if (tab === "reviews") {
       renderReviews(panel);
     } else if (tab === "insights") {

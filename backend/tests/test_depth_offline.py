@@ -1,12 +1,4 @@
-"""
-The depth step must never wait on a prompt, a download or the network.
-
-The first version called torch.hub.load straight from the scan. MiDaS's own
-constructor loads a second repository; when that was not on disk torch asked
-"do you trust this repository?" on the console and waited for a keypress, so a
-scan sat at "recommending" for as long as nobody answered. These tests build
-throw-away torch.hub directories — nothing here downloads anything.
-"""
+"""The depth step must never wait on a prompt, a download or the network."""
 
 import builtins
 import logging

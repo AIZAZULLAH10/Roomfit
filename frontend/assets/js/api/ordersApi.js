@@ -1,4 +1,4 @@
-import { ROUTES } from "../../../config.js";
+import { ROUTES } from "../../../config.js?v=3";
 import { apiFetch } from "./apiClient.js?v=2";
 
 export async function fetchPaymentInfo() {
@@ -12,7 +12,7 @@ export async function placeOrder({
   address,
   paymentMethod,
   items,
-  discountCode = null,
+  expectedTotal = null,
 }) {
   return apiFetch(ROUTES.orders, {
     method: "POST",
@@ -23,8 +23,9 @@ export async function placeOrder({
       customer_phone: phone,
       shipping_address: address,
       payment_method: paymentMethod,
-      // Only the code. The server prices the cart and applies the coupon itself.
-      ...(discountCode ? { discount_code: discountCode } : {}),
+      // Not a price: the server works the total out itself and refuses the
+      // order if it is not the one that was shown.
+      ...(expectedTotal != null ? { expected_total: expectedTotal } : {}),
       items: items.map((i) => ({
         product_id: i.id,
         quantity: i.quantity || 1,
@@ -33,12 +34,7 @@ export async function placeOrder({
   });
 }
 
-/**
- * A Safepay checkout link for an order already placed. The backend reads the
- * amount from the order and creates the payment; nothing is sent from here.
- * Resolves to {checkout_url, payment_status, total_amount} (no link when the
- * order is already paid).
- */
+/** A Safepay checkout link for an order already placed. */
 export async function startSafepay(orderId, phone) {
   return apiFetch(ROUTES.safepayStart(orderId), {
     method: "POST",
@@ -58,11 +54,7 @@ export async function fetchSafepayStatus(orderId, phone) {
   });
 }
 
-/**
- * Remember, for this browser tab only, the phone an order was placed or
- * looked up with, so "Pay now" on the next page does not ask again. Never put
- * in a URL. Storage can be blocked, so every access is guarded.
- */
+/** Remember, for this browser tab only, the phone an order was placed or looked up with. */
 const PHONE_KEY = (orderId) => `srm_order_phone_${orderId}`;
 export function rememberOrderPhone(orderId, phone) {
   try {
@@ -93,13 +85,12 @@ export async function fetchReceipt(orderId, phone) {
   });
 }
 
-/** What a coupon code would do to this cart, worked out by the server. */
-export async function previewCoupon(code, items) {
-  return apiFetch(ROUTES.couponPreview, {
+/** What this cart costs right now, discounts included, priced by the server. */
+export async function quoteCart(items) {
+  return apiFetch(ROUTES.discountQuote, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      code,
       items: items.map((i) => ({ product_id: Number(i.id), quantity: Number(i.quantity) || 1 })),
     }),
   });

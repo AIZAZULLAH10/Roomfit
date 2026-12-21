@@ -201,9 +201,7 @@
   margin-top: 0.6rem;
 }
 
-/* ── Stepper ────────────────────────────────────────
-   Four steps, so a problem is found next to the field that caused it
-   rather than all at once at the end. */
+/* ── Stepper ──────────────────────────────────────── Four steps. */
 .steps {
   display: flex;
   flex-wrap: wrap;
@@ -564,13 +562,6 @@
   border-color: transparent;
 }
 
-/* ── Coupon (UC-12) ─────────────────────────────────── */
-.checkout-coupon { margin-top: 1.25rem; }
-.checkout-coupon label { display: block; margin-bottom: 0.35rem; font-weight: 600; }
-.checkout-coupon__row { display: flex; gap: 0.5rem; }
-.checkout-coupon__row input { flex: 1; min-width: 0; text-transform: uppercase; }
-.checkout-coupon__applied { margin: 0; }
-.checkout-coupon__msg { margin: 0.4rem 0 0; font-size: 0.9rem; }
-.checkout-coupon__msg.is-error { color: var(--danger, #b91c1c); }
+/* ── Discount line ─────────────────────────────────── */
 .checkout-summary__row { display: flex; justify-content: space-between; gap: 1rem; margin-top: 0.5rem; }
 .checkout-summary__row--discount { color: var(--success, #2e7d32); }

@@ -1,43 +1,4 @@
-/**
- * room3dViewer.js — the shopper's room as a textured 3D room at real size.
- *
- * World frame = room frame (1 unit = 1 metre), exactly as the backend reports
- * it: origin at the back-left floor corner, +x toward the right wall (width),
- * +y up (ceiling height), +z toward the camera that took the photo (length).
- * Nothing is converted or rescaled on the way in — no parent group carries a
- * scale — so zones and furniture positions from the API are used as-is, and a
- * 3.66 m wide room is 3.66 units wide.
- *
- * Surfaces:
- *   * Interior faces carry the rectified photo textures from POST /api/room3d
- *     (unlit: the photo already contains its lighting). Each texture's layout
- *     is fixed by room_3d_service.surface_points; the UVs below follow it.
- *   * Each wall also has a thin shell (WALL_T) outside the interior, lit and
- *     neutral, so cut edges read as walls rather than paper. Shells overlap
- *     only at the corners, outside the room, so no two surfaces coincide.
- *   * The floor gets a transparent shadow catcher, so furniture shadows show
- *     on the photo texture without darkening it elsewhere.
- *
- * Views:
- *   * orbit   — "My room": perspective from the front quarter, framed from
- *     the room's bounds; any wall the camera is outside of is cut away (from
- *     the front: only the front wall, which the photo never shows), the
- *     ceiling is hidden. The starting view.
- *   * front   — perspective from straight in front, looking at the far wall.
- *   * side    — perspective from the side the outside view stands on.
- *   * inside  — perspective at eye height from where the photo was taken.
- *   * top     — orthographic plan, back wall at the top of the screen.
- * Every view looks at this one scene; only the camera moves.
- *
- * Display layers (setLayer) change visibility only — nothing is removed from
- * the scene or the layout state: floor grid (off by default), empty spaces,
- * furniture, measurements, and "clean" (hides every overlay at once).
- *
- * This module owns the scene, both cameras, controls and the render loop.
- * The zone and furniture editors add objects to `zonesGroup` /
- * `furnitureGroup` and use `floorPoint()` to turn pointer positions into
- * floor metres; `camera` always returns the active camera.
- */
+/** room3dViewer.js — the shopper's room as a textured 3D room at real size. */
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -84,14 +45,6 @@ const DIM_EDGE_PX = 4;
 /** Two labels collide when they overlap by more than this, CSS px (touching is fine). */
 const LABEL_GAP_PX = 2;
 
-/**
- * @param {Element} container   positioned element the canvas fills
- * @param {object}  opts
- * @param {object}  opts.room   POST /api/room3d response
- * @param {string}  opts.apiBase  prefix for the texture URLs
- * @param {"ft"|"m"} [opts.unit] unit for the dimension annotations
- * @param {(msg:string) => void} [opts.onError]  a texture failed to load
- */
 export function createRoom3dViewer(
   container,
   { room, apiBase, unit, onError = () => {} },
@@ -209,10 +162,6 @@ export function createRoom3dViewer(
 
   const overlay = buildOverlay();
 
-  // Render on demand: a still room is drawn once, not 60 times a second.
-  // Anything that changes the picture calls invalidate(); the camera keeps
-  // it alive while it moves (including damping), and pointer activity on
-  // the canvas covers the editors' drag and hover previews.
   const frameHooks = new Set();
   controls.addEventListener("change", () => invalidate());
   for (const type of [
@@ -331,10 +280,6 @@ export function createRoom3dViewer(
     );
     ceiling.position.set(W / 2, H, L / 2);
 
-    // Each wall: photo face on the interior plane + shell outside it. The
-    // shell's inner face sits GAP behind the photo face — coincident faces
-    // z-fight into stripes. The back and front shells span the full outer
-    // width so the corners close.
     const GAP = 0.003;
     const T = WALL_T - GAP;
     const fullW = W + 2 * WALL_T;
@@ -413,12 +358,7 @@ export function createRoom3dViewer(
     }
   }
 
-  /**
-   * Existing objects from the photo. A confirmed (physical) one is a
-   * translucent box on its estimated floor footprint with a band of walking
-   * space around it; an unconfirmed one is only a dashed outline with a
-   * "check" label. Sizes are estimates from one photo and are labelled so.
-   */
+  /** Existing objects from the photo. */
   function buildObjects() {
     for (const ob of room.objects || []) {
       if (ob.x == null || ob.z == null || !(ob.width_m > 0) || !(ob.depth_m > 0)) continue;
@@ -513,11 +453,7 @@ export function createRoom3dViewer(
     ];
   }
 
-  /**
-   * Width, length and ceiling-height annotations, outside the room. Width
-   * runs along the front edge; length and height on the side the outside
-   * camera stands on, so none of them is drawn across the room.
-   */
+  /** Width, length and ceiling-height annotations, outside the room. */
   function buildDimensions() {
     const off = WALL_T + 0.22;
     const sx = outsideSide(room) > 0 ? W + off : -off; // camera's side
@@ -594,11 +530,7 @@ export function createRoom3dViewer(
     l.height.element.textContent = `Ceiling ${formatLength(H, displayUnit)}`;
   }
 
-  /**
-   * Floor grid in the shopper's unit, aligned with the room's own origin
-   * (back-left corner) and clipped to the floor. Rebuilt on a unit change
-   * and once the floor photo's brightness is known; shown only on request.
-   */
+  /** Floor grid in the shopper's unit, aligned with the room's own origin (back-left corner) and clipped to the floor. */
   function buildGrid() {
     for (const child of [...gridGroup.children]) {
       gridGroup.remove(child);
@@ -631,12 +563,7 @@ export function createRoom3dViewer(
     invalidate();
   }
 
-  /**
-   * Show or hide the overlays. Meshes follow their group's flag; HTML labels
-   * do not (CSS2DRenderer checks each label's own flag, not its parents'),
-   * so they are hidden by class on the labels layer instead. Nothing is
-   * removed, and the camera is not touched.
-   */
+  /** Show or hide the overlays. */
   function applyLayers() {
     const clean = layers.clean;
     gridGroup.visible = layers.grid && !clean;
@@ -651,13 +578,7 @@ export function createRoom3dViewer(
     invalidate();
   }
 
-  /**
-   * Slide a width / length / ceiling label back inside the viewer when it
-   * would be cut off by an edge (a narrow portrait viewer clips the ceiling
-   * label in the default view). Labels only: the camera and framing are not
-   * touched, and a label already fully visible is left exactly where
-   * CSS2DRenderer put it, so wide viewers look as before.
-   */
+  /** Slide a width / length / ceiling label back inside the viewer when it would be cut off by an edge. */
   const dimProbe = new THREE.Vector3();
   function keepDimsOnScreen() {
     if (!dimsGroup.visible) return;
@@ -681,16 +602,7 @@ export function createRoom3dViewer(
     }
   }
 
-  /**
-   * Keep labels from covering one another (mostly a narrow-screen problem).
-   * Labels are placed in priority order — the selected piece, the selected
-   * space, a hovered piece, "doesn't fit" chips, room measurements, door and
-   * window tags, then the other spaces — and a later label that collides
-   * with an earlier one is, in turn: shortened (a space keeps just its id),
-   * shifted up or down by up to two label heights inside the viewer, or
-   * hidden (its details stay on the cards and lists). Only labels that
-   * collide are touched, and nothing in the 3D scene or the camera moves.
-   */
+  /** Keep labels from covering one another (mostly a narrow-screen problem). */
   function declutterLabels() {
     const box = labels.domElement.getBoundingClientRect();
     const all = [...labels.domElement.children];
@@ -722,10 +634,6 @@ export function createRoom3dViewer(
       );
     for (const { el } of items) {
       let r = rectOf(el);
-      // Inside the viewer: a label whose anchor is on screen but whose box
-      // runs past an edge is slid back in. An anchor off screen means the
-      // labelled point is out of view; rather than show half a label at the
-      // edge, it is hidden (the red outline and the cards still say it all).
       const anchor = /translate\(([-\d.e]+)px,\s*([-\d.e]+)px\)/.exec(
         el.style.transform,
       );
@@ -822,11 +730,7 @@ export function createRoom3dViewer(
 
   // ── Views ─────────────────────────────────────────────────────────────
 
-  /**
-   * "orbit" (outside, doll's house — the starting view), "front", "side",
-   * "inside" (eye height), or "top" (plan). Calling it again with the same
-   * view resets that view's camera.
-   */
+  /** "orbit" (outside, doll's house — the starting view), "front", "side", "inside" (eye height), or "top" (plan). */
   function setView(next) {
     if (!VIEWS.includes(next)) next = "orbit";
     // Spend any glide left over from a drag (damping) now, on the old pose;
@@ -947,11 +851,7 @@ export function createRoom3dViewer(
     invalidate();
   }
 
-  /**
-   * Turn the view by angles (radians) around the controls' target, within the
-   * same limits a drag has. Inside, the target is just ahead of the eye, so
-   * this is looking around; outside, it walks the camera round the room.
-   */
+  /** Turn the view by angles (radians) around the controls' target, within the same limits a drag has. */
   function turnBy(dTheta, dPhi) {
     if (!controls.enableRotate) return;
     const offset = camera.position.clone().sub(controls.target);
@@ -971,11 +871,7 @@ export function createRoom3dViewer(
     invalidate();
   }
 
-  /**
-   * Keyboard, while the 3D view has focus: arrows turn and tilt, + / − zoom,
-   * 0 or Home resets the view. Keys that mean nothing here are left alone,
-   * so the editors' R / Delete shortcuts still work.
-   */
+  /** Keyboard, while the 3D view has focus: arrows turn and tilt, + / − zoom, 0 or Home resets the view. */
   function onViewKey(evt) {
     if (evt.altKey || evt.ctrlKey || evt.metaKey) return;
     if (evt.target !== container && evt.target !== renderer.domElement) return;
@@ -1088,11 +984,7 @@ export function createRoom3dViewer(
       invalidate();
       notify();
     },
-    /**
-     * Show or hide a display layer: "grid", "zones", "furniture",
-     * "measurements" or "clean" (every overlay off at once, the others'
-     * settings kept for when it is turned off). Visibility only.
-     */
+    /** Show or hide a display layer: "grid", "zones", "furniture", "measurements" or "clean" (every overlay off at once. */
     setLayer(name, on) {
       if (!(name in layers)) return;
       layers[name] = Boolean(on);
@@ -1149,12 +1041,7 @@ export function createRoom3dViewer(
   };
 }
 
-/**
- * Which side the outside camera stands on: +1 right, -1 left. The side wall
- * nearer the camera is cut away, so the camera goes opposite the wall the
- * photo shows more of (its coverage, plus any detected door or window), and
- * that wall faces the viewer.
- */
+/** Which side the outside camera stands on: +1 right, -1 left. */
 export function outsideSide(room) {
   const cov = room.coverage || {};
   const openings = (wall) =>
@@ -1172,10 +1059,7 @@ export function makeLabel(text, className = "room3d__tag") {
   return new CSS2DObject(el);
 }
 
-/**
- * Mean brightness (0..1) of an image, from a tiny copy; null when it cannot
- * be read (e.g. a cross-origin image without CORS), so callers keep a default.
- */
+/** Mean brightness (0..1) of an image, from a tiny copy; null when it cannot be read. */
 function averageLuma(image) {
   try {
     const c = document.createElement("canvas");

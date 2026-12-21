@@ -1,19 +1,4 @@
-"""
-S-2: a Safepay payment and a cancellation of the same order.
-
-Before: a payment that completed after the admin cancelled an order was marked
-plain "paid" (and the "payment received, next in line" e-mail was sent) on an
-order whose stock had already been released.
-
-Now: cancelling first asks Safepay whether the order was paid; a payment that
-lands on a cancelled order is recorded truthfully as ``refund_required``
-("Paid — refund required"), stock is not touched, the customer is told what
-happened without any claim that a refund was made, and nothing is repeated.
-
-FAKE-DATABASE TESTS. The database below models rows, a lock flag and stock,
-and races are staged by hooks that change an order between two steps of a
-request. Real PostgreSQL row locking and true concurrency are NOT exercised.
-"""
+"""S-2: a Safepay payment and a cancellation of the same order."""
 
 from __future__ import annotations
 

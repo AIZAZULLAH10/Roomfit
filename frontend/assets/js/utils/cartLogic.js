@@ -1,15 +1,4 @@
-/**
- * cartLogic.js — the rules of the cart, with no browser in them.
- *
- * Every function takes the item list and returns a new one, so the rules can
- * be tested directly. cart.js only adds storage and the change event.
- *
- * Quantity rules (UC-06):
- *   - a quantity is a whole number from 1 up to the limit;
- *   - the limit is the product's stock, and never more than MAX_QTY;
- *   - an item stored by an older version has no quantity, which means 1;
- *   - stock is only a display-time guess. The server re-checks it at order time.
- */
+/** cartLogic.js — the rules of the cart, with no browser in them. */
 
 export const MAX_QTY = 20;
 
@@ -40,13 +29,7 @@ export function normalize(items) {
 
 const same = (a, b) => String(a ?? "") === String(b ?? "");
 
-/**
- * Add `qty` of a product. An item already in the cart has its quantity raised
- * (not duplicated), up to the limit. Returns {items, added, capped, blocked}.
- *  - blocked: the product cannot be bought at all (out of stock)
- *  - capped:  the limit stopped part or all of the request
- *  - added:   how many units actually went in
- */
+/** Add `qty` of a product. */
 export function addItem(items, product, qty = 1) {
   const list = normalize(items);
   const limit = limitFor(product);

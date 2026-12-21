@@ -1,28 +1,4 @@
-/**
- * scanRoom3d.js — the scanned room in 3D, inside the scanner's results.
- *
- * After a scan the shopper sees their own room as a 3D box textured from the
- * photo, with the recommended furniture standing in its empty spaces: one
- * different recommendation per empty zone, so a room with three free spaces
- * shows three pieces. No separate page:
- *
- *   1. size      the room size from the scan's filter. The 3D room is built
- *                at real scale only, so without a full size (ceiling too) it
- *                asks for one instead of guessing
- *   2. far wall  GET /api/room3d/suggest places the four corners from the
- *                camera model; "Adjust far wall" lets the shopper drag them
- *   3. room      POST /api/room3d scales the room to the size, textures the
- *                walls, floor and ceiling from the photo through those
- *                corners, and maps the empty floor into the room as zones
- *   4. layout    POST /api/layout/auto (mode "groups") suggests a coherent
- *                set for every zone from every suitable furniture type — a
- *                bed and nightstands, a desk and chair — each piece checked
- *                against walls, doors, walkways and the pieces before it
- *   5. spaces    every empty zone listed as Empty Space 1, 2, …; choosing
- *                one lists what fits it (POST /api/layout/recommend)
- *
- * Geometry is metres throughout; the shopper's unit is only for display.
- */
+/** scanRoom3d.js — the scanned room in 3D, inside the scanner's results. */
 
 import {
   suggestCorners,
@@ -97,24 +73,7 @@ export function clearScanRoom3d(root) {
   }
 }
 
-/**
- * Show the room for one scan.
- *
- * @param {HTMLElement} root  the section to fill (scanner.html#scan-room3d)
- * @param {object} scan
- * @param {string} scan.uploadId
- * @param {object[]} scan.recommendations   best first
- * @param {[number, number, number|null] | null} scan.roomM  size used for the scan, metres
- * @param {"ft"|"m"} scan.unit                the unit the shopper typed in
- * @param {() => {metres: number[]|null, error: string, unit: string}} scan.readRoomSize
- * @param {() => void} scan.focusRoomSize     bring the size inputs into view
- * @param {string} [scan.category]            the room type scanned for
- * @param {string} [scan.subcategory]         the furniture type chosen
- * @param {object[]} [scan.pixelZones]        empty zones in photo pixels (upload response)
- * @param {(view: object|null) => void} [scan.onLayout]  told the current layout
- *        (the editor's own state, see layoutView) after every change, and null
- *        when there is none; the scanner's photo section draws from it
- */
+/** Show the room for one scan. */
 export function showScanRoom3d(root, scan) {
   clearScanRoom3d(root);
   if (!root || !scan.uploadId) return;
@@ -322,11 +281,7 @@ async function build(
   }
 }
 
-/**
- * Ask the arranger for a coherent set in every current empty space (mode
- * "groups") and show it. Used when the room is built and by Auto-arrange;
- * null if a newer build has started meanwhile.
- */
+/** Ask the arranger for a coherent set in every current empty space (mode "groups") and show it. */
 async function suggestLayout(myRun = runId) {
   const { uploadId } = current;
   const state = editor.state;
@@ -422,10 +377,7 @@ function mountZoneRecs() {
   zoneRecs.refresh();
 }
 
-/**
- * Before the room is built (no size yet), the zones exist only in photo
- * pixels: list them, but say plainly that fit needs the room's size.
- */
+/** Before the room is built (no size yet), the zones exist only in photo pixels: list them. */
 function renderPixelZones() {
   const box = current.root.querySelector(".scan3d__zones");
   const pre = box?.querySelector(".scan3d__zones-pre");
@@ -506,10 +458,7 @@ function buildFromInputs() {
 
 // ── Adjusting the far wall ────────────────────────────────────────────────
 
-/**
- * The server found no far wall it could vouch for. Show the picker with its
- * starting guess and say so; nothing is built until the shopper confirms.
- */
+/** The server found no far wall it could vouch for. */
 function showCornerReview(suggestion) {
   const { root } = current;
   hideStage(true);
@@ -719,11 +668,7 @@ function setStatus(text) {
   if (el) el.textContent = text;
 }
 
-/**
- * The layout as the photo section needs it: the editor's state (the same
- * objects the 3D room, floor plan and list read), the camera the room was
- * built through, and the actions that edit that one state.
- */
+/** The layout as the photo section needs it: the editor's state (the same objects the 3D room, floor plan and list read). */
 function layoutView() {
   if (!editor || !current?.room || !current.layoutReady) return null;
   const room = current.room;
@@ -749,10 +694,7 @@ function layoutView() {
       checkMove: (id, at) => editor?.checkMove(id, at) ?? { ok: false },
       /** A fresh suggested set for every current empty space. */
       autoArrange,
-      /**
-       * The piece back where it was suggested ({ok, reason}). A piece the
-       * shopper added has no suggested spot to return to.
-       */
+      /** The piece back where it was suggested ({ok, reason}). */
       resetPiece: (id) => {
         const home = current?.suggested?.find((q) => q.placement_id === id);
         if (!home)
@@ -825,11 +767,7 @@ function renderFacts(size, zones, warnings = []) {
   }
 }
 
-/**
- * The suggested furniture grouped by empty space, with a room summary.
- * Read from the layout editor's state, so an edit in 3D or on the floor plan
- * (move, rotate, remove, replace, zone change) shows up here at once.
- */
+/** The suggested furniture grouped by empty space, with a room summary. */
 function renderPlaced(state) {
   const root = current?.root;
   const box = root?.querySelector(".scan3d__placed");

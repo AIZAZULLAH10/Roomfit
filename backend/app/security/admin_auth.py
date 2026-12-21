@@ -1,20 +1,4 @@
-"""
-Admin authentication.
-
-The dashboard lists customers' names, phone numbers, email addresses and
-home addresses, so it cannot be an open URL. This is the smallest thing that
-genuinely protects it: one shared password, exchanged for a signed token
-that expires.
-
-Deliberately not a user system. The project has no accounts by design — a
-guest checkout with one operator — and inventing a users table to guard one
-page would be more surface, not less.
-
-The token is signed with HMAC-SHA256 over a payload the server can verify
-without storing anything, so there is no session table and a restart does
-not log the operator out. It is not encrypted; it carries only an issue and
-expiry time, which are not secrets.
-"""
+"""Admin authentication."""
 
 from __future__ import annotations
 
@@ -36,9 +20,6 @@ logger = logging.getLogger(__name__)
 #: How long a login lasts before the operator has to sign in again.
 TOKEN_TTL_S = 8 * 60 * 60
 
-#: Failed admin logins allowed per client within LOGIN_WINDOW_S before
-#: further attempts are refused (HTTP 429) until the window passes. Only
-#: failures count, so the real admin is never locked out by signing in.
 MAX_LOGIN_FAILURES = 5
 LOGIN_WINDOW_S = 15 * 60
 _login_failures: dict[str, list[float]] = {}
@@ -78,11 +59,7 @@ def _b64d(text: str) -> bytes:
 
 
 def _secret() -> bytes:
-    """Signing key. Falls back to the password so a half-filled .env works.
-
-    Never silently generates a random key: a fresh key each boot would log
-    the operator out on every restart and look like a bug.
-    """
+    """Signing key."""
     settings = get_settings()
     key = settings.ADMIN_TOKEN_SECRET or settings.ADMIN_PASSWORD
     return key.encode("utf-8")

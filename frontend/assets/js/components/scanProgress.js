@@ -1,23 +1,10 @@
-/**
- * scanProgress.js — the scanner's progress panel.
- *
- * Draws a state from utils/scanStages.js: a bar with the share of steps
- * finished, the six steps with the current one marked, a plain-language
- * line about what is happening, and the elapsed time (so a long step is
- * visibly still working, without pretending to know how far through it is).
- * A step change is announced once to screen readers; the bar itself is a
- * labelled progressbar.
- */
+/** scanProgress.js — the scanner's progress panel. */
 
 import { STEPS, describe } from "../utils/scanStages.js";
 
 const CHECK =
   '<svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
-/**
- * @param {HTMLElement} root
- * @param {{onCancel?: () => void, onRetry?: () => void}} [opts]
- */
 export function createScanProgress(root, { onCancel, onRetry } = {}) {
   let started = 0;
   let timer = 0;

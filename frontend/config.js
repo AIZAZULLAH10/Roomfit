@@ -9,7 +9,8 @@ export const ROUTES = {
   orders:           `${API_BASE}/api/orders`,
   ordersTrack: (orderId, phone) =>
     `${API_BASE}/api/orders/track?order_id=${encodeURIComponent(orderId)}&phone=${encodeURIComponent(phone)}`,
-  couponPreview:    `${API_BASE}/api/coupons/preview`,
+  discountsActive:  `${API_BASE}/api/discounts/active`,
+  discountQuote:    `${API_BASE}/api/discounts/quote`,
   ordersReceipt: (orderId) => `${API_BASE}/api/orders/${encodeURIComponent(orderId)}/receipt`,
   adminLogin:       `${API_BASE}/api/admin/login`,
   adminStats:       `${API_BASE}/api/admin/stats`,
@@ -18,6 +19,8 @@ export const ROUTES = {
   adminProducts:    `${API_BASE}/api/admin/products`,
   adminProduct: (id) => `${API_BASE}/api/admin/products/${id}`,
   adminAnalytics:   `${API_BASE}/api/admin/analytics`,
+  adminDiscounts:   `${API_BASE}/api/admin/discounts`,
+  adminDiscount: (id) => `${API_BASE}/api/admin/discounts/${id}`,
   adminOrderPayment: (id) => `${API_BASE}/api/admin/orders/${id}/payment`,
   paymentInfo:      `${API_BASE}/api/orders/payment-info`,
   // Safepay: the backend creates the payment and returns Safepay's checkout link.

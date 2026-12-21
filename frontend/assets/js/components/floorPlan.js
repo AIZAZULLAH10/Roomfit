@@ -1,19 +1,4 @@
-/**
- * floorPlan.js — the top view / floor plan, drawn from the live layout state.
- *
- * An orthographic projection of the same room the 3D viewer shows: one SVG
- * user unit = one metre, x to the right (room width), y down the page = room
- * z (back wall at the top, the camera's side at the bottom). Every shape is
- * read from the editor's state {room, zones, placements, openings} on each
- * render, so the plan can never drift from the 3D scene — there is no second
- * copy of the layout and no fixed illustration.
- *
- * The floor shows the rectified floor texture from the 3D build (its rows
- * already run back -> front and its columns left -> right, so it is placed
- * at 0,0 W×L with no warping). Dragging a piece here calls the editor's
- * `moveTo`, which applies the same fit checks as a drag in 3D and updates
- * both views through one commit.
- */
+/** floorPlan.js — the top view / floor plan, drawn from the live layout state. */
 
 import { footprint, footprintCorners } from "../utils/layoutGeometry.js";
 import {
@@ -26,19 +11,6 @@ import {
 const SVG = "http://www.w3.org/2000/svg";
 const MARGIN = 0.75;
 
-/**
- * @param {HTMLElement} root
- * @param {object} opts
- * @param {() => object} opts.getState              editor state
- * @param {"ft"|"m"} [opts.unit]
- * @param {string} [opts.floorTextureUrl]
- * @param {{x:number,z:number}} [opts.camera]       where the photo was taken from
- * @param {() => string|null} [opts.getSelectedId]
- * @param {(id:string|null) => void} [opts.onSelect]
- * @param {(id:string, at:{x:number,z:number}) => boolean} [opts.onMove]
- * @param {(id:string) => string|null} [opts.modelStatus]
- * @param {(id:string, at:{x:number,z:number}) => {ok:boolean}} [opts.checkMove]  live preview
- */
 export function createFloorPlan(root, opts) {
   const { getState, floorTextureUrl, camera } = opts;
   let unit = opts.unit || "m";

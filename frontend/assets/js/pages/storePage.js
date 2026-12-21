@@ -1,13 +1,4 @@
-/**
- * storePage.js
- * ─────────────
- * Responsibilities:
- *  - Fetch categories and render filter tabs
- *  - Fetch products (optionally by category) and render the grid
- *  - Handle category tab clicks
- *
- * Does NOT fetch, validate, or display upload results — that's scanner.js.
- */
+/** storePage.js Responsibilities: - Fetch categories and render filter tabs - Fetch products. */
 
 import { fetchCategories, fetchProducts } from "../api/productsApi.js";
 import { initCartButtons, productCard } from "../components/productCard.js";

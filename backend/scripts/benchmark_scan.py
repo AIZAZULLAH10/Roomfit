@@ -1,13 +1,4 @@
-"""Time one room scan against a RUNNING backend, stage by stage.
-
-    python -m scripts.benchmark_scan path\\to\\room.jpg [--base http://127.0.0.1:8000] [--category "Living Room"] [--runs 3]
-
-It uploads the photo exactly as the scanner page does (with a progress id),
-polls GET /api/upload/progress/<id> every 100 ms, and prints how long each
-server stage lasted and the total. It talks to whatever backend `--base`
-names and starts nothing itself, so point it at the isolated manual-test
-backend only. It never places an order and never touches payments.
-"""
+"""Time one room scan against a RUNNING backend, stage by stage."""
 
 from __future__ import annotations
 

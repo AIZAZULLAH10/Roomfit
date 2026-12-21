@@ -7,9 +7,9 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Admin — RoomFit</title>
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=34" />
     <link rel="stylesheet" href="../assets/css/checkout.css?v=4" />
-    <link rel="stylesheet" href="../assets/css/admin.css?v=3" />
+    <link rel="stylesheet" href="../assets/css/admin.css?v=4" />
   </head>
   <body>
     <div id="navbar-root"></div>
@@ -24,10 +24,10 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "../assets/js/components/navbar.js";
+      } from "../assets/js/components/navbar.js?v=2";
       import { initTheme } from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
-      import { initAdminPage } from "../assets/js/pages/adminPage.js?v=7";
+      import { initAdminPage } from "../assets/js/pages/adminPage.js?v=8";
 
       initTheme();
       document.getElementById("navbar-root").innerHTML = renderNavbar(

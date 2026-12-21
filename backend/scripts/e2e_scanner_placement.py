@@ -1,25 +1,4 @@
-"""
-Browser check of the scanner's 3D preview: scan a room, then exercise the
-Rotate 360 / Move toggles, Reset and the floor-grid switch.
-
-Needs both servers running (backend :8000, frontend :5500) and uses the Edge
-that ships with Windows, so no Playwright browser download is required.
-
-Checks, printed as PASS/FAIL:
-  * the viewer really uses the solved camera (elevation and field of view —
-    <model-viewer> silently ignores values it cannot parse)
-  * a drag does nothing while both toggles are off
-  * Rotate turns the piece; Move moves it and re-aims the camera
-  * every move asks the backend for a fresh occlusion layer
-  * Reset returns to the starting placement; the floor grid switches modes off
-  * no console errors
-
-Screenshots of each step are written to --out for a visual check.
-
-Usage (from backend/, venv active):
-    python scripts/e2e_scanner_placement.py storage/uploads/<photo>.jpg
-    python scripts/e2e_scanner_placement.py photo.jpg --room "Bedroom" --type beds --out shots
-"""
+"""Browser check of the scanner's 3D preview: scan a room, then exercise the Rotate 360 / Move toggles."""
 
 from __future__ import annotations
 

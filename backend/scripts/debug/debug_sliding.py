@@ -8,10 +8,6 @@ print(f"Image: {w}x{h}")
 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 gray_blur = cv2.GaussianBlur(gray, (5, 5), 0)
 
-# Sliding window approach: test candidate door-sized regions
-# Door proportions: h/w ratio 1.5-4.0
-# Door width: 5-25% of image width
-# Door height: 20-70% of image height
 candidates = []
 
 # Try different door sizes

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Payment — RoomFit</title>
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=34" />
     <link rel="stylesheet" href="../assets/css/checkout.css?v=4" />
   </head>
   <body>
@@ -30,7 +30,7 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "../assets/js/components/navbar.js";
+      } from "../assets/js/components/navbar.js?v=2";
       import { initTheme } from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
       import { ROUTES } from "../config.js";
@@ -43,12 +43,6 @@
       document.getElementById("footer-root").innerHTML = renderFooter("pages");
       initNavbar();
 
-      // This page is reached from Safepay (or from anyone's typed URL), so
-      // nothing in the address is evidence of payment. `order` only says which
-      // order to ask the backend about; the backend (which itself re-checks
-      // with Safepay) says what happened, and only its answer is shown. The
-      // phone that proves the order is theirs comes from this tab's memory or
-      // from the shopper: it is never in the URL.
       import {
         fetchSafepayStatus,
         recallOrderPhone,
@@ -148,9 +142,6 @@
         try {
           data = await fetchSafepayStatus(order, phone);
         } catch (err) {
-          // The phone did not match this order (or too many wrong tries): ask
-          // again. Anything else (server down, Safepay unreachable) cannot be
-          // verified, and the page says exactly that, not "paid" or "failed".
           if (err?.status === 404 || err?.status === 400) {
             askPhone(err.message);
             return;

@@ -1,30 +1,4 @@
-"""Existing objects in a room photo: which are physical, which are pictures, which are unsure.
-
-The upload pipeline already finds furniture twice — YOLO names what COCO knows
-(couch, plant, bed) and SegFormer labels pixels (sofa, plant, cabinet, ...). Until
-now both only fed the free-floor mask and were then thrown away, so the 3D room
-never knew a sofa stood there: its pixels were painted onto the wall and the
-layout could stand a new piece right in front of it.
-
-This module turns those detections into one saved list. For each object it
-keeps the label, box, outline, confidence, the detectors that saw it and where
-it touches the floor, and it decides what the object *is*:
-
-  physical     stands on the floor (or its base is hidden behind something that
-               does): a floor obstacle in the 3D room and the layout.
-  wall_picture lies inside a painting, poster or mirror: a sofa printed in a
-               picture is wall decoration, never an obstacle.
-  elevated     a real object that does not stand on the floor (a hanging lamp,
-               a wall TV, a plant on a shelf): kept, but not a floor obstacle.
-  uncertain    low confidence, or a floor-standing thing with no floor contact:
-               kept and reported for review, never made into an obstacle.
-
-Nothing here reads or writes files; callers pass arrays in and get dicts and a
-per-pixel kind map out. Depth and hidden extents cannot be known from one photo,
-so only the *image-space* facts are stored here; the room-space footprint is
-worked out later (room_3d_service) from the solved camera and is marked
-estimated there.
-"""
+"""Existing objects in a room photo: which are physical, which are pictures, which are unsure."""
 
 from __future__ import annotations
 
@@ -49,9 +23,6 @@ KIND_UNCERTAIN: Final[str] = "uncertain"
 KIND_CODE: Final[dict[str, int]] = {
     KIND_PHYSICAL: 1, KIND_ELEVATED: 2, KIND_UNCERTAIN: 3, KIND_PICTURE: 4,
 }
-#: Kinds whose pixels are real objects standing in front of a wall: wall
-#: textures leave them out. Pictures are wall, and uncertain pixels are kept
-#: rather than cut away on a doubt.
 TEXTURE_EXCLUDED_CODES: Final[tuple[int, ...]] = (KIND_CODE[KIND_PHYSICAL], KIND_CODE[KIND_ELEVATED])
 
 # ── Vocabulary ─────────────────────────────────────────────────────────────
@@ -107,9 +78,6 @@ DEFAULT_HEIGHT_M: Final[dict[str, float]] = {
     SEATING: 0.85, BED: 0.55, TABLE: 0.75, STORAGE: 1.20, PLANT: 1.00, LAMP: 1.40, SCREEN: 0.60,
 }
 
-#: Walking space kept free around an object's footprint, metres, by category.
-#: A separate area from the footprint itself (the footprint is where the
-#: object is; this is where nothing else may stand). One place to change them.
 CLEARANCE_M: Final[dict[str, float]] = {
     SEATING: 0.45, BED: 0.55, TABLE: 0.45, STORAGE: 0.45, PLANT: 0.15, LAMP: 0.15, SCREEN: 0.30,
 }
@@ -162,12 +130,7 @@ MAX_OBJECTS: Final[int] = 16
 
 
 def assess_image_quality(width: int, height: int) -> dict[str, Any]:
-    """How much a photo of this size can be trusted for object detection.
-
-    Never rejects: a small photo still builds a room, but its object boxes and
-    masks are coarse, so detection from it is reported as unreliable.
-    status: "ok", "low" or "too_small".
-    """
+    """How much a photo of this size can be trusted for object detection."""
     side = max(int(width), int(height))
     if side < MIN_SIDE_USABLE_PX:
         status, message = "too_small", (
@@ -239,11 +202,7 @@ def _candidates(items: Sequence[ElementBox], yolo: Sequence[Any], shape: tuple[i
 
 
 def _same_object(a: dict, b: dict) -> bool:
-    """Two detections of one thing: same kind of object and boxes that agree.
-
-    A small plant sitting inside a big sofa's box is not the sofa, so detections
-    of different categories never merge, however much their boxes overlap.
-    """
+    """Two detections of one thing: same kind of object and boxes that agree."""
     if CATEGORY_OF[a["label"]] != CATEGORY_OF[b["label"]]:
         return False
     iou, cover = _iou_and_cover(a["box"], b["box"])
@@ -251,20 +210,12 @@ def _same_object(a: dict, b: dict) -> bool:
     overlapping = iou >= SAME_OBJECT_IOU or cover >= SAME_OBJECT_COVER or cover_rev >= SAME_OBJECT_COVER
     if a["label"] == b["label"]:
         return overlapping                      # the same name twice is the same thing
-    # Different names ("sofa" / "chair"): the boxes must also be about the same size.
-    # A small chair box inside a sofa's box overlaps it a lot, but it is a part of the
-    # sofa, not the sofa.
     areas = sorted((a["box"][2] * a["box"][3], b["box"][2] * b["box"][3]))
     return overlapping and areas[1] > 0 and areas[0] / areas[1] >= MIN_SIZE_RATIO
 
 
 def _merge(cands: list[dict]) -> list[dict]:
-    """One entry per physical thing seen by one or both detectors.
-
-    The segmentation's mask is kept when there is one (it follows the object);
-    YOLO's name wins (COCO's names are the finer ones). Two segmentation
-    regions of different labels never merge: they are different things.
-    """
+    """One entry per physical thing seen by one or both detectors."""
     merged: list[dict] = []
     for cand in cands:
         for m in merged:
@@ -288,12 +239,7 @@ def _merge(cands: list[dict]) -> list[dict]:
 
 
 def _suppress_duplicates(cands: list[dict]) -> list[dict]:
-    """Drop a weaker detection that sits (mostly) inside a stronger one of the same kind.
-
-    One detector often reports a big sofa twice, once whole and once as a
-    low-confidence "chair" over its chaise. The stronger box stands for the
-    object; the weaker one is a duplicate, not a second thing to review.
-    """
+    """Drop a weaker detection that sits (mostly) inside a stronger one of the same kind."""
     order = sorted(range(len(cands)), key=lambda i: -cands[i]["confidence"])
     dropped: set[int] = set()
     for pos, i in enumerate(order):
@@ -393,14 +339,7 @@ def detect_room_objects(
     floor_mask: np.ndarray | None = None,
     quality: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], np.ndarray]:
-    """Existing objects with a verdict each, plus a per-pixel kind map.
-
-    `size` is (width, height) of the analysed frame; every coordinate is in
-    that frame's pixels. `items` are SegFormer's regions (with masks), `yolo`
-    are DetectedObject-like (label, confidence, x, y, w, h, polygon).
-    Returns (objects, kind_map): kind_map holds KIND_CODE per pixel, 0 elsewhere.
-    Never raises on odd input: a bad mask drops that object, not the scan.
-    """
+    """Existing objects with a verdict each, plus a per-pixel kind map."""
     iw, ih = int(size[0]), int(size[1])
     shape = (ih, iw)
     kind_map = np.zeros(shape, dtype=np.uint8)

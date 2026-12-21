@@ -1,21 +1,4 @@
-/**
- * featureSlider.js — the About page's "How it works" slider.
- *
- * The slides are plain markup in the page (so they read as a list without
- * JavaScript); this adds navigation around them:
- *
- *   * native horizontal scroll with CSS scroll-snap, so touch swipe and
- *     trackpad gestures work without any gesture code
- *   * previous / next buttons (disabled at the ends — no wrap-around, so the
- *     slide count stays meaningful) and one dot per slide
- *   * arrow keys, Home and End while the track has focus
- *   * no autoplay: the slides carry text to read, and moving them on a timer
- *     would take control away from the reader
- *   * instant jumps instead of smooth scrolling for prefers-reduced-motion
- *
- * Markup expected: a root [data-feature-slider] containing
- * .fslider__track > .fslider__slide (any number).
- */
+/** featureSlider.js — the About page's "How it works" slider. */
 
 const reduceMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;

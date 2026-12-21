@@ -1641,3 +1641,108 @@ textarea:focus-visible,
   color: var(--text-2);
   text-align: center;
 }
+
+/* ── Product discounts ─────────────────────────────── */
+.price-was {
+  font-weight: 400;
+  font-size: 0.85em;
+  opacity: 0.6;
+  margin-right: 0.3em;
+  white-space: nowrap;
+}
+.price-now {
+  color: var(--danger);
+  white-space: nowrap;
+}
+.deal-badge {
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--danger);
+  white-space: nowrap;
+}
+.product-card__img-wrap .deal-badge {
+  position: absolute;
+  bottom: 0.75rem;
+  right: 0.75rem;
+}
+.pd-info__price .deal-badge {
+  display: inline-block;
+  vertical-align: middle;
+  margin-left: 0.6rem;
+}
+
+/* ── Offer announcement bar ────────────────────────── */
+.promo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.3rem 2.5rem;
+  position: relative;
+  overflow: hidden;
+  font-size: 0.85rem;
+  color: #fff;
+  background: var(--accent-dark);
+}
+.promo-bar__text {
+  color: inherit;
+  text-align: center;
+  line-height: 1.35;
+  min-width: 0;
+}
+.promo-bar__text:hover span {
+  text-decoration: underline;
+}
+.promo-bar__text.is-entering {
+  animation: promo-in 0.5s ease both;
+}
+@keyframes promo-in {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.promo-bar__btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  font: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.promo-bar__btn:hover,
+.promo-bar__btn:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+.promo-bar__close {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.promo-bar.is-single [data-step] {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo-bar__text.is-entering {
+    animation: none;
+  }
+}
+@media print {
+  .promo-bar {
+    display: none;
+  }
+}

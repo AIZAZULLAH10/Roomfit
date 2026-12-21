@@ -1,7 +1,3 @@
-// Wraps an existing product grid/container into a horizontally
-// swipeable scroll-snap carousel with prev/next arrow buttons.
-// Does NOT touch card markup, data, or click handlers — purely
-// adds navigation affordances around the existing container.
 export function initProductCarousel(containerSelector = "#featured-grid") {
   const container =
     typeof containerSelector === "string"

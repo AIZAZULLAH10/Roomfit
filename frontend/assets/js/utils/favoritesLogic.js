@@ -1,14 +1,4 @@
-/**
- * favoritesLogic.js — the rules of the favourites list, with no browser in it.
- *
- * A favourite is just a product id. Name, price, image and stock are read from
- * the server whenever the list is shown, so a favourite can never display a
- * stale price or a product that has since been removed as if it were there.
- *
- * Rules: ids are positive whole numbers; the list has no duplicates; the
- * order is the order they were added (newest last); it is capped at
- * MAX_FAVORITES so showing it never means an unbounded number of requests.
- */
+/** favoritesLogic.js — the rules of the favourites list, with no browser in it. */
 
 export const MAX_FAVORITES = 100;
 
@@ -67,11 +57,7 @@ export function toggle(list, id) {
   return { list: r.list, favorite: r.changed, full: r.full };
 }
 
-/**
- * Split saved ids into what the server still has and what it does not.
- * `results` is aligned with `ids`: a product object, null (gone: deleted,
- * hidden), or undefined (could not be checked: server down).
- */
+/** Split saved ids into what the server still has and what it does not. */
 export function partition(ids, results) {
   const available = [], gone = [], unknown = [];
   ids.forEach((id, i) => {

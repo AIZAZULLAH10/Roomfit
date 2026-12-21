@@ -1,39 +1,4 @@
-"""
-Automatic furniture arrangement for the 3D room view.
-─────────────────────────────────────────────────────────────────────────────
-Fills each empty zone with catalog furniture that physically fits, using real
-dimensions. A greedy 2D packing on the floor plan, with room rules on top:
-
-    for each zone (largest first):
-        repeat:
-            candidates = products whose footprint (+ clearance) fits what is
-                         left of the zone, at 0 or 90 degrees
-            rules      = wall pieces back onto a wall; nightstands go beside a
-                         bed when there is one; walking space is kept in
-                         front of storage and beds; nothing stands in front
-                         of a door (its swing / walkway) or a window
-            score      = style similarity (CLIP) + how much of the zone it
-                         fills + a bonus for satisfying a placement rule
-            place the best-scoring candidate that has a valid spot
-        until nothing more fits
-
-Per-zone recommendations (`recommend_for_zones`) use the same physical rules
-on one empty zone at a time: a product is suggested for a zone only if it has
-a valid spot there on its own, at some quarter turn, under the ceiling. Every
-rejected product gets a reason, and a zone nothing fits gets an empty list and
-a sentence saying why, never an oversized "closest match".
-
-Deterministic: every ordering has a total tie-break (score, then product id,
-then rotation, then position), so the same input always yields the same
-layout. Pure: no database or model access here — the router supplies the
-products and similarity scores, which keeps this testable in isolation.
-
-Frame (as services/room_3d_service.py): metres, origin at the back-left floor
-corner, +x toward the right wall, +z toward the camera. A placement's (x, z)
-is the CENTRE of its footprint. `rotation_deg` turns the piece about +y; at 0
-its front faces +z (toward the camera), at 90 it faces +x, at 180 -z, at 270
--x. Rotation is in quarter turns only, so every footprint is axis-aligned.
-"""
+"""Automatic furniture arrangement for the 3D room view."""
 
 from __future__ import annotations
 
@@ -66,9 +31,6 @@ PER_ZONE_LIMIT: Final[dict[str, int]] = {
     "outdoor_chairs": 4, "outdoor_armchairs": 2, "end_tables": 2,
 }
 
-#: How many of one type a whole room may hold, across all its zones. A room
-#: with two empty zones still has one bed: per-zone limits alone gave every
-#: zone its own.
 PER_ROOM_LIMIT: Final[dict[str, int]] = {
     "beds": 1, "sofas": 1, "sectionals": 1, "loveseats": 1, "wardrobes": 2,
     "tv_stands": 1, "dining_tables": 1, "desks": 1, "kitchen_sets": 1,
@@ -102,11 +64,6 @@ MAX_TOTAL: Final[int] = 24
 RECS_PER_ZONE: Final[int] = 6
 RECS_PER_TYPE: Final[int] = 2
 
-#: Grouped arrangement (LayoutService.arrange_groups).
-#: Anchor types tried per room type, in order: the piece a zone is built
-#: around. Types missing from the catalogue are skipped; types not listed for
-#: the room are appended after these (largest catalogue footprint first) so
-#: no available type is ignored.
 ANCHORS_BY_ROOM: Final[dict[str, tuple[str, ...]]] = {
     "Bedroom": ("beds", "wardrobes", "desks", "chest_of_drawers", "dressing_tables",
                 "daybeds", "accent_chairs", "bookshelves", "benches"),
@@ -206,12 +163,7 @@ class Product:
         return is_trusted(self.dims_source)
 
     def checked(self) -> "Product":
-        """This product at the size fit checks should use.
-
-        An estimated size grows by ESTIMATED_SIZE_MARGIN on every axis, so a
-        piece whose real size is a little above the estimate is not promised
-        to fit. Trusted sizes are used as given.
-        """
+        """This product at the size fit checks should use."""
         if self.size_trusted:
             return self
         k = 1.0 + ESTIMATED_SIZE_MARGIN
@@ -260,13 +212,7 @@ class Opening:
 
 @dataclass(frozen=True)
 class Obstacle:
-    """An existing object on the floor (a sofa, a plant pot) that new furniture must keep clear of.
-
-    `rect` is the object's footprint; `clearance_m` is the walking space kept
-    free around it — a separate band, so the footprint stays what the object
-    really occupies and the band is what the rules add. Both are estimates from
-    one photo; the caller says so by only passing objects it trusts.
-    """
+    """An existing object on the floor (a sofa, a plant pot) that new furniture must keep clear of."""
     id: str
     label: str
     rect: Rect
@@ -448,22 +394,7 @@ class LayoutService:
         fixed: list[Placement] | None = None,
         obstacles: list[Obstacle] | None = None,
     ) -> LayoutResult:
-        """Fill `zones` with pieces from `products`.
-
-        With `ranked_ids` (the scanner's recommendations, best first) the
-        layout shows those recommendations in the room: only they are
-        placed, rank replaces CLIP similarity, and each empty zone gets one
-        *different* piece — so a room with three empty spaces shows three
-        recommended pieces rather than one. The whole-room limits ("one sofa
-        per room") and the nightstand-needs-a-bed rule are lifted there,
-        because the shopper asked for that type; physical rules (fit, walls,
-        door swings, walkways) still apply.
-
-        `zone_ids` arranges only those zones ("arrange this space"); `fixed`
-        are pieces already standing elsewhere that stay where they are. They
-        block floor and count toward the room limits like placed pieces, but
-        are not returned: the result holds only what this call added.
-        """
+        """Fill `zones` with pieces from `products`."""
         width, length, height = room
         floor = (width, length)
         room_rect: Rect = (0.0, 0.0, width, length)
@@ -553,21 +484,7 @@ class LayoutService:
         fixed: list[Placement] | None = None,
         obstacles: list[Obstacle] | None = None,
     ) -> LayoutResult:
-        """Furnish each zone with one coherent group, chosen from every type.
-
-        No furniture type is chosen by the shopper. For each zone (seen floor
-        first, largest first) the anchor types for the room are tried in
-        order — a bed, then a wardrobe, then a desk... for a bedroom — and the
-        best-ranked anchor with a valid spot is placed. Its companions follow
-        (nightstands beside a bed, a coffee table and side tables by a sofa,
-        a chair at a desk), each placed against everything already reserved:
-        earlier pieces, their walking space, door swings, windows, walls. A
-        zone with room to spare after its group may take a second group.
-
-        This is a greedy, deterministic candidate search — not an optimal
-        packing. It prefers a sensible set over covering the floor: a zone
-        stops at GROUPS_PER_ZONE groups or when FILL_CAP of it is used.
-        """
+        """Furnish each zone with one coherent group, chosen from every type."""
         width, length, height = room
         floor = (width, length)
         room_rect: Rect = (0.0, 0.0, width, length)
@@ -659,12 +576,7 @@ class LayoutService:
 
     def _place_best(self, candidates, zone, zone_rect, zone_area, sims, placed,
                     reserved, floor, swings, windows, taken_ids, near, avoid_ids):
-        """Best-ranked candidate with a valid spot, as a Placement, or None.
-
-        Fit is judged at the size checks should trust (estimated sizes get
-        their margin); the placement keeps the product's own size, centred
-        in the spot found, so nothing is ever stretched to fit.
-        """
+        """Best-ranked candidate with a valid spot, as a Placement, or None."""
         beds = [p for p in placed if p.product.subcategory == "beds"]
         scored = []
         for product in candidates:
@@ -730,13 +642,7 @@ class LayoutService:
         openings: list[Opening] | None = None,
         obstacles: list[Obstacle] | None = None,
     ) -> FitCheck:
-        """Can `product` stand in `zone` on its own? Most specific reason wins.
-
-        Checks run cheapest first: height against the ceiling, footprint
-        against the room and then the zone in either orientation, and only
-        then a search for a spot that also respects walls, door swings,
-        windows and walking space — the same rules auto-arrange uses.
-        """
+        """Can `product` stand in `zone` on its own?"""
         width, length, height = room
         floor = (width, length)
         p = product.checked()
@@ -790,15 +696,7 @@ class LayoutService:
         unknown_size: int = 0,
         obstacles: list[Obstacle] | None = None,
     ) -> list[dict]:
-        """Best-fitting products for each zone, judged one zone at a time.
-
-        Ranking blends style similarity, how well the piece suits the space
-        (fills it without crowding) and whether its size is trusted. Only
-        products with a valid spot are ever returned; when there are none the
-        zone's list is empty and `reason` summarises what ruled them out.
-        `unknown_size` counts products left out earlier for having no sizes,
-        so the summary can mention them.
-        """
+        """Best-fitting products for each zone, judged one zone at a time."""
         similarity = similarity or {}
         pool = sorted(
             (p for p in products if p.width_m > 0 and p.depth_m > 0 and p.height_m > 0),
@@ -866,9 +764,6 @@ class LayoutService:
             room_counts[p.product.subcategory] = room_counts.get(p.product.subcategory, 0) + 1
         beds = [p for p in placed if p.product.subcategory == "beds"]
 
-        # Score what can be known before searching for a spot, best first;
-        # the first candidate with a valid spot wins. Position never changes
-        # the score, so this finds the same answer as scoring every spot.
         scored = []
         for product in pool:
             # Conservative on floor nobody has seen: only low pieces, so a
@@ -962,10 +857,6 @@ class LayoutService:
                 return None        # a desk chair beside the desk is not a desk chair
             return gap + (0.0 if in_front else 0.5)
         if sub == "nightstands" and beds:
-            # Beside a bed or nowhere: a nightstand alone in the corner of a
-            # bedroom that has a bed reads as a mistake. "Beside" means at the
-            # bed's long sides, not at its foot, so the side axis depends on
-            # which way the bed faces.
             best = None
             for bed in beds:
                 b = bed.rect

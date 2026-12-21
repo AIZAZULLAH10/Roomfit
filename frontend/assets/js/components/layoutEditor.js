@@ -1,29 +1,4 @@
-/**
- * layoutEditor.js — the interactive furniture layout in the 3D room.
- *
- * One state object is the single source of truth:
- *
- *     { room: {width, length, height}, openings: [...], zones: [...], placements: [...] }
- *
- * Every change goes through `commit(mutator)`, which snapshots the state for
- * undo, applies the change and re-renders the scene from state. Nothing in
- * the scene is ever edited directly, so what auto-arrange, the summary bar
- * and "Save" see is always what is on screen.
- *
- * Furniture is drawn at real size: a coloured box with a floating name/price
- * label, swapped for the product's GLB model (scaled to the same dimensions)
- * when it loads. The box stays as an invisible hit target either way, so a
- * model's thin legs never make it hard to grab.
- *
- * Interactions (furniture mode):
- *   click / tap      select (highlighted outline)
- *   drag             move across the floor; outline green where it may stand,
- *                    red where it may not; dropped on red, it snaps back
- *   rotate / delete / replace / add   through the methods below
- *
- * Fit checks are the pure functions in utils/layoutGeometry.js, the same
- * rules the backend arranger uses.
- */
+/** layoutEditor.js — the interactive furniture layout in the 3D room. */
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createZoneEditor } from "./zoneEditor.js";
@@ -53,16 +28,6 @@ const PALETTE = [
   0x8a6f5a, 0xb5a597, 0xa47551,
 ];
 
-/**
- * @param {object}   opts
- * @param {object}   opts.viewer      from createRoom3dViewer()
- * @param {object}   opts.initial     { room, openings, zones, placements }
- * @param {Function} [opts.onChange]  (state) => void after every change
- * @param {Function} [opts.onSelect]  (placement|null) => void
- * @param {Function} [opts.onZoneSelect] (zone|null) => void
- * @param {Function} [opts.onBlocked] (message) => void when a change is refused
- * @param {Function} opts.resolveAsset  (relativeUrl) => absolute URL
- */
 export function createLayoutEditor({
   viewer,
   initial,
@@ -198,10 +163,6 @@ export function createLayoutEditor({
       h = p.height_m,
       d = p.depth_m;
 
-    // The size box: the piece's exact catalogue footprint and height. It is
-    // drawn as a see-through placeholder (never a solid block that could pass
-    // for furniture) until the product's 3D model replaces it, and stays as
-    // one, with a "size box" tag, when there is no model.
     const box = new THREE.Mesh(
       new THREE.BoxGeometry(w, h, d),
       new THREE.MeshStandardMaterial({
@@ -291,12 +252,7 @@ export function createLayoutEditor({
       `<b class="room3d__warn">⚠ Doesn’t fit here</b>`;
   }
 
-  /**
-   * Outline and label state. A piece that does not fit where it stands
-   * (e.invalid) stays red whatever else happens — selecting another piece
-   * or this one never makes it look valid. Only a drag preview ("valid")
-   * overrides it, to show the new spot would fit.
-   */
+  /** Outline and label state. */
   function setOutline(e, kind) {
     if (!kind && e.invalid) kind = "invalid";
     e.outline.visible = Boolean(kind);
@@ -332,15 +288,7 @@ export function createLayoutEditor({
     e.disposed = true;
   }
 
-  /**
-   * Swap the size box for the product's model at its real size.
-   *
-   * One uniform scale (the smallest axis ratio), never a per-axis stretch: a
-   * model is never distorted to fit, and never exceeds the catalogue size the
-   * fit checks used. The model is scaled once here and nowhere else — the
-   * group above it carries no scale. Its base is moved to y = 0 so it stands
-   * on the floor, and it is centred on the footprint.
-   */
+  /** Swap the size box for the product's model at its real size. */
   function loadModel(entry, p) {
     if (!p.model_url) return;
     const url = resolveAsset(p.model_url);
@@ -694,11 +642,7 @@ export function createLayoutEditor({
     addProduct,
     relocate,
     removePlacement,
-    /**
-     * Move a piece to `at` ({x, z}, optionally rotation_deg in degrees) after
-     * the same checks a drag gets; the floor plan and the photo use this, so
-     * every view edits one state. False if refused.
-     */
+    /** Move a piece to `at` ({x, z}, optionally rotation_deg in degrees) after the same checks a drag gets. */
     moveTo(id, at) {
       const p = placementById(id);
       if (!p) return false;

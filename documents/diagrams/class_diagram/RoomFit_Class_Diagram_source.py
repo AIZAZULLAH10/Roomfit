@@ -35,7 +35,7 @@ def draw(c, pre_frames=None):
 
     def K(key, x, y, w, name, attrs=(), methods=(), stereotype=None):
         s = klass(c, x, y, w, name, attrs, methods, fs=FS, stereotype=stereotype,
-                  head_h=18, name_fs=NAME_FS, lh=LH)
+                  head_h=18, name_fs=NAME_FS, lh=LH, empty_ops=stereotype == "ORM model")
         shapes[key] = s
         return s
 
@@ -154,6 +154,9 @@ def draw(c, pre_frames=None):
     lr = K("lr", xD1, fc.b + GAP, wD, "LayoutResult",
            ["+placements: list[Placement]", "+unfilled_zones: list[str]", "+reasons: dict[str, str]"],
            ["+to_dict(): dict"], stereotype="dataclass")
+    ob = K("ob", xD1, lr.b + GAP, wD, "Obstacle",
+           ["+id: str", "+label: str", "+rect: tuple", "+clearance_m: float"], ["+blocked_rect(): tuple"],
+           stereotype="dataclass, frozen")
     lp = K("lp", xD2, T, wD, "LayoutProduct",
            ["+id: int", "+name: str", "+category: str", "+subcategory: str", "+price: float", "+width_m: float",
             "+depth_m: float", "+height_m: float", "+model_url: str | None", "+image_url: str | None",
@@ -282,8 +285,8 @@ def draw(c, pre_frames=None):
     # ---- Layout ----
     tx = xD1 - 32
     c.line([(ls.l, ls.cy), (tx, ls.cy)], dashed=True)
-    c.line([(tx, ls.cy), (tx, lr.cy)], dashed=True)
-    for t in (zo, op, fc, lr):
+    c.line([(tx, ls.cy), (tx, ob.cy)], dashed=True)
+    for t in (zo, op, fc, lr, ob):
         c.line([(tx, t.cy), (t.l, t.cy)], end="open", dashed=True)
     # LayoutService ..> LayoutProduct
     c.line([(ls.r, ls.cy), (lp.l, ls.cy)], end="open", dashed=True)
@@ -324,6 +327,16 @@ def draw(c, pre_frames=None):
     c.line([(order_.r, order_.t + 60), (coupon.l, order_.t + 60)], end="open", dashed=True)
     label((order_.r + coupon.l) / 2, order_.t + 76, "discount_code")
 
+    # ---- why the ORM classes have no operations ----
+    nx, ny = coupon.x, max(coupon.b, roomlayout.b) + 22
+    nw, nh = roomlayout.r - coupon.x, 62
+    c.box(nx, ny, nw, nh, "", lw=0.9)
+    for i, line in enumerate(["Note: «ORM model» classes are persistent data entities (database tables).",
+                              "They define no operations of their own. Create, read and update logic for",
+                              "them is in the API and service modules (orders, products, admin, reviews,",
+                              "coupons, feedback, events, layout)."]):
+        c.text(nx + 6, ny + 11 + i * LH, line, FS, ha="left")
+
     frames = {}
     def frame(title, keys, pad=30, top=40, bottom=None):
         xs = [shapes[k].l for k in keys]; ys = [shapes[k].t for k in keys]
@@ -334,7 +347,7 @@ def draw(c, pre_frames=None):
     frame("Image processing", ["iv", "ad", "od", "pr", "mr", "odr", "do", "ip", "de", "sc", "se"], pad=34, top=60)
     frame("Scene analysis and measurement", ["sp", "ra", "fm", "cpe", "spl", "rr", "rb"])
     frame("Recommendation", ["rs", "cl"])
-    frame("Furniture layout", ["ls", "zo", "op", "fc", "lr", "lp", "pl"])
+    frame("Furniture layout", ["ls", "zo", "op", "fc", "lr", "ob", "lp", "pl"])
     frame("3D room reconstruction", ["r3", "cs", "r3r", "rc"])
     right = max(f[0] + f[2] for f in frames.values())
     bot = max(f[1] + f[3] for f in frames.values())

@@ -1,15 +1,4 @@
-"""
-S-5: the payment-result page may show "paid" only when the backend says so.
-
-The page (frontend/pages/payment-result.html) ignores the `?status=` in its
-own address and asks POST /api/payment/safepay/{id}/status, which needs the
-order number AND its phone and re-checks with Safepay. These tests pin what
-that answer contains for each state, and that nothing a crafted URL or a bad
-return can do makes it say "paid". The page's own decision table is tested in
-frontend/tests/paymentResult.test.mjs.
-
-FAKE-DATABASE TESTS: no real PostgreSQL, no Safepay sandbox, no browser.
-"""
+"""S-5: the payment-result page may show "paid" only when the backend says so."""
 
 from __future__ import annotations
 

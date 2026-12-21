@@ -1,21 +1,4 @@
-"""
-Keep payment secrets out of the logs (finding S-7).
-
-Safepay's tracker token (``track_...``) is a bearer for an order's payment
-page, and the redirect signature, API key and webhook signature are
-credentials. They must not sit in ``logs/app.log``, which is rotated and
-copied around. Two places would otherwise leak them without any ``logger``
-call of ours naming them:
-
-* uvicorn's access log, which prints the full request line, and Safepay sends
-  the customer back to ``/api/payment/safepay/return?tracker=...&sig=...``;
-* httpx's request log, which prints ``GET https://.../order/v1/track_...``
-  for every tracker look-up.
-
-The filter below rewrites every record, whoever wrote it, before a handler
-sees it. It is a safety net: our own messages already log only a masked
-reference (``safepay.mask_ref``), which this filter leaves alone.
-"""
+"""Keep payment secrets out of the logs (finding S-7)."""
 
 from __future__ import annotations
 

@@ -1,16 +1,4 @@
-"""
-Order confirmation email.
-
-Sending is best-effort and deliberately cannot fail an order. The order is
-already committed by the time this runs: the customer has placed it, the
-money side is agreed, and the row is the record. A dead SMTP host or a
-typo'd password must not turn that into a 500 and a lost sale — it produces
-a warning in the log and `sent=False` in the response instead.
-
-Unconfigured is a normal state, not an error. With no SMTP host set the
-project runs exactly as before and simply reports that no email went out,
-so the checkout flow can be demonstrated without a mail account.
-"""
+"""Order confirmation email."""
 
 from __future__ import annotations
 
@@ -167,9 +155,6 @@ def send_order_confirmation(order) -> bool:
         logger.info("Order #%s: confirmation emailed to %s", order.id, _masked(order.customer_email))
         return True
     except Exception as exc:
-        # Deliberately broad: every failure mode here (DNS, auth, TLS, timeout,
-        # a rejected recipient) has the same correct handling — the order
-        # stands and the customer is told the email did not go out.
         logger.warning("Order #%s: confirmation email failed (non-fatal): %s", order.id, exc)
         return False
 
@@ -188,12 +173,7 @@ _STATUS_COPY = {
 
 
 def send_status_update(order) -> bool:
-    """Tell the customer their order moved. Best-effort, like the confirmation.
-
-    Separate from the placement email because they say different things: one
-    acknowledges an order was received, this one reports what has happened to
-    it since. A status with nothing worth saying is simply not sent.
-    """
+    """Tell the customer their order moved."""
     copy = _STATUS_COPY.get(order.status)
     if copy is None:
         return False
@@ -243,12 +223,7 @@ def send_status_update(order) -> bool:
 
 
 def send_payment_update(order) -> bool:
-    """Tell a NayaPay customer whether their payment was matched, or a
-    Safepay customer that their payment went through.
-
-    Best-effort like every other email here: the payment decision is already
-    saved, and a mail server that is down must not be able to undo it.
-    """
+    """Tell a NayaPay customer whether their payment was matched, or a Safepay customer that their payment went through."""
     if order.payment_method == "safepay":
         # A failed Safepay payment is shown on screen with a retry button;
         # an email about it would only arrive after the customer has moved on.

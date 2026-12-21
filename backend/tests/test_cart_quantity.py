@@ -1,11 +1,4 @@
-"""
-UC-06: ordering more than one unit of a product.
-
-The cart now sends a quantity per line. The server stays the authority: it
-prices the line, refuses more than the stock on hand, and refuses a quantity
-that makes no sense (0, negative, absurd) instead of quietly making it 1.
-In-memory fake database; nothing is paid.
-"""
+"""UC-06: ordering more than one unit of a product."""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -38,6 +31,7 @@ def shop(monkeypatch):
             return self
         def with_for_update(self): return self
         def first(self): return products.get(self.pid)
+        def all(self): return []          # no product discounts
 
     def add(o): placed.append(o)
     def refresh(o): o.id = 101

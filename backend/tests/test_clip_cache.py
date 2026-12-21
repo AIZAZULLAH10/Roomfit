@@ -1,18 +1,4 @@
-"""
-The CLIP catalogue-embedding cache must never be damaged by a build.
-
-History: an application started against a throw-away database holding three
-test products "rebuilt" the cache from them and overwrote the real catalogue's
-293 embeddings with an empty file. These tests pin the rules that stop that:
-only a successful, valid build is written; a populated cache is replaced only
-by one that still covers it; the write is atomic; and the file records which
-catalogue it came from.
-
-A fake embedder and a fake session stand in for CLIP and the database, so no
-model is loaded and no real database is touched. Every file lives in a pytest
-temporary directory. The real-catalogue test reads the project's real product
-images and manifests but writes only to the temporary directory.
-"""
+"""The CLIP catalogue-embedding cache must never be damaged by a build."""
 from __future__ import annotations
 
 import importlib

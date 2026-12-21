@@ -1,21 +1,4 @@
-/**
- * photoLayout.js — the room layout drawn over the shopper's photo.
- *
- * Reads the same layout the 3D room shows (scanRoom3d's layoutView: the
- * layout editor's own state) and the camera that room was built through, so
- * every piece stands on the photo where it stands in the 3D room. Nothing
- * here decides placement; it only projects it (utils/photoProjection.js).
- *
- * Layers over the photo, bottom to top:
- *   floor   SVG: the floor grid, the empty zones and the selected piece's
- *           footprint, under the furniture so it never covers a piece
- *   models  one <model-viewer> per piece (model3dStage.bindLayoutModels)
- *   marks   numbered markers (HTML, so they stay crisp at any photo size),
- *           and a dashed box for a piece whose 3D model is unavailable
- *
- * The photo itself is never replaced or filtered: the grid is thin vector
- * lines drawn on top of it, clipped to the room's floor.
- */
+/** photoLayout.js — the room layout drawn over the shopper's photo. */
 
 import { bindLayoutModels } from "./model3dStage.js?v=11";
 import {
@@ -30,12 +13,6 @@ import {
 const SVG_NS = "http://www.w3.org/2000/svg";
 const FT = 0.3048;
 
-/**
- * @param {object} opts
- * @param {HTMLElement} opts.stageEl  the photo's stage (sized to the photo)
- * @param {(id:string) => void} opts.onPick  a marker was clicked
- * @param {() => void} [opts.onStatus]  a piece's model loaded or failed
- */
 export function createPhotoLayout({ stageEl, onPick, onStatus }) {
   const floor = document.createElementNS(SVG_NS, "svg");
   floor.setAttribute("class", "staged-overlay staged-overlay--floor");
@@ -259,10 +236,7 @@ export function createPhotoLayout({ stageEl, onPick, onStatus }) {
     floorAt(px) {
       return last && px ? floorPoint(last.proj, px[0], px[1]) : null;
     },
-    /**
-     * The piece drawn under a photo pixel, nearest the camera first: its
-     * projected box (footprint up to its height) with a few pixels of slack.
-     */
+    /** The piece drawn under a photo pixel, nearest the camera first: its projected box. */
     hit(px) {
       if (!last || !px) return null;
       const [u, v] = px;

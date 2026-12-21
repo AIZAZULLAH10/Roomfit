@@ -1,10 +1,4 @@
-"""
-Far-wall detection, texture fill and floor mapping for the 3D room view.
-
-Images are synthetic rooms rendered through the project's own camera model,
-so every true corner and surface is known exactly; nothing depends on a
-model download or a paid API.
-"""
+"""Far-wall detection, texture fill and floor mapping for the 3D room view."""
 
 import math
 

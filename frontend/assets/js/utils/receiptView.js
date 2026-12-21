@@ -1,11 +1,4 @@
-/**
- * receiptView.js — turns the backend's receipt into HTML. No DOM needed, so
- * it can be tested directly.
- *
- * Every value from the server goes through esc(). Nothing is calculated here
- * beyond formatting: totals, line totals and the payment wording all come
- * from the stored order via the backend.
- */
+/** receiptView.js — turns the backend's receipt into HTML. */
 
 export function esc(s) {
   return String(s ?? "")

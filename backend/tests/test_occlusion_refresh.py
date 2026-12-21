@@ -1,9 +1,4 @@
-"""
-Occlusion refresh: recutting what stands in front of a piece after it moves.
-
-The scene is synthetic — the left half of the frame is nearer the camera than
-the right — so which pixels must cover the furniture is known exactly.
-"""
+"""Occlusion refresh: recutting what stands in front of a piece after it moves."""
 
 import numpy as np
 import pytest

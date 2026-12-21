@@ -1,21 +1,4 @@
-"""
-Proof of ownership for a guest order: its number AND the phone it was placed with.
-
-The store has no accounts, so an order number alone proves nothing (they are
-sequential). Customer-facing payment routes ask for both, the same rule as
-public order tracking (api/orders.py ``track_order``).
-
-* One answer, ``NOT_FOUND``, for a missing order and for a wrong phone, so a
-  stranger learns nothing about which order numbers exist.
-* The phone is compared in constant time.
-* Failed attempts are counted per client address; after MAX_FAILURES within
-  WINDOW_S the client gets HTTP 429 until the window passes. Only failures
-  count, so a customer who types their details correctly is never locked out.
-  In memory, like the review and admin-login limiters: it resets on restart.
-
-The phone travels in a request body, never in a URL, so it stays out of
-access logs, browser history and Referer headers.
-"""
+"""Proof of ownership for a guest order: its number AND the phone it was placed with."""
 
 from __future__ import annotations
 
@@ -55,12 +38,7 @@ def reset() -> None:
 
 
 def authorized_order(db: Session, request: Request, order_id: int, phone: str) -> Order:
-    """The order, if ``phone`` is the one it was placed with; otherwise raise.
-
-    Raises 429 when this client has used up its failed attempts, 400 for a
-    phone that cannot be a phone number (a format error, nothing about any
-    order), and a uniform 404 for everything else.
-    """
+    """The order, if ``phone`` is the one it was placed with; otherwise raise."""
     client = _client(request)
     now = time.time()
     failures = _recent(client, now)

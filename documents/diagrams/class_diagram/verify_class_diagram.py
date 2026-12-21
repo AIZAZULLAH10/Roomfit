@@ -17,7 +17,7 @@ WHERE = {
     "ScenePipeline": "services/scene_pipeline.py", "RecommendationService": "services/recommendation_service.py",
     "ClipService": "services/clip_service.py", "LayoutService": "services/layout_service.py", "Zone": "services/layout_service.py",
     "Opening": "services/layout_service.py", "FitCheck": "services/layout_service.py", "LayoutResult": "services/layout_service.py",
-    "LayoutProduct": ("services/layout_service.py", "Product"), "Placement": "services/layout_service.py",
+    "LayoutProduct": ("services/layout_service.py", "Product"), "Placement": "services/layout_service.py", "Obstacle": "services/layout_service.py",
     "Room3DService": "services/room_3d_service.py", "CornerSuggestion": "services/room_3d_service.py",
     "Room3DResult": "services/room_3d_service.py", "RoomCamera": "services/room_3d_service.py",
     "Feedback": "db/models.py", "Product": "db/models.py", "Review": "db/models.py", "Event": "db/models.py",

@@ -1,19 +1,4 @@
-/**
- * layoutGeometry.js — floor-plan maths for the 3D layout editor.
- *
- * Instant fit feedback while dragging has to run in the browser, so the
- * rules the backend arranger uses (backend/app/services/layout_service.py)
- * are repeated here: stay inside the room, never overlap another piece, keep
- * out of a door's swing. Pure functions only — no DOM, no Three.js — so they
- * can be checked with Node.
- *
- * Frame: metres, origin at the back-left floor corner, +x right, +z toward
- * the camera. A placement's (x, z) is its centre; a zone's (x, z) is its
- * minimum corner. Rotations are usually quarter turns; a shopper may turn a
- * piece to any angle, and then its footprint for every check is the
- * axis-aligned box around the turned piece {x0, z0, x1, z1} (conservative:
- * never smaller than what the piece really covers).
- */
+/** layoutGeometry.js — floor-plan maths for the 3D layout editor. */
 
 const EPS = 1e-6;
 
@@ -56,11 +41,7 @@ export function footprintSize(p, rotationDeg = p.rotation_deg) {
   return [p.width_m * c + p.depth_m * s, p.width_m * s + p.depth_m * c];
 }
 
-/**
- * The four floor corners of a turned piece, [x, z] each, front edge first
- * (front-left, front-right, back-right, back-left as the piece sees it).
- * Rotation 0 faces +z; turning by r carries +z towards +x.
- */
+/** The four floor corners of a turned piece, [x, z] each, front edge first (front-left, front-right, back-right. */
 export function footprintCorners(p, at = p) {
   const a = ((at.rotation_deg ?? p.rotation_deg ?? 0) * Math.PI) / 180;
   const c = Math.cos(a), s = Math.sin(a);
@@ -94,11 +75,7 @@ export function roomRect(room) {
   return { x0: 0, z0: 0, x1: room.width, z1: room.length };
 }
 
-/**
- * Floor kept clear in front of a door and of a window, and the least a door
- * sweeps: the same numbers the layout service uses (DOOR_CLEAR_M,
- * WINDOW_DEPTH_M), so a spot the editor accepts is one auto-arrange would too.
- */
+/** Floor kept clear in front of a door and of a window, and the least a door sweeps. */
 export const DOOR_CLEAR_M = 0.9;
 export const WINDOW_DEPTH_M = 0.6;
 
@@ -137,15 +114,7 @@ export function obstacleRects(ob) {
 
 const isBlocking = (ob) => ob && ob.blocks && ob.x != null && ob.z != null;
 
-/**
- * Can `placement` stand at `at` ({x, z, rotation_deg})?
- *
- * `free`: the shopper is placing it by hand, so it may leave the detected
- * empty spaces (they are estimates from one photo); walls, other pieces,
- * door swings, windows and existing objects (with their walking space) still
- * apply. The piece then has no zone (see zoneAfterMove).
- * @returns {{ok: boolean, reason?: string}}
- */
+/** Can `placement` stand at `at` ({x, z, rotation_deg})? */
 export function checkPlacement(state, placement, at = placement, { free = false } = {}) {
   const rect = footprint(placement, at);
   if (!inside(rect, roomRect(state.room))) return { ok: false, reason: "It would go through a wall." };
@@ -179,10 +148,7 @@ export function checkPlacement(state, placement, at = placement, { free = false 
   return { ok: true };
 }
 
-/**
- * The zone a piece belongs to once placed by hand at `at`: the zone that
- * wholly contains it, or null ("elsewhere in the room").
- */
+/** The zone a piece belongs to once placed by hand at `at`: the zone that wholly contains it, or null ("elsewhere in the room"). */
 export function zoneAfterMove(state, placement, at) {
   return zoneContaining(state, footprint(placement, at))?.id ?? null;
 }
@@ -197,12 +163,7 @@ export function clampToRoom(placement, at, room) {
   };
 }
 
-/**
- * Containment slack for zones, metres. Positions and sizes cross the API
- * rounded to the millimetre, so a piece the backend placed flush with a zone
- * edge can land half a millimetre "outside" it here. 2 mm is far below any
- * meaningful furniture clearance.
- */
+/** Containment slack for zones, metres. */
 const ZONE_SLACK_M = 0.002;
 
 /** The zone whose rectangle wholly contains `rect`, or null. */
@@ -213,12 +174,7 @@ export function zoneContaining(state, rect) {
   }) || null;
 }
 
-/**
- * Pieces that are no longer valid where they stand — typically after the
- * shopper deleted, moved or shrank a zone. Each says why, so the page can
- * offer to move or remove it rather than silently keep it.
- * @returns {{placement_id: string, reason: string}[]}
- */
+/** Pieces that are no longer valid where they stand — typically after the shopper deleted, moved or shrank a zone. */
 export function placementConflicts(state) {
   const out = [];
   for (const p of state.placements) {
@@ -274,14 +230,7 @@ export function fitsZone(product, zone) {
     || (d <= zone.width_m + EPS && w <= zone.depth_m + EPS);
 }
 
-/**
- * First free spot for `product`, searching `zone` first and then the whole
- * room, centre-out so a new piece lands somewhere sensible. Wall pieces
- * (beds, wardrobes, ...) are only offered spots with their back against a
- * wall, facing into the room — the same rule auto-arrange follows — and fall
- * back to anywhere only when no wall spot is free.
- * @returns {{x:number, z:number, rotation_deg:number}|null}
- */
+/** First free spot for `product`, searching `zone` first and then the whole room, centre-out so a new piece lands somewhere sensible. */
 export function findFreeSpot(state, product, zone = null) {
   const wallPiece = WALL_BACKED.has(product.subcategory);
   const passes = wallPiece ? [true, false] : [false];
@@ -323,7 +272,7 @@ function searchSpot(state, product, zone, againstWall) {
   return null;
 }
 
-/** Next unused zone id: Z1, Z2, ... */
+/** Next unused zone id: Z1, Z2, and so on. */
 export function nextZoneId(zones) {
   const used = new Set(zones.map((z) => z.id));
   for (let i = 1; ; i++) if (!used.has(`Z${i}`)) return `Z${i}`;

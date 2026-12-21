@@ -1,10 +1,4 @@
-"""
-ABO asset pipeline: classification, naming, optimisation and file checks.
-
-These cover the decisions that put a model in front of shoppers — which type
-it is filed under, what it is called, and whether the file that ships is a
-valid, smaller copy of the original — without touching the network.
-"""
+"""ABO asset pipeline: classification, naming, optimisation and file checks."""
 
 import io
 import json

@@ -1,32 +1,4 @@
-/**
- * 3D furniture stage — renders a GLB standing on the floor of the user's room
- * photo, seen from the camera that took the photo.
- *
- * The backend solves the real camera pose from the ArUco marker and returns it
- * in `scene_analysis.camera_pose` (glTF frame: +Y up, floor y=0, metres).
- * Because those orbit angles are expressed relative to the point the furniture
- * stands on, they can be handed to <model-viewer> directly: the model's own
- * origin sits at that floor point.
- *
- * The stage only *shows* a placement: an orbit (where the camera is, relative
- * to the floor point) plus a yaw (how far the piece is turned). Deciding where
- * the piece may go is placementControls.js's job; this module never checks a
- * floor or reads the pointer, so it also works on its own when a scan has no
- * floor geometry to move the piece with.
- *
- * This replaced an earlier 2D path that cut the product out of its catalog
- * photo and pasted it in. Segmentation failed often enough to ship visible
- * garbage, and a flat sprite cannot be rotated; a mesh has real alpha and real
- * geometry, so both problems disappear rather than being tuned around.
- *
- * The meshes are rescaled to their real dimensions offline
- * (scripts/build_catalog.py). With a measured (marker) scale they are shown at
- * exactly that size. With an estimated scale a wrong guess at the camera
- * height draws every piece too big or too small, so the preview is clamped to
- * a comfortable share of the photo width (see `displayScaleFor`). Only the
- * picture changes: dimensions, fit labels and the floor checks in
- * placementControls.js all keep using the real size.
- */
+/** 3D furniture stage — renders a GLB standing on the floor of the user's room photo, seen from the camera that took the photo. */
 
 /** Narrowest a piece may appear, as a share of the photo width, when the
  *  scale is estimated. Smaller than this reads as a speck on the floor. */
@@ -58,12 +30,7 @@ export function ensureModelViewer() {
   return _loaderPromise;
 }
 
-/**
- * Size the stage to match the room photo exactly.
- *
- * The 3D layer is absolutely positioned over the stage, so the two must agree
- * to the pixel or the model drifts away from the floor it was placed on.
- */
+/** Size the stage to match the room photo exactly. */
 export function fitStageToImage(stageEl, roomImg) {
   if (!stageEl || !roomImg?.naturalWidth || !roomImg.naturalHeight) return;
   const wrap = stageEl.parentElement;
@@ -92,16 +59,7 @@ export function isPoseUsable(pose) {
   );
 }
 
-/**
- * @param {object}  opts
- * @param {Element} opts.stageEl  positioned container matching the room photo
- * @param {object}  opts.pose     camera_pose from the upload response
- * @param {(scale:number)=>void} [opts.onDisplayScale]  told the preview scale
- *        once each piece has loaded (1 = real size)
- * @param {()=>void} [opts.onModelError]  the piece's mesh could not be loaded
- *        (missing file, bad download) — so the page can say so instead of
- *        showing the bare photo with no explanation
- */
+/** once each piece has loaded (1 = real size) (missing file, bad download). */
 export function bindModel3dStage({
   stageEl,
   pose,
@@ -136,16 +94,7 @@ export function bindModel3dStage({
   let destroyed = false;
   let displayScale = 1;
 
-  /**
-   * Match the photo's lens exactly. <model-viewer> clamps the field of view
-   * to its own limits (30deg by default) unless they are set too — a phone's
-   * ~46deg vertical view clamped to 30 drew furniture 1.5x too big.
-   *
-   * It also applies the angle to the *narrower* side of the viewport, so a
-   * portrait photo needs its horizontal angle: handed the vertical one, the
-   * view came out 1.33x too wide and every piece 25% too small. Set on each
-   * layout because the stage's shape is only known once the photo is sized.
-   */
+  /** Match the photo's lens exactly. <model-viewer> clamps the field of view to its own limits. */
   function setLens() {
     const deg = `${num(narrowSideFovDeg(pose.fov_deg, stageEl))}deg`;
     viewer.setAttribute("field-of-view", deg);
@@ -153,9 +102,6 @@ export function bindModel3dStage({
     viewer.setAttribute("max-field-of-view", deg);
   }
 
-  // The size can only be judged once the mesh is in: its real dimensions
-  // come from the file. The piece stays invisible until then so it never
-  // flashes at the wrong size.
   viewer.addEventListener("load", () => {
     if (destroyed) return;
     const dims = viewer.getDimensions?.();
@@ -185,10 +131,6 @@ export function bindModel3dStage({
     viewer.setAttribute("min-camera-orbit", `-Infinity ${phi} ${radius}`);
     viewer.setAttribute("max-camera-orbit", `Infinity ${phi} ${radius}`);
 
-    // <model-viewer> always draws camera-target at the centre of its own
-    // viewport. The furniture stands on a specific patch of floor, which is
-    // rarely the middle of the photo, so the whole layer is shifted by that
-    // difference — otherwise the model appears to hover mid-frame.
     const [xPct, yPct] = targetPct;
     viewer.style.transform = `translate(${((xPct - 0.5) * 100).toFixed(3)}%, ${((yPct - 0.5) * 100).toFixed(3)}%)`;
 
@@ -229,10 +171,7 @@ export function bindModel3dStage({
       apply(false);
       return true;
     },
-    /**
-     * Show the piece at a new placement. Any field left out keeps its value.
-     * @param {{thetaDeg?, phiDeg?, radiusM?, targetPct?, yawDeg?}} next
-     */
+    /** Show the piece at a new placement. */
     setPlacement(next, { animate = false } = {}) {
       placement = { ...placement, ...next };
       apply(animate);
@@ -266,18 +205,7 @@ export function bindModel3dStage({
   };
 }
 
-/**
- * How much to scale a piece so it reads at a comfortable size in the photo.
- *
- * Returns 1 (real size) for a marker scan — that size is measured, and
- * shrinking a piece there would misreport it — and whenever the inputs are
- * missing. Otherwise the piece's on-screen width share is clamped to
- * [MIN_DISPLAY_WIDTH_FRAC, MAX_DISPLAY_WIDTH_FRAC].
- *
- * @param {object} pose        camera_pose from the upload response
- * @param {number} widthM      the mesh's real width (metres)
- * @param {number} viewWidthM  the photo's width at the piece's distance (metres)
- */
+/** How much to scale a piece so it reads at a comfortable size in the photo. */
 export function displayScaleFor(pose, widthM, viewWidthM) {
   if (pose?.source === "marker") return 1;
   if (!(widthM > 0) || !(viewWidthM > 0)) return 1;
@@ -287,11 +215,7 @@ export function displayScaleFor(pose, widthM, viewWidthM) {
   return 1;
 }
 
-/**
- * The field of view across the stage's narrower side, which is what
- * <model-viewer> expects. `vfovDeg` is the photo's vertical angle; for a
- * landscape (or unsized) stage that is already the narrower side.
- */
+/** The field of view across the stage's narrower side, which is what <model-viewer> expects. */
 export function narrowSideFovDeg(vfovDeg, stageEl) {
   const w = stageEl?.clientWidth;
   const h = stageEl?.clientHeight;
@@ -301,12 +225,7 @@ export function narrowSideFovDeg(vfovDeg, stageEl) {
   return (360 / Math.PI) * Math.atan(Math.tan(halfV) * (w / h));
 }
 
-/**
- * Width of the photo, in metres, at `radiusM` from the camera.
- *
- * `fov_deg` is the vertical field of view (what <model-viewer> takes), so the
- * horizontal span follows from the stage's aspect ratio.
- */
+/** Width of the photo, in metres, at `radiusM` from the camera. */
 function viewWidthAtM(pose, radiusM, stageEl) {
   const w = stageEl?.clientWidth;
   const h = stageEl?.clientHeight;
@@ -315,28 +234,12 @@ function viewWidthAtM(pose, radiusM, stageEl) {
   return 2 * radiusM * Math.tan(halfV) * (w / h);
 }
 
-/**
- * A number as <model-viewer> attributes need it.
- *
- * Its attribute parser silently rejects long decimals: "75.81804206091472deg"
- * is dropped and the elevation falls back to 180deg — the camera looking
- * straight up from beneath the floor, so every piece showed its underside.
- * Three decimals is a thousandth of a degree or a millimetre, far finer than
- * anything the pose is accurate to.
- */
+/** A number as <model-viewer> attributes need it. */
 function num(value) {
   return Number(Number(value).toFixed(3));
 }
 
-/**
- * The yaw that turns a piece to face the camera from an orbit of `thetaDeg`.
- *
- * glTF models face +Z, and <model-viewer> shows a model's front when the
- * camera's orbit angle is 0. The solved orbit is wherever the photographer
- * stood — usually behind the piece's +Z side, since the camera looks along
- * the floor — so with no correction every piece showed the shopper its back.
- * Turning by -theta brings the displayed angle to 0: front on.
- */
+/** The yaw that turns a piece to face the camera from an orbit of `thetaDeg`. */
 export function facingYawDeg(thetaDeg) {
   return -(Number(thetaDeg) || 0);
 }
@@ -347,21 +250,7 @@ function _resolveModelUrl(url) {
   return new URL(url.replace(/^\.\//, "../../../"), import.meta.url).href;
 }
 
-/**
- * Every piece of a room layout on the photo at once: one <model-viewer> per
- * piece, stacked over the photo (model-viewer shares one WebGL renderer
- * between elements, so this is not one GL context per piece).
- *
- * Each piece is seen through its own orbit (photoProjection.orbitFor): the
- * photo camera's position relative to that piece, so a piece stands where
- * the 3D room has it. The room's scale is the shopper's measurement, so
- * pieces are drawn at real size (no comfortable-size clamp), fitted inside
- * their catalogue box exactly as the 3D room fits them.
- *
- * @param {object}  opts
- * @param {Element} opts.stageEl  positioned container matching the room photo
- * @param {(key:string, status:"model"|"box")=>void} [opts.onStatus]
- */
+/** Every piece of a room layout on the photo at once: one <model-viewer> per piece, stacked over the photo. */
 export function bindLayoutModels({ stageEl, onStatus }) {
   const layers = new Map(); // key -> { viewer, item, ready }
   let destroyed = false;
@@ -444,11 +333,7 @@ export function bindLayoutModels({ stageEl, onStatus }) {
   }
 
   return {
-    /**
-     * Show exactly these pieces. Items: {key, modelUrl, name, size:{w,h,d},
-     * thetaDeg, phiDeg, radiusM, yawDeg, targetPct, vfovDeg, order}.
-     * A key that stays keeps its loaded model and only moves.
-     */
+    /** Show exactly these pieces. */
     async sync(items) {
       if (destroyed) return false;
       const ok = await ensureModelViewer();

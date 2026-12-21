@@ -1,13 +1,4 @@
-"""
-Public order tracking: one order, found by its number AND its phone.
-
-The old lookup took a phone number alone and returned every order on it with
-the customer's e-mail, delivery address and Safepay tracker token. These tests
-pin the replacement: both values required, a trimmed response, one generic
-answer for every mismatch, and a limit on failed attempts.
-
-Uses an in-memory fake database; no network, no real Safepay.
-"""
+"""Public order tracking: one order, found by its number AND its phone."""
 
 from __future__ import annotations
 

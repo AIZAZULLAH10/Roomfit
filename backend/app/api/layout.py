@@ -1,17 +1,4 @@
-"""
-Furniture layout for the 3D room view
-─────────────────────────────────────
-POST /api/layout/auto          fill the room's zones with furniture that fits
-POST /api/layout/recommend     products that fit each zone, with reasons
-POST /api/layout/{upload_id}   save the shopper's edited layout
-GET  /api/layout/{upload_id}   load it again
-
-The arrangement itself lives in services/layout_service.py; this module only
-gathers its inputs (products with real sizes, CLIP similarity to the scanned
-room) and shapes the response. Frame and units as in that service: metres,
-origin at the back-left floor corner, placement (x, z) is the footprint's
-centre.
-"""
+"""Furniture layout for the 3D room view POST /api/layout/auto          fill the room's zones with furniture that fits POST /api/layout/recommend     products that fit each zone, with reasons POST /api/layout/{upload_id}   save the shopper's edited layout GET  /api/layout/{upload_id}   load it again"""
 
 import logging
 import math
@@ -80,12 +67,7 @@ class OpeningIn(BaseModel):
 
 
 class ObstacleIn(BaseModel):
-    """An existing object on the floor, as the 3D room reported it.
-
-    (x, z) is the footprint's minimum corner, like a zone's. The clearance is
-    the walking space kept free around it; the footprint stays what the object
-    occupies. Bounded so a bad client cannot wall off the room.
-    """
+    """An existing object on the floor, as the 3D room reported it."""
     id: str = Field(min_length=1, max_length=20)
     label: str = Field(default="", max_length=40)
     x: float
@@ -147,9 +129,6 @@ class AutoLayoutIn(_RoomScoped):
     #: Pieces kept where they are. Only meaningful with `zone_ids`: a whole-
     #: room arrange starts from an empty room.
     fixed: list[FixedPlacementIn] = Field(default_factory=list, max_length=64)
-    #: "fill" (the original greedy fill, default for existing callers) or
-    #: "groups": no furniture type needed — each zone gets a coherent set
-    #: (an anchor piece and its companions) chosen from every suitable type.
     mode: Literal["fill", "groups"] = "fill"
     #: The shopper's own limits; hard filters when given.
     max_price: float | None = Field(default=None, gt=0)
@@ -260,9 +239,6 @@ def auto_layout(body: AutoLayoutIn, db: Session = Depends(get_db)) -> AutoLayout
 
     ranked = body.product_ids
     if ranked:
-        # A recommendation whose 3D file is missing renders as a plain box.
-        # Those go after the ones that can be shown as furniture, keeping
-        # the scanner's order within each group.
         has_model = {p.id for p in products if _model_on_disk(p.model_url)}
         ranked = ([i for i in ranked if i in has_model]
                   + [i for i in ranked if i not in has_model])
@@ -288,11 +264,7 @@ def auto_layout(body: AutoLayoutIn, db: Session = Depends(get_db)) -> AutoLayout
 @router.post("/recommend", response_model=ZoneRecommendOut,
              summary="Products that physically fit each empty zone")
 def recommend_for_zones(body: ZoneRecommendIn, db: Session = Depends(get_db)) -> ZoneRecommendOut:
-    """Each zone judged on its own: footprint at 0°/90°, the ceiling, walls,
-    door swings, windows and walking space. A zone nothing fits comes back
-    with an empty list and a reason; oversized pieces are never padded in.
-    The catalogue itself is untouched — this only filters what is suggested.
-    """
+    """Each zone judged on its own: footprint at 0°/90°, the ceiling, walls, door swings, windows and walking space."""
     products, unknown = _catalogue(
         db, body.category, body.subcategories, None,
         with_extras=not body.subcategories, max_price=body.max_price, color=body.color,
@@ -352,13 +324,7 @@ def _model_on_disk(url: str | None) -> bool:
 def _catalogue(db: Session, category, subcategories, product_ids, *,
                with_extras: bool = False, max_price: float | None = None,
                color: str | None = None) -> tuple[list[Product], int]:
-    """Visible products with sizes, and how many were skipped for having none.
-
-    A product without all three sizes can never be promised to fit, so it is
-    left out of fit-based results (it stays in the store). `with_extras`
-    widens a room to the types from other rooms that suit it (ROOM_EXTRAS:
-    a desk and chair in a bedroom), so no furniture type has to be chosen.
-    """
+    """Visible products with sizes, and how many were skipped for having none."""
     query = db.query(ProductRow).filter(ProductRow.is_hidden.is_(False))
     extras = ROOM_EXTRAS.get(category or "", ()) if with_extras else ()
     if category and extras:

@@ -1,16 +1,4 @@
-"""
-Admin routes — order dashboard.
-
-POST  /api/admin/login          → exchange the admin password for a token
-GET   /api/admin/stats          → counts for the dashboard header
-GET   /api/admin/orders         → list orders, newest first
-GET   /api/admin/orders/{id}    → one order
-PATCH /api/admin/orders/{id}    → move an order to the next status
-
-Everything except login is behind `require_admin`. The order rows carry
-customers' names, phones, emails and home addresses, so an unauthenticated
-read is not an option.
-"""
+"""Admin routes — order dashboard."""
 
 import logging
 import uuid
@@ -51,9 +39,6 @@ router = APIRouter(prefix="/api/admin", tags=["admin"])
 #: different port, so a relative path would resolve against the wrong origin.
 _PUBLIC_BASE = "http://127.0.0.1:8000"
 
-#: Where an order can go from where it is. Encoded rather than left to the
-#: UI so a stale dashboard tab cannot walk an order backwards, and so
-#: "delivered" and "cancelled" are genuinely final.
 TRANSITIONS: dict[str, set[str]] = {
     "pending":   {"confirmed", "cancelled"},
     "confirmed": {"shipped", "cancelled"},
@@ -120,9 +105,7 @@ PAYMENT_TRANSITIONS: dict[str, set[str]] = {
 
 
 def _payment_gate_open(order: Order) -> bool:
-    """An order paid online may only be confirmed once its payment is in:
-    matched by the admin (NayaPay) or verified by the gateway (Safepay; older
-    orders may still say JazzCash, which is no longer offered)."""
+    """An order paid online may only be confirmed once its payment is in: matched by the admin."""
     return order.payment_method not in ("nayapay", "jazzcash", "safepay") or order.payment_status == "paid"
 
 
@@ -214,11 +197,6 @@ def update_status(order_id: int, payload: StatusIn, db: Session = Depends(get_db
 
     wanted = payload.status.strip().lower()
 
-    # Cancelling a Safepay order races the customer's payment (a Safepay page
-    # may still be open). Ask Safepay first, without any lock, so a payment
-    # already made is recorded; then take the row lock and decide on the
-    # order as it is now. A payment arriving after this is flagged by
-    # payments._settle. COD orders skip all of this and behave as before.
     if wanted == "cancelled" and order.payment_method == "safepay":
         settle_before_cancel(db, order)
         order = lock_order(db, order_id)
@@ -313,10 +291,6 @@ def update_payment(order_id: int, payload: PaymentIn, db: Session = Depends(get_
     return _row(order)
 
 
-# ══════════════════════════════════════════════════════════════════════
-#  Catalogue
-# ══════════════════════════════════════════════════════════════════════
-
 class ProductRow(BaseModel):
     id: int
     name: str
@@ -393,12 +367,7 @@ async def create_product(
     image_url: str | None = Form(default=None),
     db: Session = Depends(get_db),
 ):
-    """Create a product from the dashboard form.
-
-    Accepts an uploaded image or a URL. A product with no image would render
-    as a broken tile everywhere it appears and embed as noise in CLIP, so one
-    of the two is required.
-    """
+    """Create a product from the dashboard form."""
     name = name.strip()
     if len(name) < 2:
         raise HTTPException(status_code=400, detail="Give the product a name.")
@@ -470,9 +439,6 @@ def delete_product(product_id: int, db: Session = Depends(get_db)):
     product = db.query(Product).filter(Product.id == product_id).first()
     if product is None:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found.")
-    # Past orders store a snapshot of each line (name and price are copied
-    # into the order), so removing the product does not corrupt order history.
-    # Hiding is still the better default, and the dashboard says so.
     db.delete(product)
     db.commit()
     logger.info("Product #%s deleted.", product_id)
@@ -496,10 +462,6 @@ async def _save_product_image(image: UploadFile) -> str:
     # the frontend's asset tree like the generated thumbnails do.
     return f"{_PUBLIC_BASE}/product-images/{filename}"
 
-
-# ══════════════════════════════════════════════════════════════════════
-#  Analytics
-# ══════════════════════════════════════════════════════════════════════
 
 class CountRow(BaseModel):
     label: str
@@ -568,9 +530,6 @@ def analytics(
         .order_by(func.date(Event.created_at)).all()
     )
 
-    # Trending is what actually sold, not what was looked at: order lines
-    # carry more signal than clicks, and they cannot be inflated by anyone
-    # posting to the public events endpoint.
     sold: dict[int, int] = {}
     for (items,) in db.query(Order.items).filter(Order.created_at >= since,
                                                  Order.status.notin_(("cancelled", "expired"))).all():

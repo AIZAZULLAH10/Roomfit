@@ -1,10 +1,4 @@
-"""
-Per-zone fit and recommendations, zone-scoped arrangement, zone metadata and
-dimension provenance.
-
-Everything here is synthetic: products are plain dataclasses, the database is
-a stub, and images are generated, so no paid API or model is ever called.
-"""
+"""Per-zone fit and recommendations, zone-scoped arrangement, zone metadata and dimension provenance."""
 
 import json
 import math

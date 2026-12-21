@@ -1,23 +1,4 @@
-/**
- * zoneEditor.js — show the empty floor zones and let the shopper fix them.
- *
- * Every zone is a translucent green rectangle on the floor, labelled with its
- * id and size ("Z2 · 2.1 × 1.6 m"). Zones the photo does not show (floor
- * below its bottom edge, source "assumed") are amber and say so, because
- * they are a guess about where the photographer stood. In zone-edit mode:
- *
- *   drag on empty floor   draw a new zone            (source "manual")
- *   drag a zone           move it
- *   drag a corner handle  resize it (the opposite corner stays put)
- *   Delete button / key   remove the selected zone
- *
- * Zones are clamped inside the room, and a change that would overlap another
- * zone or a door's swing shows red and is undone on release.
- *
- * The zones themselves live in the layout editor's single state object; this
- * module only draws `state.zones` and proposes changes through `commit`, so
- * auto-arrange always sees exactly what is on screen.
- */
+/** zoneEditor.js — show the empty floor zones and let the shopper fix them. */
 
 import {
   MIN_ZONE_SIDE_M,
@@ -37,14 +18,6 @@ const COLOURS = {
 const FLOOR_LIFT = 0.006; // above the floor texture, below furniture
 const HANDLE_SIZE = 0.16;
 
-/**
- * @param {object} opts
- * @param {object} opts.viewer      from createRoom3dViewer()
- * @param {Function} opts.getState  () => layout state
- * @param {Function} opts.commit    (mutator(state), label) => void
- * @param {Function} [opts.onSelect]  (zone|null) => void
- * @param {Function} [opts.onBlocked] (message) => void
- */
 export function createZoneEditor({
   viewer,
   getState,
@@ -143,10 +116,6 @@ export function createZoneEditor({
     m.fill.scale.set(zone.width_m, 1, zone.depth_m);
     m.edge.scale.set(zone.width_m, 1, zone.depth_m);
     m.fill.material.color.setHex(colour);
-    // Outside zone editing a zone is a subtle guide, faint enough that the
-    // floor texture and furniture read through it; assumed zones (floor
-    // below the photo's edge) fainter still, with a dashed edge. A selected
-    // zone stands out in every mode, so choosing one from a list shows where it is.
     const assumed = zone.source === "assumed";
     m.fill.material.opacity = !enabled
       ? selected

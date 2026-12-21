@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>About — RoomFit</title>
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=34" />
     <link rel="stylesheet" href="../assets/css/home.css?v=10" />
     <link rel="stylesheet" href="../assets/css/about.css?v=7" />
   </head>
@@ -28,9 +28,6 @@
       </div>
     </section>
 
-    <!-- HOW IT WORKS: what the system actually does, one step per slide.
-         Navigation is added by components/featureSlider.js; without
-         JavaScript the slides remain a horizontally scrollable list. -->
     <section class="about-slider" aria-labelledby="about-slider-title">
       <div class="container">
         <div class="section-title" data-reveal>
@@ -215,9 +212,6 @@
           <p>A piece from each room in the store</p>
         </div>
 
-        <!-- Swipeable row of product cards; arrows and dots are added by
-             components/productCarousel.js. Replaced a rotating 3D carousel
-             that auto-played, mirrored the cards behind it and shrank on phones. -->
         <div
           class="featured-track"
           id="featured-track"
@@ -337,7 +331,7 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "../assets/js/components/navbar.js";
+      } from "../assets/js/components/navbar.js?v=2";
       import { renderFooter } from "../assets/js/components/footer.js";
       import { initTheme } from "../assets/js/utils/theme.js";
       import { initScrollReveal } from "../assets/js/utils/scrollReveal.js";

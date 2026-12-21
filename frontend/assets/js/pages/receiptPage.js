@@ -1,12 +1,4 @@
-/**
- * receiptPage.js — pages/receipt.html?order=<id>
- *
- * The receipt is read from the backend every time (it is built from the
- * stored order), so it is available again after the confirmation screen is
- * gone. Access needs the order number AND its phone: the phone is recalled
- * from this tab if the order was just placed/tracked, otherwise asked for. It
- * is never put in the URL.
- */
+/** receiptPage.js — pages/receipt.html?order=<id> */
 import { fetchReceipt, recallOrderPhone, rememberOrderPhone } from "../api/ordersApi.js";
 import { receiptHTML, esc } from "../utils/receiptView.js";
 import { parseProductId } from "../utils/productView.js";

@@ -1,10 +1,5 @@
 import { logoLockup } from "./logo.js";
-/**
- * footer.js — shared footer component.
- *
- * Every link goes somewhere real: no social icons or newsletter forms that
- * would only be placeholders.
- */
+/** footer.js — shared footer component. */
 export function renderFooter(depth = "root") {
   const b = depth === "pages" ? "../" : "";
   const shop = (cat) =>

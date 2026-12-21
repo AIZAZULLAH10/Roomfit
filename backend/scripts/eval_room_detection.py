@@ -1,17 +1,4 @@
-"""Record what the room-detection stages report for a set of photos.
-
-Runs exactly the stages the scan pipeline runs before recommendation —
-decode/resize, YOLO, SegFormer, RoomAnalyser — and nothing that touches the
-database, the product catalogue or the CLIP cache. Run it before and after a
-detection change and compare the two JSON files with --compare.
-
-    python -m scripts.eval_room_detection --out before.json  img1.jpg img2.jpg
-    python -m scripts.eval_room_detection --out after.json --overlays out_dir ...
-    python -m scripts.eval_room_detection --compare before.json after.json
-
-This reports what was detected, not whether it was right: there is no ground
-truth here. Accuracy needs a person to look at the overlays.
-"""
+"""Record what the room-detection stages report for a set of photos."""
 
 from __future__ import annotations
 

@@ -1,9 +1,4 @@
-"""
-Multiple empty-zone detection tests.
-
-Synthetic floors with a known layout, so the number and placement of zones
-can be asserted rather than eyeballed.
-"""
+"""Multiple empty-zone detection tests."""
 
 import numpy as np
 

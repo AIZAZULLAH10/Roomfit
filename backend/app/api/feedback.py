@@ -1,16 +1,4 @@
-"""
-POST /api/feedback — a shopper's verdict on a recommendation.
-
-    { "upload_id": "...", "product_id": 12, "vote": 1 }     good
-    { "upload_id": "...", "product_id": 12, "vote": -1 }    bad
-    { "upload_id": "...", "product_id": 12, "vote": 0 }     take it back
-
-The vote is stored with the room it was about, and the recommender weighs it
-by how similar each future room is (see RecommendationService). Anonymous and
-public, so it is bounded three ways: the vote is one of three fixed values,
-the product must exist, and one row per (upload, product) means repeating a
-click changes a vote rather than stacking it.
-"""
+"""POST /api/feedback — a shopper's verdict on a recommendation."""
 
 import logging
 from typing import Literal

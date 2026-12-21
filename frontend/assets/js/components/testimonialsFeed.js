@@ -1,11 +1,4 @@
-/**
- * Fill the home page testimonial slider with real customer reviews.
- *
- * The server picks them: visible reviews of 4 stars or more that carry a
- * comment, newest first. If none qualify yet, the slider is left exactly as
- * the page shipped it, so a new store is not left with an empty section.
- * Review text is user-written and is escaped, never inserted as markup.
- */
+/** Fill the home page testimonial slider with real customer reviews. */
 
 import { ROUTES } from "../../../config.js";
 import { apiFetch } from "../api/apiClient.js?v=2";

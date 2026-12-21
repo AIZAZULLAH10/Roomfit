@@ -1,15 +1,4 @@
-"""
-Existing objects in the 3D room and the layout.
-
-Covers: objects saved with the scan, scans that have none, wall textures that
-leave real objects out (and keep wall pictures), the room-space footprint, zones
-that never overlap an object, and auto-arrange / fit checks that keep new
-furniture off an object and its walking space as well as off door swings and
-window strips.
-
-All scenes are synthetic and live in a temporary folder; no model, upload folder
-or database is touched.
-"""
+"""Existing objects in the 3D room and the layout."""
 
 import json
 

@@ -8,10 +8,6 @@ print(f"Hallway image: {w}x{h}")
 gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
 
-# Known door region from previous analysis: around center of image
-# Brown double door roughly at x=350-550, y=200-1000 area
-# Let's sample specific points to understand the door vs wall vs floor
-
 # Sample brightness at various points
 points = [
     (450, 400, "door center area"),

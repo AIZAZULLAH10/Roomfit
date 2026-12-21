@@ -1,30 +1,4 @@
-/**
- * placementControls.js — let the shopper turn and move the staged piece.
- *
- * Two toggles decide what a drag on the room photo does:
- *
- *   Rotate  — drag left/right to turn the piece a full 360 degrees
- *   Move    — drag the piece across the floor
- *
- * Both start off, so the preview behaves like a picture until the shopper
- * asks for more: no stray turn from a scroll, no fight over touch gestures.
- * Only one is on at a time.
- *
- * Every change is checked against the free floor the backend measured (see
- * utils/floorFrame.js): the piece's whole footprint, turned as it is drawn and
- * with the safety margin, must lie on free floor. Floor the photo does not show
- * counts as blocked, so the piece can never leave the picture or stand on
- * something. A drag into a blocked spot slides along the obstacle where it can
- * and otherwise stays put.
- *
- * A piece that is already too big for where it stands (the backend stages
- * oversized pieces at their real size, labelled) may still be turned — a long
- * sofa can fit once turned — but not moved until it fits.
- *
- * Position lives in floor metres, never in screen pixels: the camera is
- * re-aimed at the new floor point, so the piece shrinks as it moves away just
- * as it would in the room.
- */
+/** placementControls.js — let the shopper turn and move the staged piece. */
 
 /** A drag across the full width of the photo turns the piece once around. */
 const DEGREES_PER_STAGE_WIDTH = 360;
@@ -38,22 +12,7 @@ const BLOCKED_NOTICE_MS = 1800;
 
 const MODES = new Set(["rotate", "move"]);
 
-/**
- * @param {object}   opts
- * @param {Element}  opts.stageEl     the element the room photo and 3D layer sit in
- * @param {object}   opts.stage       controller from bindModel3dStage()
- * @param {object}   opts.frame       floor frame from createFloorFrame()
- * @param {number[]} opts.homePct     [x, y] where the backend placed the piece, as fractions
- * @param {Object<string, Element>} opts.buttons  { rotate, move } toggle buttons
- * @param {Function} [opts.onModeChange]  (mode: "off"|"rotate"|"move") => void
- * @param {Function} [opts.onChange]      ({ fitsHere, changed }) => void — after any change
- * @param {Function} [opts.onMoveStart]   () => void — a move drag began
- * @param {Function} [opts.onMoved]       ({ px, py } | null) => void — a move drag ended:
- *                                        where the piece now stands (analysed-image pixels),
- *                                        or null when it ended where it began
- * @param {Function} [opts.onBlocked]     (message) => void — a change was refused
- * @returns {object|null}
- */
+/** where the piece now stands (analysed-image pixels), or null when it ended where it began */
 export function bindPlacementControls({
   stageEl,
   stage,

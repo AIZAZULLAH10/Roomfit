@@ -1,9 +1,4 @@
-/**
- * apiClient.js
- * Single fetch wrapper. Parses the backend's error envelope:
- *   { "error": { "code": "...", "message": "...", "details": {} } }
- * Every API module imports apiFetch — no fetch() calls anywhere else.
- */
+/** apiClient.js Single fetch wrapper. */
 
 export class ApiError extends Error {
   constructor(code, message, details = {}, status = 0) {
@@ -38,17 +33,7 @@ export async function apiFetch(url, options = {}) {
   return body;
 }
 
-/**
- * POST a FormData body with upload progress. fetch() cannot report how much
- * of a request body has been sent, so this one call uses XMLHttpRequest; the
- * result and errors are the same as apiFetch's.
- *
- * @param {string}   url
- * @param {FormData} body
- * @param {{onUploadProgress?: (fraction: number) => void, signal?: AbortSignal}} [opts]
- *        `onUploadProgress` gets the share of the body sent (0..1), measured
- *        by the browser; `signal` aborts the request (ApiError code "aborted").
- */
+/** POST a FormData body with upload progress. fetch() cannot report how much of a request body has been sent. */
 export function apiUpload(url, body, { onUploadProgress, signal } = {}) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -87,16 +72,7 @@ export function apiUpload(url, body, { onUploadProgress, signal } = {}) {
   });
 }
 
-/**
- * Turn whatever the backend sent into a readable error.
- *
- * Three shapes reach here. The project's own envelope is `{error: {...}}`,
- * but FastAPI answers a failed request body with `{detail: [...]}` and a
- * raised HTTPException with `{detail: "..."}` — neither of which has an
- * `error` key. Reading only the first shape meant every validation failure
- * surfaced as the bare string "HTTP 422", which tells the shopper nothing
- * about which field the server rejected.
- */
+/** Turn whatever the backend sent into a readable error. */
 function toApiError(body, status) {
   if (body?.error) {
     const e = body.error;

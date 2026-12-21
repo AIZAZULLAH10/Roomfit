@@ -1,13 +1,4 @@
-"""
-Unit tests for the 30% milestone.
-
-Covers:
-  1. ImageValidator — all rejection paths + happy path
-  2. Static catalog  — data integrity checks
-  3. MarkerDetector  — instantiation and result shape
-
-All tests run with zero network calls (no Gemini, no MongoDB).
-"""
+"""Unit tests for the 30% milestone."""
 
 import io
 import numpy as np
@@ -150,12 +141,7 @@ class TestMarkerDetector:
 class TestRoomAnalyser:
 
     def _synthetic_room(self) -> np.ndarray:
-        """
-        640×480 synthetic image that mimics a simple room:
-          - white rectangle upper-centre  → window candidate
-          - beige strip at bottom         → floor candidate
-          - rest mid-grey                 → wall candidate
-        """
+        """640×480 synthetic image that mimics a simple room."""
         img = np.full((480, 640, 3), 110, dtype=np.uint8)     # mid-grey walls
         img[340:, :] = (188, 210, 230)                          # floor strip (beige)
         img[60:180, 220:420] = 250                              # bright window region

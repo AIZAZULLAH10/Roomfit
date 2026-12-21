@@ -1,10 +1,4 @@
-"""
-S-7: payment references, refund states, and payment secrets in logs.
-
-Fake-database and in-process tests (no real PostgreSQL, no Safepay). The
-database-level uniqueness of a payment reference, and the migration helper, are
-verified against real PostgreSQL in test_postgres_integration.py.
-"""
+"""S-7: payment references, refund states, and payment secrets in logs."""
 
 from __future__ import annotations
 

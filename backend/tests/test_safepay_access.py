@@ -1,16 +1,4 @@
-"""
-Safepay start/status are for the order's owner only (findings S-1 and S-3).
-
-* S-1: an order number alone proves nothing. /start and /status need the
-  number AND the phone the order was placed with, in the request body; every
-  mismatch gets the same 404; failed attempts are rate limited per client.
-* S-3: the order's row lock is never held while Safepay is being called.
-
-The fake database below tracks the lock: ``with_for_update()`` + ``first()``
-takes it and ``commit()`` releases it, and the fake gateway records a
-violation if it is called while the lock is held. No network, no real
-Safepay, no real PostgreSQL: row locking itself is NOT exercised here.
-"""
+"""Safepay start/status are for the order's owner only (findings S-1 and S-3)."""
 
 from __future__ import annotations
 

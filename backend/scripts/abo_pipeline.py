@@ -1,37 +1,4 @@
-"""
-Acquire 3D furniture from Amazon Berkeley Objects (ABO) for the catalog.
-
-Why ABO. It is the one public source of *real product* furniture meshes at
-scale: 7,953 glTF models of items that were actually sold, authored at true
-size in metres, Y-up and facing +Z, each tied to a listing with a name,
-dimensions and colour. The licence was read from the bucket itself
-(`LICENSE-CC-BY-4.0.txt`, and the README beside it): Creative Commons
-Attribution 4.0, credit "Amazon.com". That permits modification and commercial
-use as long as the credit, a licence link and a note of changes travel with
-the models — which is what `registry.json` and the credits page are for.
-
-Why a pipeline rather than a bulk download. The full 3D archive is 165 GB and
-most of it is rugs, wall art and pillows. Everything here works from the
-metadata (88 MB) first, so only the models that pass classification, the
-quality filters and de-duplication are ever fetched.
-
-Why not trust ABO's `product_type`. It is wrong often enough to matter: sofas
-are filed under OTTOMAN, nightstands under BED. The English product name is
-what a shopper reads, so classification is done on that, and anything the name
-cannot place is left out rather than guessed.
-
-Stages (each re-runnable, each reads and writes `storage/abo/registry.json`):
-
-    python -m scripts.abo_pipeline index               # metadata -> candidates.json
-    python -m scripts.abo_pipeline select --pilot      # choose models per type
-    python -m scripts.abo_pipeline fetch               # download originals (resumable)
-    python -m scripts.abo_pipeline optimize            # web-ready GLB + validation
-    python -m scripts.render_thumbnails_browser --missing
-    python -m scripts.abo_pipeline review <asset_id> approve|reject [--reason ...]
-    python -m scripts.abo_pipeline manifest            # approved -> storage/abo_manifest.json
-    python -m app.db.seed                              # adds the new products
-    python -m scripts.abo_pipeline report              # inventory and storage
-"""
+"""Acquire 3D furniture from Amazon Berkeley Objects (ABO) for the catalog."""
 
 from __future__ import annotations
 
@@ -96,9 +63,6 @@ LICENSE = {
 
 # ── Classification ────────────────────────────────────────────────────────
 
-#: Words that put a model out of scope whatever else its name says. Children's
-#: and pet furniture, covers and accessories are not what the store sells;
-#: recliners and gaming chairs read as dated next to the rest of the range.
 EXCLUDE = re.compile(
     r"\b(kids?|child|children'?s?|toddler|baby|infant|nursery|pet|dog|cat|"
     r"cover|slipcover|cushion|pillow|mattress|topper|gaming|massage|recliner|"
@@ -159,9 +123,6 @@ OUTDOOR_TYPES = {
     "benches": "outdoor_benches", "daybeds": "outdoor_daybeds",
 }
 
-#: Design vocabulary that marks a contemporary piece, and words that mark a
-#: dated or purely utilitarian one. The scores only order candidates within a
-#: type; the final say is a person looking at the rendered thumbnail.
 CONTEMPORARY = {
     "modern": 2, "contemporary": 2, "mid-century": 3, "midcentury": 3, "minimalist": 2,
     "scandinavian": 3, "curved": 3, "channel": 2, "channel-tufted": 3, "boucle": 3,
@@ -185,9 +146,6 @@ NEUTRAL = re.compile(r"\b(beige|cream|ivory|oat|oatmeal|taupe|sand|linen|grey|gr
 LOUD = re.compile(r"\b(red|pink|orange|yellow|purple|lime|turquoise|teal|fuchsia|"
                   r"magenta|aqua)\b", re.I)
 
-#: Materials named in the product title. The listing's own `material` field is
-#: not used: for one brand it reads "stone" on every product, which is the
-#: brand name leaking in, not the material.
 MATERIALS = (
     # "Faux leather" before "leather", or vinyl is sold as hide.
     ("boucle", "Bouclé"), ("velvet", "Velvet"), ("faux leather", "Faux leather"),
@@ -312,19 +270,10 @@ def classify(name: str) -> str | None:
 
 
 def _brand_free_title(name: str, brand: str | None) -> str:
-    """The product title without the retailer and brand prefix.
-
-    "Amazon Brand – Rivet Sloane Mid-Century Modern Sofa with Tufted Back,
-    79.9"W, Storm" becomes "Sloane Mid-Century Modern Sofa with Tufted Back".
-    Everything after the first comma is size and colour, which the store shows
-    separately.
-    """
+    """The product title without the retailer and brand prefix."""
     title = name.split(",")[0]
     title = re.sub(r"^\s*(an\s+)?(amazon brand|marca amazon|marque amazon|marchio amazon)\s*[-–—:]\s*",
                    "", title, flags=re.I)
-    # Some brands write "Alkove - Hayes - Modern Coffee Table - Wild Oak":
-    # brand, line, product, finish. The product is the segment that names a
-    # piece of furniture.
     segments = [s for s in re.split(r"\s+[-–—]\s+", title) if s.strip()]
     title = next((s for s in segments if any(p.search(s) for p, _ in _RULES)), segments[0])
     for word in filter(None, [brand, *_HOUSE_BRANDS]):
@@ -359,16 +308,8 @@ _DESCRIPTIVE = set(
 
 
 def display_name(title: str, subcategory: str) -> str:
-    """A shop name with the product-line name removed.
-
-    Line names ("Sloane", "Andover") are the retailer's trademarks. Keeping
-    them would suggest an endorsement CC BY explicitly does not grant, and they
-    mean nothing to a shopper here anyway.
-    """
+    """A shop name with the product-line name removed."""
     words = title.split()
-    # The line name, when there is one, is the single word the title opens
-    # with: "Sloane Mid-Century Modern Sofa". Only that word is considered,
-    # so "Sliding Door Wardrobe" keeps "Sliding" once "Loue" is gone.
     if (len(words) > 2 and words[0].isalpha() and words[0][:1].isupper()
             and words[0].lower() not in _DESCRIPTIVE):
         words = words[1:]
@@ -524,10 +465,6 @@ PILOT_QUOTA = {
 }
 
 
-#: Expansion targets: how many approved models each type should reach in
-#: total (the pilot counts toward them). Deeper where Pakistani homes buy
-#: most — seating, beds, wardrobes, dining for large families — and every
-#: outdoor model ABO has that passes the filters, because it has few.
 EXPANSION_QUOTA = {
     "sofas": 10, "sectionals": 10, "loveseats": 4, "accent_chairs": 12, "ottomans": 5,
     "coffee_tables": 10, "end_tables": 9, "consoles": 4, "tv_stands": 6, "bookshelves": 6,
@@ -540,13 +477,7 @@ EXPANSION_QUOTA = {
 
 
 def _interleave_styles(candidates: list[dict], min_score: float) -> list[dict]:
-    """Within each type, take the best of each style in turn.
-
-    Pure score order fills every type with mid-century pieces, because that
-    vocabulary scores highest and one brand uses it on almost everything. A
-    library for Pakistani homes needs contemporary, modern and plain pieces
-    too, so each round takes the next-best candidate of every style.
-    """
+    """Within each type, take the best of each style in turn."""
     by_type: dict[str, dict[str, list[dict]]] = defaultdict(lambda: defaultdict(list))
     for c in candidates:
         if c["score"] >= min_score:
@@ -585,9 +516,6 @@ def cmd_select(args) -> int:
         quota = {sub: args.per_type for sub in {c["subcategory"] for c in candidates}}
     if args.types:
         quota = {sub: n for sub, n in quota.items() if sub in args.types.split(",")}
-    # Hand-picked ids bypass the quotas and the score order: the score ranks
-    # vocabulary, and a person choosing for a Pakistani living room weighs
-    # things it cannot (seat count, scale, how a finish reads in the render).
     wanted = {i.strip() for i in args.ids.split(",") if i.strip()}
 
     # What the registry already holds counts toward each type's quota, so
@@ -640,11 +568,7 @@ def cmd_select(args) -> int:
 # ── Stage: fetch ──────────────────────────────────────────────────────────
 
 def _download(url: str, dest: Path) -> int:
-    """Download with resume. Returns bytes on disk; raises on failure.
-
-    A `.part` file is resumed with a Range request, so an interrupted run
-    continues instead of starting a 70 MB file again.
-    """
+    """Download with resume."""
     part = dest.with_suffix(dest.suffix + ".part")
     for attempt in range(1, RETRIES + 1):
         have = part.stat().st_size if part.exists() else 0
@@ -750,20 +674,7 @@ def _has_alpha(image) -> bool:
 
 
 def optimise_glb(source: Path, dest: Path, max_px: int) -> dict:
-    """Re-encode a GLB's textures for the web and repack its binary chunk.
-
-    ABO ships three 4096px textures per model (base colour and normal map as
-    PNG, roughness/metalness as JPEG): ~70 MB for a sofa, of which the mesh is
-    under 0.5 MB. Downscaling to 2048px and storing opaque maps as JPEG takes
-    that to ~3 MB with no extension the viewers would need to support.
-
-    gltf-transform's texture step was tried first and fails on Windows inside
-    its image library ("colourspace: parameter space not set"); Pillow is
-    already a dependency and handles these files.
-
-    Geometry is copied byte for byte: the meshes are already modest (2k–400k
-    faces, filtered at index time), and simplifying them would cost detail.
-    """
+    """Re-encode a GLB's textures for the web and repack its binary chunk."""
     from PIL import Image
 
     gltf, binary = read_glb(source)

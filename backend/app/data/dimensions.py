@@ -1,19 +1,4 @@
-"""
-Where a product's width/depth/height came from, and how far to trust it.
-─────────────────────────────────────────────────────────────────────────────
-Fit checks treat a size as a hard limit, so they need to know whether it is a
-manufacturer figure or a guess. Every product row records one of:
-
-    verified        taken from a reliable product specification
-    model_measured  measured from a true-scale 3D model of the actual product
-                    (the Amazon Berkeley Objects set is authored in metres)
-    estimated       the mesh was rescaled to its furniture type's typical size
-                    (scripts/build_catalog.py), so only proportions are real
-    manual          entered or corrected by an administrator
-
-Internal convention: centimetres on the product row, metres in every fit and
-layout calculation (divide by 100 at the boundary, never later).
-"""
+"""Where a product's width/depth/height came from, and how far to trust it."""
 
 from __future__ import annotations
 
@@ -33,9 +18,6 @@ TRUSTED_SOURCES: Final[frozenset[str]] = frozenset({
     DIMS_VERIFIED, DIMS_MODEL_MEASURED, DIMS_MANUAL,
 })
 
-#: Extra room an estimated size must leave on every axis before it counts as
-#: fitting. 5 % covers the spread between a type's typical size and real
-#: pieces of that type without excluding everything from small zones.
 ESTIMATED_SIZE_MARGIN: Final[float] = 0.05
 
 #: Plausible furniture sizes in cm. Smaller than a stool or larger than a

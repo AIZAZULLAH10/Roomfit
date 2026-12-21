@@ -1,9 +1,8 @@
-/**
- * navbar.js — shared navbar + cart drawer component
- * Injected into every page via renderNavbar()
- */
+/** navbar.js — shared navbar + cart drawer component Injected into every page via renderNavbar() */
 
 import { cart } from "./cart.js";
+import { currentOffers, loadOffers, startOfferPrices } from "./offerPrices.js?v=2";
+import { applyOffers, priceHtml, totals } from "../utils/offers.js";
 import { favorites } from "./favorites.js";
 import { limitFor } from "../utils/cartLogic.js";
 import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
@@ -156,6 +155,8 @@ export function initNavbar() {
 
   // Initial count
   updateCartCount();
+  startOfferPrices();
+  loadOffers().then(renderCart); // the drawer may already be open
   document.addEventListener("cart:changed", updateCartCount);
   updateFavCount();
   document.addEventListener("favorites:changed", updateFavCount);
@@ -168,14 +169,7 @@ export function initNavbar() {
   trackVisit();
 }
 
-/**
- * Keep the page clear of the fixed header.
- *
- * The header's height is not a constant: it changes with the viewport and
- * can wrap at narrow widths. So it is measured rather than hardcoded, published as a custom
- * property, and the stylesheet uses that for both the body's top padding
- * and the scroll padding that keeps anchor targets out from under it.
- */
+/** Keep the page clear of the fixed header. */
 function trackHeaderHeight() {
   const header = document.getElementById("site-header");
   if (!header) return;
@@ -198,14 +192,7 @@ const SEARCH_DEBOUNCE_MS = 220;
 /** Below this a query matches most of the catalogue, so the drawer is noise. */
 const MIN_SEARCH_LEN = 2;
 
-/**
- * Live suggestions under the navbar search.
- *
- * Each row is a link to the product's detail page, so a match can be opened
- * directly rather than through the results page. Requests are debounced and
- * stamped with a sequence number: a slow reply for "so" must not overwrite
- * the results for "sofa" typed after it.
- */
+/** Live suggestions under the navbar search. */
 function initSearchDrawer() {
   const form = document.getElementById("nav-search");
   const input = document.getElementById("nav-search-input");
@@ -251,7 +238,7 @@ function initSearchDrawer() {
              onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" />
         <span class="nav-search__text">
           <span class="nav-search__name">${esc(p.name)}</span>
-          <span class="nav-search__meta">${esc(p.category)} · Rs. ${Number(p.price).toLocaleString("en-PK")}</span>
+          <span class="nav-search__meta">${esc(p.category)} · <span data-offer-price="${esc(p.id)}">Rs. ${Number(p.price).toLocaleString("en-PK")}</span></span>
         </span>
       </a>`,
       )
@@ -329,7 +316,8 @@ function renderCart() {
     return;
   }
 
-  body.innerHTML = cart.items
+  const items = applyOffers(cart.items, currentOffers());
+  body.innerHTML = items
     .map(
       (item) => `
     <div class="cart-item">
@@ -337,7 +325,7 @@ function renderCart() {
            onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" />
       <div class="cart-item__info">
         <p class="cart-item__name">${esc(item.name)}</p>
-        <p class="cart-item__price">Rs. ${Number(item.price).toLocaleString("en-PK")}</p>
+        <p class="cart-item__price">${priceHtml(item.price, item.original_price)}</p>
         <div class="cart-qty" role="group" aria-label="Quantity of ${esc(item.name)}">
           <button type="button" class="cart-qty__btn" data-qty="-1" data-id="${esc(item.id)}" aria-label="Decrease quantity" ${item.quantity <= 1 ? "disabled" : ""}>−</button>
           <span class="cart-qty__val" aria-live="polite">${item.quantity}</span>
@@ -354,7 +342,7 @@ function renderCart() {
     )
     .join("");
 
-  const total = cart.total;
+  const { total } = totals(items);
   const checkoutHref = location.pathname.includes("/pages/")
     ? "./checkout.html"
     : "./pages/checkout.html";

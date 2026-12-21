@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Shop Furniture — RoomFit</title>
     <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg" />
-    <link rel="stylesheet" href="../assets/css/main.css?v=31" />
+    <link rel="stylesheet" href="../assets/css/main.css?v=34" />
     <link rel="stylesheet" href="../assets/css/products.css?v=12" />
   </head>
   <body>
@@ -122,9 +122,6 @@
             <div class="color-filters" id="color-filters"></div>
           </div>
 
-          <!-- Style and material are recorded only for some products (the
-             newer 3D library); the groups appear only when there is
-             something to filter, and say so. -->
           <div class="filter-group" id="style-group" hidden>
             <h4>Style</h4>
             <div class="filter-options" id="style-filters"></div>
@@ -172,7 +169,7 @@
       import {
         renderNavbar,
         initNavbar,
-      } from "../assets/js/components/navbar.js";
+      } from "../assets/js/components/navbar.js?v=2";
       import { initTheme } from "../assets/js/utils/theme.js";
       import { renderFooter } from "../assets/js/components/footer.js";
       import {
@@ -236,14 +233,7 @@
         )
         .join("");
 
-      /**
-       * Does a product answer to this search?
-       *
-       * Name, room and furniture type are searched together, because a shopper
-       * types whichever comes to mind — "bedroom" is a room, "sofa" is a type,
-       * "boucle" is a word from a name. Words are ANDed so a second word
-       * narrows rather than widens.
-       */
+      /** Does a product answer to this search? */
       function matchesSearch(p, term) {
         if (!term) return true;
         const haystack = [
@@ -302,9 +292,6 @@
       }
 
       async function init() {
-        // Categories come from the API so the list always reflects the
-        // catalogue. It used to be hardcoded, and still offered "Outdoor"
-        // after the last outdoor product was gone.
         try {
           const cats = await fetchCategories();
           const box = document.getElementById("category-filters");
@@ -435,15 +422,7 @@
           .replace(/"/g, "&quot;")
           .replace(/</g, "&lt;");
 
-      /**
-       * Colour, style and material options from the catalogue itself.
-       *
-       * The colour dots used to be fixed ("neutral", "wood", "dark") and were
-       * matched against product tags, which never contain a colour — so every
-       * dot returned nothing. Each product's colour is now read from its render
-       * at seed time; the dots offer exactly those colours, painted with a
-       * real product's swatch.
-       */
+      /** Colour, style and material options from the catalogue itself. */
       function renderAttributeFilters() {
         const colours = valuesOf("color");
         document.getElementById("color-filters").innerHTML = colours

@@ -1,21 +1,4 @@
-"""
-Product reviews.
-
-GET  /api/products/{id}/reviews   → summary (count, average, per-star counts) + reviews
-POST /api/products/{id}/reviews   → add one
-
-There are no shopper accounts, so a review is a name, a star rating and an
-optional comment. That makes the endpoint public and therefore abusable, and
-the limits below are what stop it becoming a spam board:
-
-  - the rating is 1-5 and the text lengths are capped,
-  - one client may post only a few reviews an hour (in memory, per address),
-  - the same client cannot post the same text twice on one product,
-  - the admin can hide or delete any review, and hidden ones never show.
-
-The average is computed from stored rows every time. Nothing here is a
-placeholder: a product with no reviews says so.
-"""
+"""Product reviews."""
 
 import logging
 import time
@@ -64,9 +47,6 @@ class ReviewIn(BaseModel):
     @field_validator("author", "comment")
     @classmethod
     def _tidy(cls, v: str) -> str:
-        # Collapse runs of whitespace so a review cannot be padded into a
-        # wall of blank lines. Markup is not stripped here: the page escapes
-        # everything it prints, which is the right layer for that.
         return " ".join(v.split())
 
 
@@ -171,12 +151,7 @@ class FeaturedOut(ReviewOut):
 
 @featured_router.get("/featured", response_model=list[FeaturedOut])
 def featured_reviews(db: Session = Depends(get_db)) -> list[FeaturedOut]:
-    """Recent visible reviews of 4 stars or more that include a comment.
-
-    Chosen by rule, not by hand: a shopper's review appears here as soon as it
-    qualifies, and the admin's Hide switch removes it from here and from the
-    product page at once.
-    """
+    """Recent visible reviews of 4 stars or more that include a comment."""
     rows = (
         db.query(Review, Product.name)
         .join(Product, Product.id == Review.product_id)

@@ -1,28 +1,4 @@
-"""
-Safepay — creating a payment, and believing its result only when verified.
-
-The flow, as Safepay's official SDK (@sfpy/node-sdk) implements it:
-
-1. Create a payment ("tracker"): POST ``{api}/order/v1/init`` with the
-   amount, currency, our API key (``client``) and the environment. The answer
-   carries ``data.token`` (``track_…``).
-2. Send the customer to Safepay's checkout with that token
-   (``{checkout}/pay?beacon=…&order_id=…&redirect_url=…&cancel_url=…``).
-   Card details are typed on Safepay's page, never on ours.
-3. Safepay sends the customer back to ``redirect_url`` with ``tracker`` and
-   ``sig``. It is genuine only when ``sig`` is the HMAC-SHA256 of the tracker
-   keyed with our secret key (SDK ``verify.signature``).
-4. Webhooks are signed with HMAC-SHA512 of ``JSON.stringify(body.data)``
-   keyed with the webhook secret, in ``X-SFPY-SIGNATURE`` (SDK
-   ``verify.webhook``).
-
-On top of the signature, this server asks Safepay itself for the tracker
-(GET ``{api}/order/v1/{tracker}``) and checks that it is for our API key, this
-order's amount and currency, and no longer just started.
-
-Pure helpers only (no database, no settings), so every rule can be tested
-with fixed inputs.
-"""
+"""Safepay — creating a payment, and believing its result only when verified."""
 
 from __future__ import annotations
 
@@ -46,11 +22,7 @@ PAID_STATE = "TRACKER_ENDED"
 
 
 def mask_ref(token: object) -> str:
-    """A tracker token as it may appear in a log: enough to tell two apart, not to use.
-
-    ``track_4f1c...9ab2`` becomes ``track_...9ab2``. Never log the whole token:
-    it opens the order's payment page.
-    """
+    """A tracker token as it may appear in a log: enough to tell two apart, not to use."""
     text = str(token or "")
     if len(text) <= 10:
         return "..." if text else "-"
@@ -95,12 +67,7 @@ def verify_signature(tracker: str, sig: str, secret: str) -> bool:
 
 
 def js_number(x: float | int) -> str:
-    """A number as JavaScript's ``JSON.stringify`` writes it (ECMAScript Number::toString).
-
-    Python would write ``19000.0`` for a float that JavaScript writes ``19000``,
-    and ``1e-07`` where JavaScript writes ``1e-7``. A webhook is signed over
-    the JavaScript text, so the difference would make a genuine webhook fail.
-    """
+    """A number as JavaScript's ``JSON.stringify`` writes it (ECMAScript Number::toString)."""
     if isinstance(x, bool):
         raise TypeError("not a number")
     if isinstance(x, int):
@@ -145,25 +112,13 @@ def js_stringify(value: object) -> str:
 
 
 def webhook_signature(data: object, webhook_secret: str) -> str:
-    """HMAC-SHA512 (hex) of ``JSON.stringify(data)`` in UTF-8, keyed with the webhook secret.
-
-    This is what Safepay's own SDK (``@sfpy/node-sdk`` 3.0.2, ``Verify.webhook``)
-    computes over the parsed ``body.data``, compared with the
-    ``X-SFPY-SIGNATURE`` header. Safepay documents no timestamp, nonce or event
-    id, and the signature does not cover the HTTP envelope, so nothing in it
-    can bound how old a delivery is.
-    """
+    """HMAC-SHA512 (hex) of ``JSON.stringify(data)`` in UTF-8, keyed with the webhook secret."""
     payload = js_stringify(data).encode("utf-8")
     return hmac.new(webhook_secret.encode(), payload, hashlib.sha512).hexdigest()
 
 
 def verify_webhook(data: object, signature: str, webhook_secret: str) -> bool:
-    """Whether ``X-SFPY-SIGNATURE`` is Safepay's signature of ``data``.
-
-    Constant time, on bytes, so a header with non-ASCII characters is simply
-    "not valid" rather than an error. A payload that cannot be written as JSON
-    is not valid either.
-    """
+    """Whether ``X-SFPY-SIGNATURE`` is Safepay's signature of ``data``."""
     if not signature or not webhook_secret:
         return False
     try:
@@ -185,10 +140,7 @@ def failed_state(state: object) -> bool:
 
 def tracker_problem(tracker: Mapping, *, api_key: str, amount_rupees: float, currency: str = "PKR",
                     require_completed: bool = True) -> str:
-    """Why Safepay's record of a tracker does not prove this payment, or ''.
-
-    With ``require_completed=False`` only the merchant, amount and currency
-    are checked (is this tracker ours to reuse?)."""
+    """Why Safepay's record of a tracker does not prove this payment, or ''."""
     if str(tracker.get("client") or "") != api_key:
         return "tracker belongs to another merchant key"
     if str(tracker.get("currency") or "").upper() != currency:
@@ -213,14 +165,7 @@ _NOT_PAID_WORDS = ("FAIL", "CANCEL", "EXPIRE", "REFUND", "REVERS", "VOID", "DECL
 
 def payment_problem(tracker: Mapping, *, token: str, api_key: str, secret: str, amount_rupees: float,
                     currency: str = "PKR") -> str:
-    """Why Safepay's own record of ``token`` does not prove the order is paid, or ''.
-
-    Server-side proof, independent of the customer's browser: the tracker
-    (fetched from Safepay) must have ended with a transaction for this
-    tracker, signed by Safepay with our secret (the transaction's
-    ``signature`` is HMAC-SHA256 of the tracker, the same value the redirect
-    carries), for our key, this amount and this currency.
-    """
+    """Why Safepay's own record of ``token`` does not prove the order is paid, or ''."""
     problem = tracker_problem(tracker, api_key=api_key, amount_rupees=amount_rupees, currency=currency)
     if problem:
         return problem
@@ -245,12 +190,7 @@ def payment_problem(tracker: Mapping, *, token: str, api_key: str, secret: str, 
 
 
 def expiry_due(created_at: datetime | None, now: datetime, minutes: int) -> bool:
-    """Whether an order placed at ``created_at`` has used up its ``minutes`` to pay.
-
-    Due exactly when the age reaches the limit (30:00 is due, 29:59 is not).
-    An order with no creation time is never due: nothing is known about it.
-    A naive timestamp is read as UTC, which is what the column stores.
-    """
+    """Whether an order placed at ``created_at`` has used up its ``minutes`` to pay."""
     if created_at is None:
         return False
     if created_at.tzinfo is None:

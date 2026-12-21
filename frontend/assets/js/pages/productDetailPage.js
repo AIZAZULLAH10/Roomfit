@@ -1,11 +1,4 @@
-/**
- * productDetailPage.js
- * ─────────────────────
- * Boots the Product Detail page (pages/product-detail.html):
- *  - Reads ?id= from the URL, fetches that product
- *  - Renders gallery, info panel, accordion sections, related products
- *  - Wires quantity stepper, Add to Cart / Buy Now, thumbnail gallery, accordions
- */
+/** productDetailPage.js Boots the Product Detail page (pages/product-detail.html): - Reads ?id= from the URL. */
 
 import { fetchProductById, fetchProducts } from "../api/productsApi.js";
 import { productCard, initCartButtons } from "../components/productCard.js";
@@ -96,9 +89,6 @@ async function load(rawId) {
   loadRelated(product);
 }
 
-/* ── Build a small thumbnail set from the product's own image
-   (main + numbered siblings following the "..._01.jpg" naming convention
-   already used across assets/images). Broken thumbnails are dropped silently. */
 function buildGallery(imgSrc) {
   const match = imgSrc.match(/^(.*_)(\d{2})(\.\w+)$/);
   if (!match) return [imgSrc];
@@ -156,7 +146,7 @@ function renderProduct(product) {
 
         <div class="pd-info__rating" id="pd-rating"><span class="pd-rating-count">Loading reviews…</span></div>
 
-        <p class="pd-info__price">${price}</p>
+        <p class="pd-info__price" data-offer-price="${e(product.id)}">${price}</p>
         ${stockLine(product)}
 
         <p class="pd-info__desc">${e(describe(product, typeName))}</p>
@@ -275,11 +265,7 @@ function renderProduct(product) {
   });
 }
 
-/**
- * A description built only from what is recorded about the product: its
- * type, style, material, room and size. The catalogue has no written copy,
- * and generic praise ("quality materials") would be a claim nobody checked.
- */
+/** A description built only from what is recorded about the product: its type, style, material, room and size. */
 function describe(product, typeName) {
   const type = typeName || "piece";
   const lead = [product.style, type].filter(Boolean).join(" ").toLowerCase();

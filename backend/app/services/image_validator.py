@@ -1,7 +1,4 @@
-"""
-Image validation — format, size, and integrity checks.
-Reused from the full FYP scaffold. No changes needed for 30% scope.
-"""
+"""Image validation — format, size, and integrity checks."""
 
 import io
 import logging
@@ -15,10 +12,7 @@ logger = logging.getLogger(__name__)
 
 
 class ImageValidator:
-    """
-    Single responsibility: decide pass/fail for an uploaded image.
-    Raises typed exceptions — never touches filesystem or database.
-    """
+    """Single responsibility: decide pass/fail for an uploaded image."""
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings

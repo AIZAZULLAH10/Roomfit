@@ -1,17 +1,4 @@
-/**
- * "View in 3D" — opens a product's mesh in a dialog.
- *
- * Every product in the catalogue is a 3D model, and until now the only place
- * that was visible was the room preview on the scanner page. A shopper
- * browsing the store had no way to look at the piece itself.
- *
- * The models are 20-50 MB each, so nothing is fetched until someone actually
- * asks: the <model-viewer> script and the mesh both load on first open. A
- * grid of thirty cards therefore costs no more than it did before.
- *
- * One dialog is built and reused. Opening a second product swaps the source
- * rather than stacking another copy of a heavy renderer on the page.
- */
+/** "View in 3D" — opens a product's mesh in a dialog. */
 
 import { ensureModelViewer } from "./model3dStage.js";
 
@@ -121,12 +108,7 @@ export async function openModelViewer({ src, name, depth = "" }) {
   viewer.src = resolveModelUrl(src, depth);
 }
 
-/**
- * Wire every "View in 3D" control inside `root`.
- *
- * Called from the same place that wires the cart buttons, so any grid that
- * renders product cards gets this without its own setup.
- */
+/** Wire every "View in 3D" control inside `root`. */
 export function initModel3dButtons(root = document, depth = "") {
   root
     .querySelectorAll("[data-model-src]:not([data-model-bound])")

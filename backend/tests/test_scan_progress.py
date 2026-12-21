@@ -1,10 +1,4 @@
-"""
-Scanner progress: the stage store and the upload's progress reporting.
-
-The progress bar must never move backwards, must say "done" only after the
-scan really finished, must say "failed" when it did not, and must keep the
-/api/upload response unchanged.
-"""
+"""Scanner progress: the stage store and the upload's progress reporting."""
 
 from __future__ import annotations
 

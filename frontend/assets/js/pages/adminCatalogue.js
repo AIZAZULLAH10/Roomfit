@@ -1,13 +1,4 @@
-/**
- * Admin dashboard — catalogue and analytics tabs.
- *
- * Kept out of adminPage.js because the orders screen is a finished thing and
- * these are a different job; one file per tab keeps each readable.
- *
- * The charts are hand-drawn SVG rather than a charting library. Three bar
- * charts and one sparkline do not justify a 200 KB dependency, and the
- * viewer's CSP would have to be widened to load one.
- */
+/** Admin dashboard — catalogue and analytics tabs. */
 
 import {
   fetchAdminProducts,
@@ -36,10 +27,6 @@ function imageSrc(url) {
   if (/^https?:\/\//i.test(raw)) return raw;
   return `../${raw.replace(/^\.\//, "")}`;
 }
-
-// ══════════════════════════════════════════════════════════════════
-//  Catalogue
-// ══════════════════════════════════════════════════════════════════
 
 export function renderCatalogue(root, { onReload }) {
   let products = [];
@@ -291,10 +278,6 @@ export function renderCatalogue(root, { onReload }) {
   load();
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  Analytics
-// ══════════════════════════════════════════════════════════════════
-
 /** Horizontal bars, widths relative to the largest value in the set. */
 function barChart(title, rows, { empty = "Nothing recorded yet." } = {}) {
   if (!rows.length) {
@@ -425,10 +408,6 @@ export function renderAnalytics(root) {
 
   load();
 }
-
-// ══════════════════════════════════════════════════════════════════
-//  Reviews — moderation
-// ══════════════════════════════════════════════════════════════════
 
 export async function renderReviews(root) {
   root.innerHTML = `<p class="admin-empty">Loading reviews…</p>`;

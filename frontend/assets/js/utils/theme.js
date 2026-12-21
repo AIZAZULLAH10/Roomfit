@@ -1,11 +1,4 @@
-/**
- * Theme — single light palette.
- *
- * The site used to offer dark and light themes. The redesign has one warm
- * light palette (see the tokens in main.css), so this module only clears
- * any stored dark/light choice and keeps the old exports working for pages
- * that still import them.
- */
+/** Theme — single light palette. */
 
 const STORAGE_KEY = "srm_theme";
 

@@ -1,13 +1,4 @@
-/**
- * favoritesPage.js — pages/favorites.html
- *
- * The saved list is only product ids (see favorites.js). Everything shown is
- * read from the server now: current name, price, image and stock. A product
- * the server says is gone (404: deleted or hidden) is shown as "no longer
- * available" with a Remove button. A product that could not be checked
- * because the server did not answer is NOT called unavailable; it is shown as
- * "could not be loaded" with a retry.
- */
+/** favoritesPage.js — pages/favorites.html */
 import { favorites } from "../components/favorites.js";
 import { fetchProductById } from "../api/productsApi.js";
 import { productCard, initCartButtons } from "../components/productCard.js";

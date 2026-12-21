@@ -1,34 +1,4 @@
-"""
-Monocular depth, used for one thing: deciding what is in front of what.
-
-Furniture is composited over the room photo, so without depth it is painted
-on top of everything — a sofa nearer the camera than the placement point is
-drawn over, and the illusion collapses. The photo carries no depth, so it has
-to be inferred.
-
-MiDaS returns *relative inverse depth*: larger means nearer, but the scale and
-offset are arbitrary and change from photo to photo. That is enough here and
-only here. Occlusion is a comparison — is this pixel nearer than that one —
-and a monotonic function of depth answers it without needing metres.
-
-It is not enough for anything else, and two things were tried and rejected
-before this module was written:
-
-  * Recovering the horizon from the depth map. On a floor plane MiDaS
-    disparity is affine in image row, D = A*v + B, and the horizon is where
-    depth goes to infinity — where D equals MiDaS's own offset. That offset is
-    one of three unknowns behind two observable coefficients, so the horizon
-    is not identifiable. This is the usual monocular scale ambiguity; no
-    amount of fitting escapes it.
-
-  * Classifying floor against furniture by deviation from the floor's depth
-    trend. Measured on a real photo, bare floor deviated 6.75 sigma while a
-    sofa deviated 5.11, so no threshold separates them.
-
-So this module deliberately does less than a depth map suggests it could.
-Everything here is non-fatal: no depth means the previous behaviour, which is
-furniture drawn in front, exactly as before.
-"""
+"""Monocular depth, used for one thing: deciding what is in front of what."""
 
 from __future__ import annotations
 
@@ -44,9 +14,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: torch.hub identifiers. The small model is used because occlusion needs
-#: ordering rather than precision, and it runs in about 0.2s on CPU against
-#: roughly 2s for the DPT variants.
 _REPO: Final[str] = "intel-isl/MiDaS"
 _MODEL: Final[str] = "MiDaS_small"
 
@@ -54,9 +21,6 @@ _MODEL: Final[str] = "MiDaS_small"
 #: larger input costs time without adding detail; the mask is upsampled back.
 INFERENCE_WIDTH: Final[int] = 640
 
-#: How much nearer than the furniture a pixel must be before it is treated as
-#: occluding, as a fraction of the photo's depth range. Without a margin,
-#: noise around the placement depth speckles the mask.
 OCCLUSION_MARGIN: Final[float] = 0.04
 
 #: Specks smaller than this fraction of the frame are depth noise, not
@@ -64,10 +28,6 @@ OCCLUSION_MARGIN: Final[float] = 0.04
 MIN_OCCLUDER_FRACTION: Final[float] = 0.0008
 
 
-#: What `torch.hub` must find on disk for MiDaS_small to load without going
-#: to the network. MiDaS's own constructor calls torch.hub.load a second time
-#: for the EfficientNet backbone, so there are two repositories, plus the
-#: trained weights it downloads into `checkpoints/`.
 _HUB_REPOS: Final[tuple[tuple[str, str], ...]] = (
     ("intel-isl", "MiDaS"),
     ("rwightman", "gen-efficientnet-pytorch"),
@@ -76,15 +36,7 @@ _WEIGHTS_FILE: Final[str] = "midas_v21_small_256.pt"
 
 
 def missing_local_dependencies(hub_dir: str | Path) -> list[str]:
-    """What MiDaS_small needs that is not already in the torch.hub cache.
-
-    Empty means it can load with no download and no prompt. Looks at files
-    only: no torch import, no network, and nothing is created.
-
-    A repository that torch.hub already downloaded counts as trusted, so a
-    cached repo never triggers the "do you trust this repository" question;
-    an absent one would, and that question blocks forever on a console.
-    """
+    """What MiDaS_small needs that is not already in the torch.hub cache."""
     hub = Path(hub_dir)
     missing: list[str] = []
     for owner, name in _HUB_REPOS:
@@ -97,14 +49,7 @@ def missing_local_dependencies(hub_dir: str | Path) -> list[str]:
 
 @contextlib.contextmanager
 def _offline_hub():
-    """Make torch.hub unable to prompt or touch the network while a model loads.
-
-    Everything it needs is already on disk (checked first), so these are
-    belt and braces: with them a surprise cannot hang a scan. `urlopen` raising
-    URLError is the documented "no internet" path, which makes torch.hub fall
-    back to the cached repository instead of asking GitHub which branch is
-    the default (a request with no timeout).
-    """
+    """Make torch.hub unable to prompt or touch the network while a model loads."""
     import torch.hub as hub
     from urllib.error import URLError
 
@@ -136,18 +81,7 @@ class DepthEstimator:
         self._lock = threading.Lock()
 
     def _ensure_loaded(self) -> bool:
-        """Load the model once, on first real use — and only from local files.
-
-        A scan must never wait on a download or a question. The first
-        version called torch.hub.load directly: with the second repository
-        missing it asked "do you trust this repository?" on the console and
-        waited for a keypress, holding up every scan for as long as it took
-        someone to notice. Now the files are checked first; if anything is
-        absent the answer is "no depth" at once, and the scan carries on
-        without an occlusion layer, as it does whenever depth is unavailable.
-        The files are looked at again on later scans, so adding them (and
-        restarting nothing) is enough to turn depth on.
-        """
+        """Load the model once, on first real use — and only from local files."""
         if self._model is not None:
             return True
         if self._failed:
@@ -183,11 +117,7 @@ class DepthEstimator:
                 return False
 
     def disparity(self, image_bgr: np.ndarray) -> np.ndarray | None:
-        """Relative inverse depth for a photo — larger is nearer.
-
-        Returned at the photo's own resolution. None when depth is
-        unavailable, which callers must treat as "no occlusion information".
-        """
+        """Relative inverse depth for a photo — larger is nearer."""
         if image_bgr is None or image_bgr.ndim != 3:
             return None
         if not self._ensure_loaded():
@@ -222,16 +152,7 @@ def occlusion_mask(
     *,
     floor_mask: np.ndarray | None = None,
 ) -> np.ndarray | None:
-    """Pixels that should be drawn over furniture standing at `placement_px`.
-
-    A pixel occludes when it is nearer than the placement point. Bare floor is
-    excluded regardless: floor nearer than the furniture projects *below* it
-    and so never overlaps its silhouette, whereas including it would paint a
-    stripe of carpet across the furniture's base.
-
-    Returns a uint8 mask, 255 where the photo should win. None when there is
-    nothing to occlude with.
-    """
+    """Pixels that should be drawn over furniture standing at `placement_px`."""
     if disparity is None:
         return None
     try:
@@ -279,13 +200,7 @@ def _drop_specks(mask: np.ndarray, min_area: int) -> np.ndarray:
 
 
 def occlusion_layer(image_bgr: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
-    """The photo's own pixels where `mask` is set, transparent elsewhere.
-
-    Drawn over the 3D viewer, this reinstates whatever stands between the
-    camera and the furniture. Taking the pixels from the photo rather than
-    re-rendering them means the occluders match the room exactly — they are
-    the room.
-    """
+    """The photo's own pixels where `mask` is set, transparent elsewhere."""
     if image_bgr is None or mask is None:
         return None
     try:

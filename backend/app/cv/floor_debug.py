@@ -1,21 +1,4 @@
-"""
-Floor-plane debug overlay.
-
-Furniture placement depends on a camera pose that, without a marker, rests on
-assumptions about how the photo was taken. Those assumptions are invisible in
-the final render: a model standing slightly wrong looks much like one standing
-right, so a bad floor plane is easy to ship and hard to notice.
-
-Drawing a one-metre grid on the solved floor makes it checkable. If the grid
-lies flat along the real floor and its squares look square, the pose is sound
-and any remaining placement error is elsewhere. If it tilts, skews or floats,
-the pose is wrong and nothing downstream can compensate.
-
-Everything is projected through `CameraPose.view_to_pixels` — the floor
-homography, measured from where the camera stands — the same mapping the
-placement itself uses, so the grid cannot agree with the floor while the
-placement disagrees.
-"""
+"""Floor-plane debug overlay."""
 
 from __future__ import annotations
 
@@ -49,16 +32,7 @@ CLR_FREE: Final = (40, 220, 250)       # yellow for the measured free rectangle
 def draw_floor_grid(
     image: np.ndarray, pose, *, label: str = "", free_area=None,
 ) -> np.ndarray:
-    """Return a copy of `image` with the solved floor grid drawn on it.
-
-    `free_area`, when given, also draws the measured free-floor rectangle the
-    furniture was fitted into. The grid shows whether the floor plane is right;
-    the rectangle shows whether the *choice made on* that plane is right, which
-    is a separate question and just as invisible in the final render.
-
-    Never raises: a debug overlay must not be able to break the pipeline it is
-    there to diagnose.
-    """
+    """Return a copy of `image` with the solved floor grid drawn on it."""
     try:
         return _draw(image, pose, label, free_area)
     except Exception as exc:
@@ -165,13 +139,7 @@ def _draw_distance_labels(canvas, pose, zs, width, height) -> None:
 
 
 def _draw_free_area(canvas, pose, free_area, width, height) -> None:
-    """Outline the free-floor rectangle the furniture was fitted into.
-
-    Drawn as its four floor corners projected through the same homography as
-    the grid, so it sits on the floor in perspective rather than being an
-    axis-aligned box painted over the photo — a screen-space rectangle would
-    look plausible while describing a completely different patch of floor.
-    """
+    """Outline the free-floor rectangle the furniture was fitted into."""
     cx, cz = free_area.point_xz
     half_w, half_d = free_area.width_m / 2.0, free_area.depth_m / 2.0
     corners = np.array([

@@ -1,21 +1,4 @@
-"""
-S-6: the Safepay webhook, signed exactly as Safepay signs it.
-
-What Safepay documents and its SDK does (docs "Verify HMAC signatures" and
-@sfpy/node-sdk 3.0.2 ``Verify.webhook``): header ``X-SFPY-SIGNATURE`` = hex
-HMAC-SHA512, keyed with the webhook secret, of ``JSON.stringify(body.data)``
-in UTF-8. There is NO timestamp, nonce or event id, so no replay window can be
-enforced; replays are instead harmless (idempotent, and the order changes only
-after Safepay itself confirms the payment).
-
-The expected signed strings below are written by hand in JavaScript's format
-(and the number cases were produced by Node's JSON.stringify), not by the code
-under test.
-
-AUTOMATED, FAKE-DATABASE TESTS. No real Safepay webhook was delivered and the
-real sandbox was not used; the payload shape of a real Safepay event has not
-been observed.
-"""
+"""S-6: the Safepay webhook, signed exactly as Safepay signs it."""
 
 from __future__ import annotations
 

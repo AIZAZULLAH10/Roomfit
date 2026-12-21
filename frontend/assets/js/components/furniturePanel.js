@@ -1,13 +1,4 @@
-/**
- * furniturePanel.js — catalog side panel for adding furniture to the 3D room.
- *
- * Lists catalog products with their real size and price, filterable by room
- * category and by "fits the selected zone" (a size check either way round).
- * Clicking Add asks the layout editor to stand the piece at the first free
- * spot — the selected zone first, then anywhere in the room.
- *
- * The panel owns no layout state; it only calls the callbacks it is given.
- */
+/** furniturePanel.js — catalog side panel for adding furniture to the 3D room. */
 
 const MAX_ROWS = 60;
 
@@ -17,18 +8,7 @@ export function matchesColour(product, colour) {
   return !colour || product.color === colour;
 }
 
-/**
- * @param {Element} root
- * @param {object}  opts
- * @param {object[]} opts.products        catalog rows from /api/products
- * @param {string[]} opts.categories
- * @param {string}   [opts.category]      initial category filter
- * @param {Function} opts.onAdd           (product) => void
- * @param {Function} opts.fitsSelectedZone (product) => boolean
- * @param {Function} opts.thumbUrl        (product) => absolute image URL
- * @param {Function} [opts.getColor]      () => the shopper's colour preference
- *        ("" = any); only products of that colour are listed
- */
+/** ("" = any); only products of that colour are listed */
 export function createFurniturePanel(
   root,
   {

@@ -1,6 +1,4 @@
-"""
-Auto-arrange tests: physical fit, room rules and determinism.
-"""
+"""Auto-arrange tests: physical fit, room rules and determinism."""
 
 import json
 from pathlib import Path

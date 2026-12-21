@@ -1,13 +1,4 @@
-/**
- * favorites.js — the shopper's favourites, kept in this browser.
- *
- * No accounts exist, so like the cart this lives in localStorage
- * (`srm_favorites`, a list of product ids). It survives refreshes and
- * restarts, and is per browser: it does not follow the shopper to another
- * device. Every change fires "favorites:changed" on the document, and a
- * change made in another tab (the `storage` event) fires it here too, so
- * every heart, the navbar count and the favourites page stay in step.
- */
+/** favorites.js — the shopper's favourites, kept in this browser. */
 import { add, remove, toggle, has, normalize } from "../utils/favoritesLogic.js";
 
 const STORAGE_KEY = "srm_favorites";
@@ -67,10 +58,7 @@ export const favorites = {
   },
 };
 
-/**
- * Make every heart button under `root` show the current state. Buttons carry
- * data-fav-id (and data-fav-name for the accessible label).
- */
+/** Make every heart button under `root` show the current state. */
 export function syncFavoriteButtons(root = document) {
   const saved = new Set(load());
   root.querySelectorAll("[data-fav-id]").forEach((btn) => {
@@ -86,10 +74,7 @@ export function syncFavoriteButtons(root = document) {
 }
 
 let wired = false;
-/**
- * One document-level listener for every heart on any page (cards drawn later
- * included) and one for keeping all hearts in step. Safe to call repeatedly.
- */
+/** One document-level listener for every heart on any page (cards drawn later included) and one for keeping all hearts in step. */
 export function initFavoriteButtons(onMessage = () => {}) {
   if (wired) {
     syncFavoriteButtons();

@@ -1,19 +1,4 @@
-"""
-Coupons (UC-12): one place that validates a code and works out the discount.
-
-Both the preview endpoint and order creation call ``quote``; nothing else
-computes a discount, so what the shopper is shown can never differ from what
-the order stores. The browser sends only a code. It never sends an amount, and
-if it did, nothing here would read it.
-
-Approved rules this module implements:
- * codes are 3-32 characters, letters/digits/hyphens, case-insensitive;
- * "percent" or "fixed" coupons, set per coupon in the database;
- * one coupon per order; no expiry, minimum purchase, limits or eligibility;
- * the discount never exceeds the subtotal, and the payable amount is never
-   below Rs. 1 (so a Safepay payment is always possible);
- * decimal arithmetic, rounded half-up to two places.
-"""
+"""Coupons (UC-12): one place that validates a code and works out the discount."""
 
 from __future__ import annotations
 

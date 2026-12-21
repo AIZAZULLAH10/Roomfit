@@ -1,23 +1,4 @@
-"""
-Splitting free floor into separate, rectangular empty zones.
-
-Free floor is rarely one clean shape. Around existing furniture it is an L, a
-crescent or two patches joined by a narrow corridor, and describing that as a
-single bounding box (what the pipeline used to do) both overstates the space
-and hides the second patch entirely.
-
-A rectangle is what furniture needs, so the free area is covered greedily by
-rectangles: take the largest all-free rectangle, record it, remove it, repeat.
-Greedy is not an optimal cover, but each step is exact (the histogram method
-in `free_space`) and the result reads naturally — the biggest usable area is
-always Zone 1, and a patch only becomes a zone if it can hold something.
-
-The same function serves both frames the project works in: a down-sampled
-image mask (pixels, in the room analyser) and the top-down floor grid
-(metres, in the 3D room service). It only ever sees a boolean grid.
-
-Nothing here raises on bad input; an empty or degenerate grid yields [].
-"""
+"""Splitting free floor into separate, rectangular empty zones."""
 
 from __future__ import annotations
 
@@ -68,13 +49,7 @@ def split_rectangles(
     gap_cells: int = 0,
     max_count: int = MAX_ZONES,
 ) -> list[GridRect]:
-    """Cover a boolean free grid with non-overlapping rectangles, largest first.
-
-    `min_area_cells` and `min_side_cells` are the smallest rectangle worth
-    calling a zone; anything smaller is noise or a corridor. `gap_cells`
-    keeps neighbouring zones apart by that many cells, so two zones never
-    share an edge and read as one.
-    """
+    """Cover a boolean free grid with non-overlapping rectangles, largest first."""
     if free is None or free.ndim != 2 or free.size == 0:
         return []
     grid = np.asarray(free, dtype=bool).copy()
@@ -105,11 +80,7 @@ def split_rectangles(
 
 
 def downsample_mask(mask: np.ndarray, cell_px: int) -> np.ndarray:
-    """Image mask -> boolean grid, a cell free only when it is wholly free.
-
-    "Wholly" rather than "mostly": a rectangle built from these cells is then
-    guaranteed free at full resolution, which is the promise a zone makes.
-    """
+    """Image mask -> boolean grid, a cell free only when it is wholly free."""
     if mask is None or mask.size == 0 or cell_px < 1:
         return np.zeros((0, 0), dtype=bool)
     h, w = mask.shape[:2]

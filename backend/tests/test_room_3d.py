@@ -1,9 +1,4 @@
-"""
-3D room reconstruction tests.
-
-Every scene is rendered from a camera with known parameters, so the solve
-can be checked against the truth in metres rather than eyeballed.
-"""
+"""3D room reconstruction tests."""
 
 import json
 import math

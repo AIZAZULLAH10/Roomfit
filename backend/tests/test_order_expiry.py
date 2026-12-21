@@ -1,18 +1,4 @@
-"""
-S-4: unpaid Safepay orders expire 30 minutes after they were placed.
-
-The rule: an order that is Safepay, still ``pending`` and not paid
-(``awaiting`` or a ``rejected`` attempt) becomes ``expired`` once its age
-reaches ORDER_EXPIRY_MINUTES; its stock goes back exactly once. COD, paid,
-refund-required, cancelled, confirmed and later orders are never touched. A
-payment that completes after expiry is verified as usual and flagged
-``refund_required``; it is never a sale and never re-reserves stock.
-
-FAKE-DATABASE TESTS. The database below models rows, stock and a lock flag,
-and races are staged by hooks that change an order between two steps of a
-request. Real PostgreSQL row locking, true concurrent workers and the real
-Safepay sandbox are NOT exercised here.
-"""
+"""S-4: unpaid Safepay orders expire 30 minutes after they were placed."""
 
 from __future__ import annotations
 

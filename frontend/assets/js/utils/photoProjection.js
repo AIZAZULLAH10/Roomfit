@@ -1,31 +1,11 @@
-/**
- * photoProjection.js — room points onto the shopper's photo.
- *
- * The 3D room is built through one camera (backend RoomCamera, solved from
- * the far wall): a one-point perspective looking straight down -z, with the
- * vanishing point as principal point. For a room point (x, y, z) at depth
- * d = cz - z:
- *
- *     u = vpx + f  * (x - cx) / d
- *     v = vpy - fy * (y - cy) / d
- *
- * That is the mapping the walls and floor were textured with, so anything
- * projected through it lands on the photo where the 3D room has it. Pure
- * functions only; the photo section (scannerPage.js) does the drawing.
- */
+/** photoProjection.js — room points onto the shopper's photo. */
 
 import { footprintCorners as floorCorners, zoneRect } from "./layoutGeometry.js";
 
 /** Points nearer the camera than this (metres) are not projected. */
 export const NEAR_M = 0.1;
 
-/**
- * A projector for one built room, or null when the room response lacks the
- * lens (older backend) — callers then fall back to the plain photo.
- *
- * @param {{x:number,y:number,z:number,f?:number,fy?:number,image_w?:number,image_h?:number}} camera
- * @param {[number, number]} vanishingPoint
- */
+/** A projector for one built room, or null when the room response lacks the lens (older backend). */
 export function roomProjector(camera, vanishingPoint) {
   const c = camera || {};
   const [vpx, vpy] = vanishingPoint || [];
@@ -49,12 +29,7 @@ export function roomProjector(camera, vanishingPoint) {
     project,
     /** Vertical field of view of the photo, degrees. */
     vfovDeg: (360 / Math.PI) * Math.atan(ih / 2 / fy),
-    /**
-     * Horizontal over vertical pixel scale (f / fy). Not 1 when the far wall's
-     * shape in the photo disagrees with the typed width:height; the room's
-     * camera absorbs that, so a model drawn by an ordinary (square-pixel)
-     * camera must be stretched by it to match the photo's floor.
-     */
+    /** Horizontal over vertical pixel scale (f / fy). */
     pixelAspect: f / fy,
     /** Is the pixel on the photo (with `margin` px of slack)? */
     inFrame([u, v], margin = 0) {
@@ -70,13 +45,7 @@ export function footprintCorners(p, y = 0) {
   return floorCorners(p).map(([x, z]) => [x, y, z]);
 }
 
-/**
- * Where a placement stands in the photo.
- *
- * `visible` is true only when the centre of its footprint is on the photo
- * and in front of the camera: a piece in an assumed zone below the frame is
- * listed, never pinned to an arbitrary spot.
- */
+/** Where a placement stands in the photo. */
 export function placementInPhoto(proj, p) {
   const centre = proj.project(p.x, 0, p.z);
   const visible = Boolean(centre) && proj.inFrame(centre);
@@ -94,15 +63,7 @@ export function placementInPhoto(proj, p) {
   };
 }
 
-/**
- * The <model-viewer> orbit that shows a piece as the photo's camera sees it:
- * the camera's position relative to the piece's floor point, the yaw that
- * turns the model to its room rotation, and where on the photo it stands.
- *
- * model-viewer's orbit: theta from +z towards +x, phi down from +y. The
- * model's front faces +z, and a room rotation of r turns it by r about +y,
- * so the camera sits at theta - r in the model's own frame.
- */
+/** The <model-viewer> orbit that shows a piece as the photo's camera sees it. */
 export function orbitFor(proj, p) {
   const { x: cx, y: cy, z: cz } = proj.camera;
   const dx = cx - p.x;
@@ -122,10 +83,7 @@ export function orbitFor(proj, p) {
   };
 }
 
-/**
- * The floor point under a photo pixel, {x, z} in room metres, or null at or
- * above the horizon (the inverse of project() at y = 0).
- */
+/** The floor point under a photo pixel, {x, z} in room metres, or null at or above the horizon (the inverse of project() at y = 0). */
 export function floorPoint(proj, u, v) {
   const { vpx, vpy, f, fy } = proj.lens;
   const dv = v - vpy;
@@ -134,14 +92,7 @@ export function floorPoint(proj, u, v) {
   return { x: proj.camera.x + ((u - vpx) * d) / f, z: proj.camera.z - d };
 }
 
-/**
- * Floor grid lines inside the room, as [[u1, v1], [u2, v2]] segments.
- *
- * Lines run every `stepM` across and along the floor, from the room's walls
- * inwards, and stop where the floor passes behind the camera, so the grid
- * never leaves the room. A straight floor line stays straight in a pinhole
- * photo, so each line is just its two projected ends.
- */
+/** Floor grid lines inside the room, as [[u1, v1], [u2, v2]] segments. */
 export function floorGrid(proj, room, stepM) {
   const W = room.width, L = room.length;
   const z1 = Math.min(L, proj.zMax);

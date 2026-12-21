@@ -1,12 +1,4 @@
-/**
- * Existing objects in the room (sofa, plant, ...) as the 3D room reports them.
- *
- * Each object carries `kind`: "physical" stands on the floor, "wall_picture"
- * is a picture of something, "elevated" does not touch the floor, "uncertain"
- * could not be confirmed. Only a placed physical object (`blocks`) keeps new
- * furniture away; its numbers are estimates from one photo (`estimated`),
- * never measurements. Pure functions, no DOM.
- */
+/** Existing objects in the room (sofa, plant, ...) as the 3D room reports them. */
 
 const isPlaced = (o) =>
   o && o.x != null && o.z != null && o.width_m > 0 && o.depth_m > 0;

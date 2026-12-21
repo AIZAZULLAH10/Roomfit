@@ -1,7 +1,4 @@
-/**
- * scannerPage.js — AI Room Scanner page logic
- * Works with the updated scanner.html structure.
- */
+/** scannerPage.js — AI Room Scanner page logic Works with the updated scanner.html structure. */
 
 import {
   uploadImage,
@@ -42,15 +39,8 @@ import {
 } from "../components/feedbackBar.js?v=1";
 import { API_BASE } from "../../../config.js";
 
-// "Furniture placed in your photo" (furniture drawn over the uploaded photo)
-// is switched off: the 3D room shows the same furniture. Its code is kept;
-// to bring it back, set this to true and restore the #staged-section markup
-// in scanner.html (ROOM_3D_LAYOUT.md, section 3.7).
 const SHOW_PHOTO_SECTION = false;
 
-// Room photos: JPG/JPEG or PNG, up to 10 MB. The server checks the same
-// things again (type, extension, size, readable image) and its answer is the
-// one that counts; these checks only stop a bad file before it is uploaded.
 const ALLOWED_TYPES = ["image/jpeg", "image/png"];
 const ALLOWED_EXTENSIONS = [".jpg", ".jpeg", ".png"];
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -83,13 +73,6 @@ export function initScannerPage() {
   if (!dropzone || !fileInput || !analyzeBtn) return;
 
   let selectedFile = null;
-
-  // ── Filters ─────────────────────────────────────────
-  //
-  // Room, furniture type and budget are all required. The analysis is shaped
-  // by them — the recommender filters on type and price rather than scoring
-  // them — so a scan without one would return pieces the shopper then has to
-  // sift through by hand.
 
   /** Is everything needed to run a scan present? */
   function _readyToScan() {
@@ -133,12 +116,6 @@ export function initScannerPage() {
       .finally(_refreshScanState);
   }
 
-  // ── Colour ──────────────────────────────────────────
-  //
-  // Optional, and built from colours the room's furniture actually comes
-  // in. A fixed palette would offer blue over a catalogue with no blue
-  // furniture, so every swatch here returns something. No furniture type is
-  // chosen any more: the scan suggests every suitable type per empty space.
   const colorsWrap = document.getElementById("scan-colors");
   const colorsRow = document.getElementById("scan-colors-row");
   let selectedColor = "";
@@ -194,12 +171,6 @@ export function initScannerPage() {
   budgetSelect?.addEventListener("change", _refreshScanState);
   _initRoomSize(_refreshScanState);
 
-  // ── File selection ─────────────────────────────────
-  //
-  // A file is checked (type, extension, size, and that it actually decodes
-  // as an image) before anything is shown. Only a file that passes becomes
-  // the selection and gets a preview; a rejected one leaves any earlier,
-  // valid photo exactly as it was.
   let previewUrl = "";
 
   fileInput.addEventListener("change", (e) => {
@@ -328,9 +299,6 @@ export function initScannerPage() {
     document.getElementById("msg-slot").innerHTML = "";
     _setLoading(true, analyzeBtn);
 
-    // One scan at a time on this page: a newer scan cancels the request of an
-    // older one, and every progress event carries its scan's token, so a late
-    // event from an earlier scan can never move the newer scan's bar.
     const token = ++_scanToken;
     _scanAbort?.abort();
     const abort = new AbortController();
@@ -443,12 +411,6 @@ export function initScannerPage() {
   };
 }
 
-// ── Scan progress ──────────────────────────────────────────────────────────
-//
-// Real events only: bytes uploaded (the browser) and the pipeline step the
-// server reports for this scan's id (GET /api/upload/progress/{id}). See
-// utils/scanStages.js for how they become steps and a percentage.
-
 /** The newest scan; events tagged with an older token are dropped. */
 let _scanToken = 0;
 let _scanAbort = null;
@@ -472,12 +434,7 @@ function _newProgressId() {
   return `scan-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-/**
- * Poll the server for this scan's step until it is done, failed, superseded
- * or stopped. A 404 means the server has not started the scan yet (the
- * photo is still uploading); a failed poll is retried — the upload request
- * itself is what decides success or failure. Returns a stop function.
- */
+/** Poll the server for this scan's step until it is done, failed, superseded or stopped. */
 function _pollScanProgress(progressId, isCurrent, onStage) {
   let stopped = false;
   let timer = 0;
@@ -499,11 +456,6 @@ function _pollScanProgress(progressId, isCurrent, onStage) {
     clearTimeout(timer);
   };
 }
-
-// ── Room size ──────────────────────────────────────────────────────────────
-//
-// Optional. Parsing and limits live in utils/roomSize.js (unit-tested); this
-// only reads the inputs, shows the result and remembers what was typed.
 
 const SIZE_STORE = "srm.roomSize";
 const SIZE_IDS = {
@@ -547,11 +499,7 @@ function _roomLabel(metres) {
   return formatFloor(metres, _sizeUnit());
 }
 
-/**
- * The size inputs: unit switch with conversion, live validation, and the
- * last size remembered for this browser so a second scan of the same room
- * does not need it typed again.
- */
+/** The size inputs: unit switch with conversion, live validation. */
 function _initRoomSize(onChange) {
   const placeholders = { ft: ["12", "14", "10"], m: ["3.7", "4.3", "3.0"] };
   const ids = Object.values(SIZE_IDS);
@@ -614,26 +562,10 @@ function _initRoomSize(onChange) {
   );
 }
 
-/**
- * Why a scan returned nothing, in the shopper's own terms.
- *
- * Colour is named first when one was picked, because the colour swatches
- * only ever offer colours that exist in that furniture type — so a colour
- * that comes back empty means it was the budget that ruled the rest out,
- * and saying both is what makes the result actionable.
- */
-/**
- * The real reason a scan came back empty, for the toast and the results panel.
- * Budget advice is only right when nothing was removed for the room itself:
- * telling someone with "Any budget" to raise it is wrong when every piece was
- * too big for the floor or clashed with the light.
- */
+/** Why a scan returned nothing, in the shopper's own terms. */
+/** The real reason a scan came back empty, for the toast and the results panel. */
 function _emptyReason(filters, f = {}) {
   const clashed = (f.removed_lighting || 0) + (f.removed_colour || 0);
-  // Stock and size are checked before the colour clash. The colour gate removes
-  // a few pieces in almost every room, so testing it first made it the stated
-  // reason even when the page was really emptied by stock or by the floor —
-  // sending the shopper to change a colour that was never the problem.
   if (f.out_of_stock) {
     const type = (filters.subcategory || "furniture").replace(/_/g, " ");
     return `${type.replace(/^./, (c) => c.toUpperCase())} matching your choices ${f.out_of_stock === 1 ? "is" : "are"} out of stock right now.`;
@@ -900,10 +832,6 @@ function _renderStagedPreviews(
       model3d?.hide();
       return;
     }
-    // An oversized piece is still stood in the room and the fit label says
-    // in words that it will not fit. With an estimated scale the stage may
-    // resize the picture to a comfortable size (model3dStage.js); the note
-    // over the render says so, and the dimensions and label stay real.
     model3d.load(p).then((ok) => {
       // A later click may have replaced this piece while its mesh loaded.
       if (showToken !== _showToken) return;
@@ -937,10 +865,7 @@ function _renderStagedPreviews(
   _bindStageResize();
 }
 
-/**
- * How a piece measures up against the free floor, in the shopper's terms.
- * Null when the backend could not measure the floor.
- */
+/** How a piece measures up against the free floor, in the shopper's terms. */
 function _fitLabel(p) {
   const status = p?.fit_status;
   if (!status) return null;
@@ -1004,14 +929,7 @@ function _showFit(p) {
   }
 }
 
-/**
- * The fit line once the shopper has moved or turned the piece.
- *
- * The backend's label describes the spot it chose. After a move, the piece is
- * wherever the shopper left it — and the controls only let it rest where its
- * whole footprint is on free floor, so there it fits. An oversized piece that
- * has only been turned keeps the backend's label until a turn makes it fit.
- */
+/** The fit line once the shopper has moved or turned the piece. */
 function _showPlacementFit({ fitsHere, changed }) {
   if (!_stagedProduct) return;
   _showFit(
@@ -1029,11 +947,7 @@ let _floorDebugUrl = null;
 let _stagedProduct = null;
 let _showToken = 0;
 
-/**
- * Diagnostic view: the 1m grid the backend drew on the solved floor.
- * Without a marker the camera pose rests on assumptions, and a wrong floor
- * plane looks much like a right one in the final render — this shows it.
- */
+/** Diagnostic view: the 1m grid the backend drew on the solved floor. */
 function _bindFloorDebugToggle(url) {
   const btn = document.getElementById("staged-floor-debug");
   const roomImg = document.getElementById("staged-room-img");
@@ -1046,9 +960,6 @@ function _bindFloorDebugToggle(url) {
   if (btn.dataset.bound) return;
   btn.dataset.bound = "1";
   btn.addEventListener("click", () => {
-    // With the 3D room's layout: thin lines over the photo, drawn through
-    // the room's camera and clipped to its floor (photoLayout.js). The photo,
-    // the furniture and the zones all stay as they are.
     if (_layoutMode && _photoLayout) {
       const on = !_photoLayout.grid;
       _photoLayout.setGrid(on);
@@ -1071,9 +982,6 @@ function _bindFloorDebugToggle(url) {
     } else {
       btn.dataset.showing = "1";
       btn.textContent = "Hide floor grid";
-      // The model would sit on top of the grid it is meant to be checked
-      // against, so it is hidden while the diagnostic is up — and a drag
-      // mode would act on a piece nobody can see.
       _placementCtl?.setMode("off");
       if (viewer) viewer.hidden = true;
       if (occl) occl.hidden = true;
@@ -1081,17 +989,7 @@ function _bindFloorDebugToggle(url) {
     }
   });
 }
-/**
- * Reinstate the parts of the photo that stand in front of the furniture.
- *
- * The 3D viewer composites over the room photo, so without this the model is
- * drawn on top of everything — including furniture nearer the camera than the
- * spot it is standing on. The backend cuts those pixels out of the photo by
- * depth; putting them back above the viewer restores the ordering.
- *
- * Null url means depth was unavailable, and the model renders in front as it
- * did before — wrong, but no worse than it was.
- */
+/** Reinstate the parts of the photo that stand in front of the furniture. */
 function _applyOcclusionLayer(url) {
   const layer = document.getElementById("staged-occlusion");
   if (!layer) return;
@@ -1152,11 +1050,7 @@ const MODE_HINTS = {
   move: "Drag the piece across the floor — it stays clear of everything in the room.",
 };
 
-/**
- * Rotate / Move toggles for this scan. Null when the scan returned no floor
- * geometry (no free floor was measured), in which case the toggles stay
- * hidden and the preview keeps only the step buttons.
- */
+/** Rotate / Move toggles for this scan. */
 function _bindPlacement(stageEl, stage, cameraPose, placement, uploadId) {
   const frame = createFloorFrame(placement);
   if (!frame) return null;
@@ -1235,9 +1129,6 @@ function _bindStageResize() {
 }
 
 function _bindToolbarButtons() {
-  // Resolved per click, not captured: the stage and its placement controls
-  // are rebuilt for every scan. With placement controls, turns are checked
-  // against the free floor; without them, the stage simply turns.
   const actions = [
     ["staged-rot-left", (s, p) => (p ? p.rotateBy(-30) : s.rotate(-30))],
     ["staged-rot-right", (s, p) => (p ? p.rotateBy(30) : s.rotate(30))],
@@ -1307,17 +1198,7 @@ function _bindStagedCartButton() {
 }
 
 // ── The 3D room's layout on the photo ─────────────────────────────────────
-/**
- * Once the 3D room has its suggested layout, the photo section shows that
- * same layout: every piece, numbered, standing on the photo where it stands
- * in the 3D room, grouped by empty space below. It reads scanRoom3d's
- * layoutView (the layout editor's own state), so a move, turn, removal or
- * replacement anywhere shows here too. Pieces whose spot is outside the
- * photo's frame are listed, never pinned somewhere arbitrary.
- *
- * Without a layout (no room size, no zones, or the 3D room failed) the
- * section keeps its original behaviour: the 2D recommendations, one at a time.
- */
+/** Once the 3D room has its suggested layout, the photo section shows that same layout: every piece, numbered. */
 let _layoutMode = false;
 let _layoutView = null;
 let _photoLayout = null;
@@ -1503,11 +1384,7 @@ function _setLayoutDrag(mode) {
   }
 }
 
-/**
- * Drag on the photo to move or turn a piece. The piece follows the pointer
- * as a preview only; on release the editor checks and commits it, so the 3D
- * room, floor plan and list follow — or it goes back and says why.
- */
+/** Drag on the photo to move or turn a piece. */
 function _bindLayoutInteractions(stageEl) {
   _layoutAbort?.abort();
   _layoutAbort = new AbortController();
@@ -1578,9 +1455,6 @@ function _bindLayoutInteractions(stageEl) {
       const id = hitId ?? (_layoutDrag === "rotate" ? _photoSel : null);
       const p = view.state.placements.find((q) => q.placement_id === id);
       if (!p) return;
-      // The offset is kept in photo pixels from where the piece stands: the
-      // pointer is usually on the piece's body, above floor much farther back,
-      // and a floor-space offset there would fling the piece across the room.
       const stand = _photoLayout.standPixel(p);
       if (!px || !stand) return;
       e.preventDefault();
@@ -1804,14 +1678,7 @@ function _drawLayoutPhoto() {
 }
 
 // ── What the scan measured ─────────────────────────────────────────────────
-/**
- * Floor, free space, light and palette, in one strip above the results.
- *
- * The area figures come from the solved floor plane, so they are only as
- * exact as the scale. With an ArUco marker that scale is measured; without
- * one it rests on an assumed camera height, and the readout says so instead
- * of showing a bare number that looks surveyed.
- */
+/** Floor, free space, light and palette, in one strip above the results. */
 function _renderRoomReadout(scene) {
   const el = document.getElementById("room-readout");
   if (!el) return;
@@ -1926,13 +1793,6 @@ function _renderRecommendations(
   if (!section || !grid) return;
 
   if (!recommendations.length) {
-    // Shown rather than hidden: the shopper asked for something specific and
-    // an empty page leaves them wondering whether the scan failed. Naming
-    // the constraint that ruled everything out is the answer to that.
-    //
-    // Two different reasons look identical from here. If pieces were removed
-    // for clashing with the room, the catalogue has stock and the room is
-    // what ruled it out, which is a different message from "nothing exists".
     const clashed =
       (styleFilter.removed_lighting || 0) + (styleFilter.removed_colour || 0);
     const tooBig = styleFilter.removed_size || 0;

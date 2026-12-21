@@ -1,12 +1,4 @@
-"""
-Coupon preview (UC-12): "what would this code do to this cart?"
-
-Read-only. The cart is priced from the database (never from anything the
-browser says) and the discount comes from the same ``quote`` function that
-order creation uses, so the preview cannot disagree with the order. Failed
-guesses are limited per client (security/coupon_access.py), and every kind of
-failure gives the same message.
-"""
+"""Coupon preview (UC-12): "what would this code do to this cart?"."""
 
 from __future__ import annotations
 

@@ -1,25 +1,4 @@
-"""
-Camera pose recovery for 3D furniture placement.
-─────────────────────────────────────────────────────────────────────────────
-`FloorMetrology` answers "how big is the free floor?" using an image->floor
-homography. Standing a 3D mesh in the photo needs strictly more than that: the
-camera's position and orientation relative to the floor plane, plus its focal
-length, so the renderer can reproduce the original shot.
-
-Both come from the same ArUco marker. Its four corners are a known-size planar
-square, which is exactly the configuration cv2.SOLVEPNP_IPPE_SQUARE solves.
-
-World frame (chosen to match glTF, so results drop straight into the viewer):
-    +Y up, floor at y = 0, marker centred at the origin, metres.
-
-Focal length is not recoverable from a single square, so it is assumed from a
-typical phone horizontal FOV. Errors there tilt the apparent depth of the
-scene; the FOV actually used is returned so the renderer can match it exactly,
-which keeps the render self-consistent even when the assumption is off.
-
-No function raises — a failed solve returns None and the caller falls back to
-2D compositing, matching the non-fatal convention used across this project.
-"""
+"""Camera pose recovery for 3D furniture placement."""
 
 from __future__ import annotations
 
@@ -33,9 +12,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: Assumed field of view of a typical phone camera across its LONG side, in
-#: degrees. Most phone main cameras sit between 60 and 70 degrees. Applied to
-#: the image width only for landscape photos; see `lens_hfov_deg`.
 DEFAULT_HFOV_DEG: Final[float] = 65.0
 
 #: Diagonal of a 35 mm film frame, which "35 mm equivalent" focal lengths refer to.
@@ -51,22 +27,7 @@ def lens_hfov_deg(
     image_bytes: bytes | None,
     image_shape: tuple[int, int],
 ) -> tuple[float, str]:
-    """
-    Horizontal field of view across the image WIDTH, and where it came from.
-
-    Every floor distance scales with focal length, so this is as important as
-    camera height. Two sources, best first:
-
-      * "exif" — phone photos record a 35 mm-equivalent focal length. That is
-        defined against the frame diagonal, so it converts to pixels without
-        knowing the sensor or the aspect ratio, and survives resizing.
-      * "default" — `DEFAULT_HFOV_DEG` across the image's long side. A phone
-        lens spans its long side whichever way it is held; applying the angle
-        to the width of a portrait shot (the short side) made the lens look
-        far wider than it is, and drew furniture about 1.6x too large.
-
-    Screenshots, chat apps and web images strip EXIF, so the default is common.
-    """
+    """Horizontal field of view across the image WIDTH, and where it came from."""
     height, width = int(image_shape[0]), int(image_shape[1])
     focal_px = None
     source = "default"
@@ -108,10 +69,6 @@ MAX_CAMERA_DISTANCE_M: Final[float] = 30.0
 #: enough to anchor a 3D render; the caller falls back to 2D compositing.
 MAX_ACCEPTABLE_REPROJECTION_PX: Final[float] = 4.0
 
-#: Marker frame -> world frame. The marker is solved lying in its own z = 0
-#: plane (see `_object_points`); on the floor its normal points up and its
-#: in-plane +Y points away from the camera. So (x, y, z)_marker becomes
-#: (x, z, -y)_world, giving the glTF-style +Y-up frame with the floor at y = 0.
 _MARKER_TO_WORLD: Final[np.ndarray] = np.array(
     [
         [1.0, 0.0, 0.0],
@@ -130,15 +87,6 @@ ASSUMED_CAMERA_HEIGHT_M: Final[float] = 1.50
 ASSUMED_MIN_DISTANCE_M: Final[float] = 0.8
 ASSUMED_MAX_DISTANCE_M: Final[float] = 8.0
 
-#: Downward tilt assumed when the horizon cannot be read from the image at all.
-#:
-#: This used to be 12 degrees, on the reasoning that people tilt the phone
-#: down to frame the floor. Room photos turned out to be shot level far more
-#: often than not — the receding lines in real uploads meet at mid-frame — and
-#: 12 degrees put the horizon a quarter of the frame too high on those, which
-#: halves every floor distance and draws furniture about twice its size. Level
-#: is the better last resort; `estimate_horizon_from_lines` usually means this
-#: is never reached.
 ASSUMED_DOWNTILT_DEG: Final[float] = 0.0
 
 
@@ -147,20 +95,7 @@ ASSUMED_DOWNTILT_DEG: Final[float] = 0.0
 MIN_HORIZON_OBJECT_PX: Final[float] = 40.0
 
 
-#: Widest a detection may be, relative to its own height, and still be read as
-#: standing on the floor at its full reference height.
-#:
-#: A height prior says "this object is 1.7 m tall", which is only true while it
-#: is upright. A person lying on a bed is still detected as a person, and using
-#: their 1.7 m height against a bbox that is really their *length* puts the
-#: horizon hundreds of pixels wrong — and the horizon fixes the camera tilt,
-#: which sets the distance to every patch of floor. Bounds are generous: they
-#: exist to catch objects that are lying down or badly clipped, not to second-
-#: guess viewing angle.
 _MAX_UPRIGHT_ASPECT: Final[dict[str, float]] = {
-    # Standing is ~0.35. Seated is ~0.7-1.0, and a seated person is about
-    # half the 1.7 m prior — at 1.1 one sitting on the floor was read as
-    # standing and put the horizon hundreds of pixels wrong.
     "person": 0.6,
     "door": 1.0,          # a door is always taller than wide
     "refrigerator": 1.2,
@@ -185,13 +120,7 @@ def _is_upright(label: str, box_w: float, box_h: float) -> bool:
 def _standing_references(
     detected_objects: Sequence[dict],
 ) -> list[tuple[float, float, float, float]]:
-    """
-    Detections usable as height references, as ``(y_top, box_h, height_m, trust)``.
-
-    Only objects with a known real height, tall enough in frame to measure and
-    upright enough to be standing at that height, qualify. `trust` combines the
-    prior's reliability with the detector's confidence.
-    """
+    """Detections usable as height references, as ``(y_top, box_h, height_m, trust)``."""
     try:
         from app.cv.metrology import LABEL_ALIASES, REFERENCE_PRIORS
     except Exception:
@@ -234,26 +163,14 @@ def _standing_references(
 MIN_ESTIMATED_CAMERA_HEIGHT_M: Final[float] = 0.5
 MAX_ESTIMATED_CAMERA_HEIGHT_M: Final[float] = 2.2
 
-#: Weight of the assumed standing height among the object estimates. An
-#: object's weight is its prior reliability times detector confidence, so a
-#: confident door (about 0.8-1.0) can override this alone, while a chair or a
-#: fridge (at most 0.7 and 0.65) needs another object to agree with it.
 CAMERA_HEIGHT_PRIOR_WEIGHT: Final[float] = 0.75
 
-#: Weight of the camera height read off the walls (see
-#: `estimate_camera_height_from_walls`). It outweighs the standing prior, so
-#: in an empty room — no doors or people to measure — the walls decide, which
-#: is the whole point of reading them. It does not outweigh a confident door
-#: plus agreement from anything else.
 WALL_HEIGHT_WEIGHT: Final[float] = 0.9
 
 #: Fewest wall columns that make a measurement. A handful can all come from
 #: one mislabelled patch; this many means a stretch of real wall.
 MIN_WALL_COLUMNS: Final[int] = 12
 
-#: Wall columns must agree: the middle half may spread at most this fraction
-#: of the median. A wider spread means the spans do not describe one wall
-#: plane at one height — a mislabelled ceiling, a soffit, a split level.
 MAX_WALL_SPREAD: Final[float] = 0.25
 
 
@@ -262,29 +179,7 @@ def estimate_camera_height_from_walls(
     horizon_row: float,
     ceiling_height_m: float,
 ) -> float | None:
-    """
-    Camera height above the floor, from where walls meet ceiling and floor.
-
-    For a vertical wall at any distance d, a level camera at height h with
-    focal length f sees the floor line and the ceiling line at
-
-        y_floor   = y_horizon + f * h / d
-        y_ceiling = y_horizon - f * (H - h) / d
-
-    so with H the ceiling height, distance and focal length both cancel:
-
-        h = H * (y_floor - y_horizon) / (y_floor - y_ceiling)
-
-    This is what an empty room needs. Doors and people give a height too, but
-    an empty room has neither, and it was falling back to a fixed 1.5 m — a
-    photo taken from 0.9 m was then read as a room 1.6x too large, and every
-    piece of furniture drawn 1.6x too small. Ceiling heights vary far less
-    than the height people hold a phone at, so H is the better guess to make.
-
-    `spans` is the Nx2 ``(ceiling_row, floor_row)`` array from
-    `SceneParser.wall_spans`. Returns the median over all columns, or None
-    when too few columns qualify or they disagree.
-    """
+    """Camera height above the floor, from where walls meet ceiling and floor."""
     if spans is None or horizon_row is None or ceiling_height_m <= 0:
         return None
     try:
@@ -325,26 +220,7 @@ def estimate_camera_height(
     *,
     wall_height_m: float | None = None,
 ) -> float | None:
-    """
-    Camera height above the floor, from a known horizon and standing objects.
-
-    The inverse of `estimate_horizon_row`. The horizon passes through every
-    standing object at exactly the camera's height, so where it cuts an
-    object's box gives that height directly:
-
-        camera_height = object_height * (y_base - y_horizon) / (y_base - y_top)
-
-    Only meaningful when the horizon came from somewhere else — the room's
-    lines. Fed a horizon that was itself derived from objects at an assumed
-    height, it just returns that assumption.
-
-    `wall_height_m`, the height read off the walls, joins the objects as one
-    more witness (see `estimate_camera_height_from_walls`).
-
-    This matters as much as the horizon: every floor distance scales with
-    camera height, and staged room photos are often shot from seat height,
-    half the 1.5 m otherwise assumed. Returns None when nothing qualifies.
-    """
+    """Camera height above the floor, from a known horizon and standing objects."""
     if horizon_row is None or not math.isfinite(float(horizon_row)):
         return None
 
@@ -366,11 +242,6 @@ def estimate_camera_height(
     if not heights:
         return None
 
-    # The usual standing height takes part as one more witness. A lone
-    # detection rarely outweighs it, so one misread box — a tower fan taken
-    # for a 175 cm fridge put a standing photographer at 0.62 m and drew
-    # furniture twice its size — cannot move the camera on its own. A door
-    # (fully trusted) or several objects that agree still do.
     heights.append(ASSUMED_CAMERA_HEIGHT_M)
     weights.append(CAMERA_HEIGHT_PRIOR_WEIGHT)
 
@@ -393,23 +264,7 @@ def estimate_horizon_row(
     image_shape: tuple[int, int],
     camera_height_m: float = ASSUMED_CAMERA_HEIGHT_M,
 ) -> float | None:
-    """
-    Image row of the horizon, inferred from objects standing on the floor.
-
-    For anything resting on the floor, the camera's eye level cuts its vertical
-    extent in the same proportion as the camera height cuts its real height:
-
-        y_horizon = y_base - (y_base - y_top) * (camera_height / object_height)
-
-    An object exactly as tall as the camera is high therefore has its top
-    *on* the horizon. Real heights come from the same priors `FloorMetrology`
-    uses for contextual scale, so the two stay consistent.
-
-    This matters because the horizon fixes the camera's tilt, and tilt is what
-    decides how far away a patch of floor is. Assuming a fixed tilt is the
-    dominant error in markerless placement; reading it off the image removes
-    that guess. Returns None when nothing usable is visible.
-    """
+    """Image row of the horizon, inferred from objects standing on the floor."""
     image_h = float(image_shape[0])
     if image_h <= 0 or camera_height_m <= 0:
         return None
@@ -424,10 +279,6 @@ def estimate_horizon_row(
         # the detection or the prior is wrong for this scene.
         if horizon >= y_base or horizon < -image_h:
             continue
-        # Objects shorter than the camera is high force the horizon to be
-        # extrapolated beyond their own top, which multiplies any error in
-        # the box by camera_height/object_height. Weight that sensitivity
-        # down: a door is a far better witness than a chair.
         sensitivity = min(1.0, object_height_m / camera_height_m)
         estimates.append((horizon, trust * sensitivity))
 
@@ -452,9 +303,6 @@ _LINES_MAX_WIDTH_PX: Final[int] = 1280
 #: texture (floorboards, fabric) rather than room structure.
 _LINES_MIN_LENGTH_RATIO: Final[float] = 0.04
 
-#: Only oblique segments recede towards the horizon. Near-horizontal ones run
-#: parallel to the image plane and near-vertical ones are uprights; neither
-#: says where the horizon is.
 _LINES_MIN_ANGLE_DEG: Final[float] = 10.0
 _LINES_MAX_ANGLE_DEG: Final[float] = 80.0
 
@@ -486,24 +334,7 @@ def _detect_segments(gray: np.ndarray) -> np.ndarray:
 
 
 def estimate_horizon_from_lines(image: np.ndarray) -> float | None:
-    """
-    Image row of the horizon, read from the room's own straight edges.
-
-    Floor/wall joins, ceiling edges, skirting, mouldings and window frames are
-    all horizontal in the room, so in the photo they converge on vanishing
-    points — and every such point lies on the horizon, whichever way the walls
-    run. One vanishing point's row is therefore the horizon row, whether the
-    shot looks straight down a room or into a corner.
-
-    This needs nothing in the room but its walls, which is exactly where
-    `estimate_horizon_row` fails: an empty room has no objects to measure.
-
-    The point is found by RANSAC — candidate intersections of segment pairs,
-    scored by how many segments aim at them — then refined by least squares on
-    the supporters, so clutter that happens to be oblique cannot pull it off.
-    Returns None when no point has enough support; a wrong horizon is worse
-    than the caller's fallback.
-    """
+    """Image row of the horizon, read from the room's own straight edges."""
     try:
         if image is None or image.ndim < 2:
             return None
@@ -601,43 +432,14 @@ class CameraPose:
     camera_height_m: float
     #: Reprojection error of the marker corners, in pixels.
     reprojection_error_px: float
-    #: The target as a fraction of image width/height. A renderer that centres
-    #: the camera target in its viewport (as <model-viewer> does) must offset
-    #: itself by this, or the furniture lands mid-frame instead of on the floor
-    #: patch it was placed on.
     target_pixel_pct: tuple[float, float] = (0.5, 0.5)
-    #: "marker" when solved from an ArUco marker, "assumed" when inferred from
-    #: a standing-height camera. The frontend labels these differently, and
-    #: only "marker" carries trustworthy metric geometry.
     source: Literal["marker", "assumed"] = "marker"
-    #: 3x3 homography mapping a floor point ``[X, Z, 1]`` in world metres to
-    #: image pixels. Both pose paths produce one, which is what lets the floor
-    #: grid be drawn (and therefore checked) the same way for either.
     floor_homography: Any = None
-    #: Camera position in the frame `floor_homography` works in (floor y = 0,
-    #: metres). The two pose paths use different frames — the marker's world
-    #: for a marker, the camera's own footprint for an assumed pose — so this
-    #: is recorded per pose rather than derived. With it, a client can re-aim
-    #: the camera at any floor point as ``orbit = camera - target`` without a
-    #: second solve, which is what lets furniture be dragged across the floor.
     camera_floor_xyz: tuple[float, float, float] | None = None
-    #: 2x3 affine taking *view* floor coordinates to the floor frame above.
-    #: The view frame stands where the camera stands: X across the picture,
-    #: Z straight ahead, metres. Everything that walks the floor in a fixed
-    #: window — the free-space grid, the debug grid — works in it, because a
-    #: window "0.5 to 8 m ahead" only means that when measured from the
-    #: camera. The marker's world is centred on the marker instead, so without
-    #: this the window started half a metre *past the marker* and every patch
-    #: of floor between the camera and the marker was never examined.
-    #: None means the floor frame already is the view frame (assumed poses).
     view_to_floor: Any = None
 
     def floor_to_pixels(self, points_xz: np.ndarray) -> np.ndarray | None:
-        """Project floor points (metres, Nx2 as X,Z) to image pixels.
-
-        Points at or behind the horizon have no image position and come back
-        as NaN rather than as a wild finite number.
-        """
+        """Project floor points (metres, Nx2 as X,Z) to image pixels."""
         if self.floor_homography is None:
             return None
         pts = np.asarray(points_xz, dtype=float).reshape(-1, 2)
@@ -708,22 +510,7 @@ class CameraPoseEstimator:
         *,
         target_image_point: Sequence[float] | None = None,
     ) -> CameraPose | None:
-        """
-        Solve camera pose from a marker lying flat on the floor.
-
-        Parameters
-        ----------
-        marker_corners
-            Four ``[x, y]`` image points in cv2.aruco order (TL, TR, BR, BL).
-        image_shape
-            ``(height, width)`` of the image the corners were found in.
-        target_image_point
-            Optional ``[x, y]`` pixel where the furniture should stand. It is
-            back-projected onto the floor plane to become the orbit target.
-            Defaults to the marker centre (the world origin).
-
-        Returns None when the pose cannot be trusted.
-        """
+        """Solve camera pose from a marker lying flat on the floor."""
         try:
             return self._estimate(marker_corners, image_shape, target_image_point)
         except Exception as exc:
@@ -738,26 +525,7 @@ class CameraPoseEstimator:
         camera_height_m: float = ASSUMED_CAMERA_HEIGHT_M,
         horizon_y: float | None = None,
     ) -> CameraPose | None:
-        """
-        Pose for a photo with no marker, from one assumption plus the image.
-
-        The only thing assumed is `camera_height_m`. The viewing angle comes
-        from the horizon row: on a flat floor every floor pixel's depression
-        below the horizon fixes its distance exactly, as
-        ``distance = height * focal / (y - y_horizon)``. So the target pixel
-        alone determines how far away that patch of floor is, and its
-        horizontal offset the bearing — which is what makes the furniture sit
-        at a believable size rather than a constant guessed distance.
-
-        `horizon_y` should come from the image — `estimate_horizon_from_lines`
-        or `estimate_horizon_row`. Note it is the horizon, not the floor/wall
-        boundary, which sits below it. Without one the camera is taken as
-        tilted by `ASSUMED_DOWNTILT_DEG`.
-
-        The result is a plausible pose, not a measurement: `source` is tagged
-        "assumed" so callers never present it as metric truth. Returns None if
-        the target sits at or above the horizon, where no floor point exists.
-        """
+        """Pose for a photo with no marker, from one assumption plus the image."""
         try:
             image_h, image_w = int(image_shape[0]), int(image_shape[1])
             if image_h <= 0 or image_w <= 0:
@@ -801,10 +569,6 @@ class CameraPoseEstimator:
                 math.acos(max(-1.0, min(1.0, float(offset[1]) / radius)))
             )
 
-            # Floor -> image for a level camera: a point at forward
-            # distance Z and lateral X images at
-            #     u = cx + f*X/Z,   v = horizon + f*height/Z
-            # which is exactly this homography applied to [X, Z, 1].
             floor_h = np.array([
                 [focal, cx, 0.0],
                 [0.0, horizon, focal * camera_height_m],
@@ -838,14 +602,7 @@ class CameraPoseEstimator:
         tvec: np.ndarray,
         camera_matrix: np.ndarray,
     ) -> tuple[float, float, float] | None:
-        """
-        Back-project an image pixel onto the floor plane (y = 0).
-
-        Casts the pixel's camera ray into world space and intersects it with
-        the floor. Returns None when the ray runs parallel to the floor or
-        points away from it — i.e. the pixel is at or above the horizon, where
-        no floor intersection exists.
-        """
+        """Back-project an image pixel onto the floor plane (y = 0)."""
         try:
             rotation, _ = cv2.Rodrigues(rvec)
             cam_pos = _MARKER_TO_WORLD @ (-rotation.T @ tvec).reshape(3)
@@ -924,22 +681,11 @@ class CameraPoseEstimator:
         camera_matrix: np.ndarray,
         dist_coeffs: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, float] | None:
-        """Solve the marker pose, resolving the planar two-fold ambiguity.
-
-        A square viewed in perspective admits two poses that reproject almost
-        identically — mirror twins about the marker plane. Which one OpenCV
-        returns is not stable, and for a near-frontal view it often returns the
-        twin that places the camera *below* the floor. Physicality decides:
-        only one twin puts the camera above the floor plane.
-        """
+        """Solve the marker pose, resolving the planar two-fold ambiguity."""
         best = self._best_plausible(
             image_points, camera_matrix, dist_coeffs, cv2.SOLVEPNP_IPPE_SQUARE
         )
 
-        # IPPE becomes ill-conditioned when the marker projects to a near
-        # perfectly symmetric quad (camera almost exactly on the marker's
-        # centre line): both twins then reproject badly. The iterative solver
-        # is slower but stays stable there, so it backstops that case.
         if best is None or best[3] > MAX_ACCEPTABLE_REPROJECTION_PX:
             fallback = self._best_plausible(
                 image_points, camera_matrix, dist_coeffs, cv2.SOLVEPNP_ITERATIVE
@@ -996,13 +742,7 @@ class CameraPoseEstimator:
         tvec: np.ndarray,
         camera_matrix: np.ndarray,
     ) -> np.ndarray | None:
-        """Floor plane (world X, Z in metres) to image pixels.
-
-        The solve is in the marker's frame, so a world floor point has to be
-        carried back through the basis change first: world (X, 0, Z) is marker
-        (X, -Z, 0). Only two of the rotation's columns survive, because the
-        third multiplies the marker-frame z that is always zero on the floor.
-        """
+        """Floor plane (world X, Z in metres) to image pixels."""
         try:
             rotation, _ = cv2.Rodrigues(rvec)
             basis = np.column_stack([rotation[:, 0], -rotation[:, 1], tvec.reshape(3)])
@@ -1014,14 +754,7 @@ class CameraPoseEstimator:
             return None
 
     def _view_to_floor(self, rvec: np.ndarray, cam_pos: np.ndarray) -> np.ndarray | None:
-        """Affine from the camera's view frame to the marker's world floor.
-
-        View X is the image's right-hand direction laid flat on the floor; view
-        Z is straight ahead, at right angles to it. Ahead is derived from right
-        rather than from the optical axis, because a camera pointing steeply
-        down has almost no horizontal component along its axis but still has
-        a perfectly good sideways one.
-        """
+        """Affine from the camera's view frame to the marker's world floor."""
         try:
             rotation, _ = cv2.Rodrigues(rvec)
             right = _MARKER_TO_WORLD @ rotation[0, :]     # camera +X, in world
@@ -1040,13 +773,7 @@ class CameraPoseEstimator:
             return None
 
     def _object_points(self) -> np.ndarray:
-        """Marker corners in the MARKER's own frame, in metres.
-
-        SOLVEPNP_IPPE_SQUARE requires a planar object lying in z = 0, with
-        corners ordered counter-clockwise starting top-left as seen face-on.
-        That is why the marker is not defined directly in the Y-up world frame:
-        `_MARKER_TO_WORLD` converts the solved pose afterwards.
-        """
+        """Marker corners in the MARKER's own frame, in metres."""
         s = self._marker_size_m / 2.0
         return np.array(
             [
@@ -1146,11 +873,7 @@ class CameraPoseEstimator:
     def _to_orbit(
         self, cam_pos: np.ndarray, target: np.ndarray
     ) -> tuple[float, float, float]:
-        """Convert a world camera position to <model-viewer> orbit angles.
-
-        model-viewer's convention: theta is azimuth about +Y measured from +Z,
-        phi is polar measured down from +Y, radius is distance to the target.
-        """
+        """Convert a world camera position to <model-viewer> orbit angles."""
         offset = cam_pos - target
         radius = float(np.linalg.norm(offset))
         if radius <= 1e-6:

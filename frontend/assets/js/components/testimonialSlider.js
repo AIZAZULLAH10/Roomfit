@@ -1,11 +1,3 @@
-// Dot-indicator autoplay carousel for testimonials (or similar
-// single-item-per-slide content). Expects markup:
-// <div class="testi-slider" id="testi-slider">
-//   <div class="testi-slider__track">
-//     <div class="testi-slider__slide"> ...card... </div> x N
-//   </div>
-// </div>
-// Dots are injected after the slider automatically.
 export function initTestimonialSlider(selector = "#testi-slider", opts = {}) {
   const root =
     typeof selector === "string" ? document.querySelector(selector) : selector;

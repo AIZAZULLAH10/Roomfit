@@ -1,11 +1,4 @@
-/**
- * roomInfoPanel.js — the room's facts beside the 3D view.
- *
- * Only values the app actually has are shown: the size the shopper entered,
- * areas computed from it and from the live zones, what the photo analysis
- * detected (doors, windows) and how much of each surface the photo showed.
- * Nothing is filled in from examples; a feature that was not detected says so.
- */
+/** roomInfoPanel.js — the room's facts beside the 3D view. */
 
 import { footprint } from "../utils/layoutGeometry.js";
 import {
@@ -20,15 +13,6 @@ const STATUS = {
   assumed: ["Estimated", "outside your photo, assumed empty"],
 };
 
-/**
- * @param {HTMLElement} root
- * @param {object} opts
- * @param {object} opts.room            POST /api/room3d response
- * @param {() => object} opts.getState  editor state (live zones and placements)
- * @param {"ft"|"m"} [opts.unit]
- * @param {() => void} [opts.onEdit]    "Edit" next to the dimensions
- * @param {(zoneId:string) => void} [opts.onZoneClick]
- */
 export function createRoomInfoPanel(root, opts) {
   const { room } = opts;
   let unit = opts.unit || room.input?.unit || "m";

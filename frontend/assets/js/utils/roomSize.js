@@ -1,19 +1,8 @@
-/**
- * roomSize.js — the shopper's room measurements: units, parsing, validation.
- *
- * Kept free of the DOM so the rules can be tested on their own
- * (frontend/tests/roomSize.test.mjs) and shared by every page that asks for
- * a room size. Everything downstream works in metres; feet exist only at the
- * input boundary, so a value is never interpreted in the wrong unit.
- */
+/** roomSize.js — the shopper's room measurements: units, parsing, validation. */
 
 export const FT_M = 0.3048;
 
-/**
- * Accepted range per field, in metres. The floor bounds match the 3D room
- * builder (backend room_3d_service: 1.5–20 m); the ceiling range covers real
- * homes, from a low basement to a double-height lounge.
- */
+/** Accepted range per field, in metres. */
 export const LIMITS_M = Object.freeze({
   width: [1.5, 20],
   length: [1.5, 20],
@@ -32,11 +21,7 @@ export function fromMetres(metres, unit) {
   return unit === "ft" ? metres / FT_M : metres;
 }
 
-/**
- * Re-express a typed value when the unit switch changes, so "12" feet becomes
- * "3.7" metres instead of silently meaning a 12-metre room. Returns the input
- * unchanged when it is not a number.
- */
+/** Re-express a typed value when the unit switch changes. */
 export function convertInput(text, from, to) {
   const value = Number(String(text).trim());
   if (String(text).trim() === "" || !Number.isFinite(value) || from === to) return text;
@@ -48,18 +33,7 @@ export function trimNumber(value) {
   return value.toFixed(1).replace(/\.0$/, "");
 }
 
-/**
- * Parse what the shopper typed.
- *
- * @param {{width?: string, length?: string, height?: string}} raw  input text
- * @param {"ft"|"m"} unit
- * @param {{width?: boolean, length?: boolean, height?: boolean}} [badInput]
- *        fields the browser could not read as a number (a number input
- *        reports "abc" as an empty value, so this is how it is told apart
- *        from a field left blank)
- * @returns {{metres: [number, number, number|null] | null, error: string, field?: string}}
- *          `metres` is null when every field is empty: the size is optional.
- */
+/** Parse what the shopper typed. */
 export function parseRoomSize(raw, unit, badInput = {}) {
   const fields = ["width", "length", "height"];
   for (const key of fields) {

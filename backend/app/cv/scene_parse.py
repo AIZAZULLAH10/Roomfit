@@ -1,39 +1,4 @@
-"""
-Semantic scene parsing — which pixels are floor, and which are things on it.
-
-Everything about placement depends on knowing what floor is free, and every
-attempt to infer that from the photo's appearance failed on real rooms:
-
-  * Brightness. The previous occupancy mask called a pixel occupied when it
-    was darker than the 85th percentile of luminance. In a room with pale
-    walls and a dark wood floor that marks the floor itself as furniture — it
-    claimed 89% of one frame, leaving 14 of 1056 candidate cells.
-
-  * Edge density. Bare floor is supposed to be the smooth part of a room.
-    Measured on a real photo, wood grain scored 0.32 against the coffee
-    table's 0.26, so the floor was the busiest thing in the room.
-
-  * Monocular depth. Deviation from the floor's depth trend put bare floor at
-    6.75 sigma and a sofa at 5.11, so no threshold separates them.
-
-  * COCO detection. YOLO's vocabulary has couch, chair and dining table and
-    nothing else indoors. In a living room it found 13 objects and missed the
-    coffee table, the ottomans and the rug — which were precisely the three
-    things standing on the floor, so all of them counted as free space.
-
-The common failure is inferring semantics from statistics. ADE20K is labelled
-for exactly this question: of its 150 classes, `floor`, `rug`, `coffee table`,
-`ottoman`, `sofa`, `armchair`, `cushion` and `stool` all exist, so the model
-answers directly instead of being asked to guess from brightness or texture.
-On the photo that defeated every heuristic above, it labels the coffee table
-`coffee table` and the ottomans `coffee table` — not floor.
-
-SegFormer-B0 is the smallest variant and runs in about 1.6s on CPU, which is
-small against a pipeline that already takes twenty seconds.
-
-Everything here is non-fatal. No model means None, and the caller keeps the
-classical masks it used before.
-"""
+"""Semantic scene parsing — which pixels are floor, and which are things on it."""
 
 from __future__ import annotations
 
@@ -69,9 +34,6 @@ FURNITURE_LABELS: Final[frozenset[str]] = frozenset({
     "swivel chair", "shelf", "television receiver", "cradle", "crib",
 })
 
-#: Surfaces that make up a wall from floor to ceiling. Windows, doors and
-#: pictures sit *in* the wall, so a column through them still measures the
-#: wall's full height; furniture in front of it does not, and ends the span.
 WALL_LIKE_LABELS: Final[frozenset[str]] = frozenset({
     "wall", "windowpane", "door", "doorframe", "screen door", "painting",
     "curtain", "blind", "mirror", "column", "radiator",
@@ -87,9 +49,6 @@ MIN_SPAN_PX: Final[int] = 20
 #: Image columns are sampled this far apart; neighbours add nothing new.
 SPAN_COLUMN_STEP_PX: Final[int] = 4
 
-#: Parsing runs with the photo's longer side at this many pixels, keeping its
-#: proportions. ADE20K models are trained near 512px, so larger costs time
-#: without adding accuracy; the map is upsampled to the photo afterwards.
 INFERENCE_LONG_SIDE: Final[int] = 640
 
 #: SegFormer downsamples by 32, so input sides are rounded to a multiple of it.
@@ -97,13 +56,7 @@ _INFERENCE_STRIDE: Final[int] = 32
 
 
 def _inference_size(height: int, width: int) -> dict[str, int]:
-    """Model input size that keeps the photo's aspect ratio.
-
-    The processor's default squashes every photo into 512x512. A portrait
-    phone shot is then half as wide as it should be, and thin floor detail —
-    a rug in front of the bed — is squeezed below what the model can see.
-    Small photos are scaled *up* to the same long side for the same reason.
-    """
+    """Model input size that keeps the photo's aspect ratio."""
     scale = INFERENCE_LONG_SIDE / float(max(height, width))
 
     def snap(v: float) -> int:
@@ -166,12 +119,7 @@ class SceneParser:
     def parse_scored(
         self, image_bgr: np.ndarray,
     ) -> tuple[np.ndarray | None, np.ndarray | None]:
-        """Class ids plus the model's probability for each pixel's class.
-
-        The probability is taken at the model's own (quarter-size) output and
-        upsampled, so it costs a softmax over a small map rather than over the
-        full frame. Both are None when the model is unavailable.
-        """
+        """Class ids plus the model's probability for each pixel's class."""
         if image_bgr is None or image_bgr.ndim != 3:
             return None, None
         if not self._ensure_loaded():
@@ -201,24 +149,14 @@ class SceneParser:
             return None, None
 
     def _ids_for(self, names: frozenset[str]) -> list[int]:
-        """Class ids whose label matches any of `names`.
-
-        ADE20K labels are comma-separated synonym lists ("rug, carpet,
-        carpeting"), so only the first name is compared.
-        """
+        """Class ids whose label matches any of `names`."""
         return [
             i for i, label in self._id2label.items()
             if label.split(",")[0].strip().lower() in names
         ]
 
     def standable_mask(self, segmentation: np.ndarray) -> np.ndarray | None:
-        """Floor a piece of furniture could stand on, as a uint8 mask.
-
-        This replaces the free-space mask the room analyser produced from
-        colour and edges. It is not "floor minus detected objects" — it is the
-        pixels the model called floor, so anything standing on the floor is
-        excluded by never having been floor in the first place.
-        """
+        """Floor a piece of furniture could stand on, as a uint8 mask."""
         if segmentation is None or not self._id2label:
             return None
         try:
@@ -232,15 +170,7 @@ class SceneParser:
             return None
 
     def contact_mask(self, segmentation: np.ndarray, reach_px: int = 4) -> np.ndarray | None:
-        """Where furniture meets the visible floor, as a uint8 mask.
-
-        The floor under a sofa cannot be seen, so its area cannot be read
-        off the photo directly. What can be seen is the line where the sofa
-        stops and floor begins: furniture pixels with standable floor just
-        below them. Projected onto the floor plane that line is the true
-        front edge of the footprint, and the floor behind it up to the next
-        visible floor is the footprint itself.
-        """
+        """Where furniture meets the visible floor, as a uint8 mask."""
         if segmentation is None or not self._id2label:
             return None
         try:
@@ -262,21 +192,7 @@ class SceneParser:
             return None
 
     def wall_spans(self, segmentation: np.ndarray, horizon_row: float) -> np.ndarray | None:
-        """Rows where walls meet the ceiling and the floor, one pair per column.
-
-        Returns an Nx2 array of ``(ceiling_row, floor_row)``: the first wall
-        row below the ceiling and the first floor row below the wall, for each
-        sampled column where a single wall runs uninterrupted from ceiling to
-        floor across the horizon. Those two rows, with a typical ceiling
-        height, give the camera's height (see
-        `camera_pose.estimate_camera_height_from_walls`).
-
-        Columns are rejected rather than guessed at: no ceiling or no floor in
-        view, a span that does not straddle the horizon, or anything other
-        than wall standing between the two — a sofa against the wall hides
-        the floor line, and measuring to its base instead would read the wall
-        as nearer than it is. None when no column qualifies.
-        """
+        """Rows where walls meet the ceiling and the floor, one pair per column."""
         if segmentation is None or not self._id2label or horizon_row is None:
             return None
         try:
@@ -322,12 +238,7 @@ class SceneParser:
 
 
 def _clean(mask: np.ndarray, min_fraction: float) -> np.ndarray:
-    """Drop specks and close pinholes left by per-pixel classification.
-
-    Semantic boundaries are ragged at this resolution; a single stray pixel of
-    "floor" inside a sofa is not somewhere to stand, and a pinhole of "cushion"
-    in open floor should not split a region in two.
-    """
+    """Drop specks and close pinholes left by per-pixel classification."""
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel)
     mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel)

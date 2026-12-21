@@ -1,6 +1,4 @@
-"""
-The shopper's stated room size as a hard filter on recommendations.
-"""
+"""The shopper's stated room size as a hard filter on recommendations."""
 
 from types import SimpleNamespace
 

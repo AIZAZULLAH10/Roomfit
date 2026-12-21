@@ -1,16 +1,4 @@
-"""
-Recent scans, kept in memory so their occlusion can be recut.
-
-Occlusion depends on where the furniture stands: whatever is nearer the
-camera than that spot is drawn back over the model. When a shopper drags a
-piece somewhere else, the layer computed during the scan is wrong. Recutting
-it needs the scan's depth map, and depth is the slow part of a scan — so the
-inputs are kept here rather than recomputed.
-
-Only the most recent scans are held, because each costs a few megabytes. A
-scan that has fallen out simply cannot be recut; the caller treats that as
-"no occlusion information", the same as a scan whose depth never loaded.
-"""
+"""Recent scans, kept in memory so their occlusion can be recut."""
 
 from __future__ import annotations
 

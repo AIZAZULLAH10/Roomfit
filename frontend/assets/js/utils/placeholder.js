@@ -1,15 +1,4 @@
-/**
- * The tile shown when a product image will not load.
- *
- * Three places needed a fallback and each pointed at a different catalog
- * photograph. Those photographs went when the catalog became 3D models, so
- * every fallback became a second broken image behind the first — and one of
- * them, `assets/images/placeholder.png`, had never existed at all.
- *
- * Drawn inline instead of fetched: a fallback that can itself 404 is not a
- * fallback. It also costs no request, which matters when a grid of them
- * appears at once.
- */
+/** The tile shown when a product image will not load. */
 
 const SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
   <rect width="400" height="400" fill="#f2efea"/>

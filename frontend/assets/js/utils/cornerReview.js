@@ -1,11 +1,4 @@
-/**
- * Far-wall corner review helpers (pure, no DOM).
- *
- * The 3D room is only as good as the four far-wall corners. When the server
- * cannot find a wall the photo actually contains it says so (`needs_review`)
- * and these helpers turn that into plain language, and tell suggested corners
- * from corners the shopper has placed.
- */
+/** Far-wall corner review helpers (pure, no DOM). */
 
 /** Shown above the corner picker when the corners are the shopper's to place. */
 export const DEFAULT_WALL_HINT =
@@ -14,10 +7,7 @@ export const DEFAULT_WALL_HINT =
 const REVIEW_INTRO =
   "We could not reliably find the far wall in this photo, so your 3D room has not been built from a guess. The dots show only a starting position.";
 
-/**
- * The picker hint when the corners need the shopper's review.
- * @param {string[]} [reasons] plain-language reasons from the server
- */
+/** The picker hint when the corners need the shopper's review. */
 export function reviewHint(reasons = []) {
   const why = (Array.isArray(reasons) ? reasons : [])
     .filter((r) => typeof r === "string" && r.trim())
@@ -26,11 +16,7 @@ export function reviewHint(reasons = []) {
   return `${REVIEW_INTRO}${reasonText} Drag the four dots onto the corners of the far wall (where it meets the ceiling and the floor), then press “Rebuild 3D room”.`;
 }
 
-/**
- * True when the shopper has moved any corner away from where it was suggested.
- * Both are [[x, y] × 4]; a corner counts as moved beyond `tolerancePx`.
- * Anything unreadable counts as moved: it is no longer the suggestion.
- */
+/** True when the shopper has moved any corner away from where it was suggested. */
 export function cornersMoved(suggested, current, tolerancePx = 1) {
   if (
     !Array.isArray(suggested) ||
@@ -49,11 +35,7 @@ export function cornersMoved(suggested, current, tolerancePx = 1) {
   );
 }
 
-/**
- * One line saying where the far wall came from, so the shopper can tell a
- * suggestion from their own placement.
- * @param {string|null|undefined} source "user" or a suggestion's `corner_source`
- */
+/** One line saying where the far wall came from, so the shopper can tell a suggestion from their own placement. */
 export function cornerNote(source) {
   const fix = " Not right? Use “Adjust far wall”.";
   switch (source) {

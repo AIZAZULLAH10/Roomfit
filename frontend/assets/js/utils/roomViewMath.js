@@ -1,12 +1,4 @@
-/**
- * roomViewMath.js — camera framing, cutaway and measurement maths for the 3D
- * room viewer and floor plan. Pure functions (no DOM, no Three.js) so they
- * can be checked with Node: frontend/tests/roomViewMath.test.mjs.
- *
- * Frame (as everywhere in the room view): metres, 1 Three.js unit = 1 m,
- * origin at the back-left floor corner, +x toward the right wall (width),
- * +y up (ceiling height), +z from the back wall toward the camera (length).
- */
+/** roomViewMath.js — camera framing, cutaway and measurement maths for the 3D room viewer and floor plan. */
 
 export const FT_PER_M = 1 / 0.3048;
 
@@ -19,11 +11,7 @@ export const WALL_T = 0.08;
 export const OUTSIDE_AZIMUTH_DEG = 32;
 export const OUTSIDE_ELEVATION_DEG = 40;
 
-/**
- * Distance at which a sphere of `radius` just fills a perspective view.
- * `vfovDeg` is the vertical field of view; the narrower of the vertical and
- * horizontal angles is the one that clips first.
- */
+/** Distance at which a sphere of `radius` just fills a perspective view. */
 export function fitDistance(radius, vfovDeg, aspect, margin = 1.05) {
   const v = (vfovDeg * Math.PI) / 180;
   const h = 2 * Math.atan(Math.tan(v / 2) * aspect);
@@ -40,12 +28,7 @@ export function roomSphere({ width, length, height }) {
   };
 }
 
-/**
- * Outside (doll's-house) camera: position and target, framed from the room's
- * bounds — never hard-coded — so any room size fills the viewer. `side` is
- * +1 to stand front-right of the room, -1 front-left.
- * @returns {{position:number[], target:number[]}}
- */
+/** Outside (doll's-house) camera: position and target, framed from the room's bounds — never hard-coded. */
 export function outsidePose(room, vfovDeg, aspect, side = 1) {
   const { centre, radius } = roomSphere(room);
   // Aim a little below the centre: the floor and furniture are the subject.
@@ -65,11 +48,7 @@ export function outsidePose(room, vfovDeg, aspect, side = 1) {
   };
 }
 
-/**
- * Orthographic frustum (half-extents) that fits the floor plan — room plus
- * walls plus `margin` metres — into a viewport of `aspect` (w / h).
- * The plan's vertical screen axis is the room's length (z).
- */
+/** Orthographic frustum (half-extents) that fits the floor plan — room plus walls plus `margin` metres. */
 export function orthoHalfExtents({ width, length }, aspect, margin = 0.45) {
   const w = width + 2 * (WALL_T + margin);
   const l = length + 2 * (WALL_T + margin);
@@ -77,24 +56,13 @@ export function orthoHalfExtents({ width, length }, aspect, margin = 0.45) {
   return { halfW: halfH * aspect, halfH };
 }
 
-/**
- * Which walls to cut away so the room reads from the camera: any wall whose
- * outside the camera is on. From the front (the default) that is only the
- * front wall, which the photo never shows anyway.
- * @returns {{back:boolean, front:boolean, left:boolean, right:boolean}}  true = hidden
- */
+/** Which walls to cut away so the room reads from the camera: any wall whose outside the camera is on. */
 export function cutaway([cx, , cz], { width, length }, inside = false) {
   if (inside) return { back: false, front: false, left: false, right: false };
   return { back: cz < 0, front: cz > length, left: cx < 0, right: cx > width };
 }
 
-/**
- * Uniform scale that fits a model of `size` (x, y, z metres) inside the
- * catalogue box `target` without distorting it. The smallest ratio wins, so
- * the model never exceeds the product's stated footprint or height (fit and
- * collision checks use those numbers). Also reports how far the model's own
- * proportions disagree with the catalogue's, for logging.
- */
+/** Uniform scale that fits a model of `size` (x, y, z metres) inside the catalogue box `target` without distorting it. */
 export function uniformModelScale(size, target) {
   const ratios = [target[0] / size[0], target[1] / size[1], target[2] / size[2]];
   if (!ratios.every((r) => Number.isFinite(r) && r > 0)) return { scale: 0, mismatch: Infinity };
@@ -135,19 +103,7 @@ export const PRESET_ELEVATION_DEG = 16;
  *  sit 0.22 m out and their labels a little further (room3dViewer.js). */
 export const DIM_PAD_M = 0.45;
 
-/**
- * Camera for a preset direction (front, side), framed so the whole room box
- * (walls included) fits the viewport. Exact rather than a bounding sphere:
- * each of the box's eight corners must project inside the frustum, so a
- * long, low room is not shown tiny in a wide viewer.
- *
- * `azimuthDeg` 0 looks from the front (+z) toward the back wall, +90 from the
- * right (+x), -90 from the left; `elevationDeg` is above the horizon.
- * `margin` (> 1) leaves that much room around the box; `pad` metres beyond
- * the walls, across the floor, keeps the dimension lines and their labels
- * (drawn just outside the walls) on screen too.
- * @returns {{position:number[], target:number[]}}
- */
+/** Camera for a preset direction (front, side), framed so the whole room box (walls included) fits the viewport. */
 export function presetPose(room, vfovDeg, aspect, {
   azimuthDeg = 0, elevationDeg = PRESET_ELEVATION_DEG, margin = 1.06, pad = DIM_PAD_M,
 } = {}) {
@@ -173,11 +129,7 @@ export function presetPose(room, vfovDeg, aspect, {
   return { position: target.map((t, i) => t + d * dir[i]), target };
 }
 
-/**
- * Floor-grid lines in room metres, starting at the back-left corner so they
- * line up with the room's own coordinates. Every `majorEvery`-th line, and
- * the room's edges, are major. Each line is [x0, z0, x1, z1].
- */
+/** Floor-grid lines in room metres, starting at the back-left corner so they line up with the room's own coordinates. */
 export function gridLines(width, length, step, majorEvery = 2) {
   const minor = [], major = [];
   const eps = 1e-6;
