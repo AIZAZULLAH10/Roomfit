@@ -1,4 +1,9 @@
-# SmartRoomMatch — 30% Milestone
+# RoomFit (formerly SmartRoomMatch)
+
+Official FYP title: *Augmented Reality Integrated E-Commerce Platform for Furniture*.
+The sections below are the original 30% milestone notes, kept for the record.
+
+## 30% Milestone notes
 
 **FYP | COMSATS University Islamabad, Abbottabad Campus**
 **Supervisor: Ms. Hifza Ali | Submission: July 13, 2026**
@@ -28,8 +33,9 @@ SmartRoomMatch/
 │   │   ├── main.py              # App factory / entry point
 │   │   ├── config.py            # Settings (.env)
 │   │   ├── api/                 # HTTP routes: products, upload, classify, orders, reviews, feedback, admin, events
-│   │   ├── services/            # Business logic: AI ensemble, CLIP, detection, recommendations, mailer
-│   │   ├── cv/                  # Computer vision: camera pose, depth, free space, metrology, scene parse, GLB
+│   │   ├── services/            # Business logic: AI ensemble, CLIP, detection, recommendations, mailer,
+│   │   │                        #   3D room reconstruction (room_3d_service), auto-arrange (layout_service)
+│   │   ├── cv/                  # Computer vision: camera pose, depth, free space, metrology, scene parse, GLB, zones
 │   │   ├── db/                  # PostgreSQL models, session, seed
 │   │   ├── data/                # Static catalog, colours, furniture types
 │   │   ├── security/            # Admin auth
@@ -45,7 +51,7 @@ SmartRoomMatch/
 │   ├── index.html               # Store home page
 │   ├── config.js                # API_BASE_URL
 │   ├── dev_server.py
-│   ├── pages/                   # about, admin, checkout, product-detail, products, scanner, track-order
+│   ├── pages/                   # about, admin, checkout, product-detail, products, scanner, room-view (3D), track-order
 │   ├── assets/
 │   │   ├── css/                 # One stylesheet per page + main.css
 │   │   ├── js/                  # api/, components/, pages/, utils/
@@ -54,9 +60,12 @@ SmartRoomMatch/
 │   │   ├── thumbnails/          # Rendered thumbnails by category
 │   │   └── hero/
 │   └── tools/                   # Thumbnail render harness
-└── docs/
-    ├── guides/                  # Markdown technical docs (project, backend, frontend, API, AI)
-    └── reports/                 # Thesis and technical summaries (.docx / .pdf)
+├── backend/tools/gltf/          # glTF validator used by scripts/abo_pipeline.py (npm install)
+└── documents/                   # Academic and supporting files (not used at runtime)
+    ├── thesis/                  # Thesis, SRS/SDD, LaTeX project, COMSATS template
+    ├── presentations/           # FYP presentations and deck builder
+    ├── diagrams/                # UML / architecture / ER diagrams and their sources
+    └── guidance_notes/          # Committee guides, audits, developer notes
 ```
 
 ---
@@ -116,6 +125,14 @@ Open http://localhost:5500 in your browser.
 | `POST` | `/api/upload` | Upload room image → validate → process → detect markers |
 | `GET` | `/uploads/{filename}` | Serve original uploaded image |
 | `GET` | `/processed/{filename}` | Serve processed/annotated image |
+| `GET` | `/api/room3d/suggest/{upload_id}` | Pre-filled far-wall corners + vanishing point for the 3D room picker |
+| `POST` | `/api/room3d` | Build the textured 3D room at real size (W×L×H in ft or m + far-wall corners) |
+| `POST` | `/api/layout/auto` | Auto-arrange catalog furniture that fits each empty zone |
+| `POST` | `/api/layout/{upload_id}` | Save the shopper's edited 3D layout |
+| `GET` | `/api/layout/{upload_id}` | Load a saved 3D layout |
+
+The 3D room view, multi-zone detection and layout editor are documented in
+`documents/guidance_notes/understand the project/ROOM_3D_LAYOUT.md` (coordinate convention, algorithms, limitations).
 
 ### POST /api/upload — Response Example
 

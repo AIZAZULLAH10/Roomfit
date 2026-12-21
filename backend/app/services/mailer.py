@@ -1,16 +1,4 @@
-"""
-Order confirmation email.
-
-Sending is best-effort and deliberately cannot fail an order. The order is
-already committed by the time this runs: the customer has placed it, the
-money side is agreed, and the row is the record. A dead SMTP host or a
-typo'd password must not turn that into a 500 and a lost sale — it produces
-a warning in the log and `sent=False` in the response instead.
-
-Unconfigured is a normal state, not an error. With no SMTP host set the
-project runs exactly as before and simply reports that no email went out,
-so the checkout flow can be demonstrated without a mail account.
-"""
+"""Order confirmation email."""
 
 from __future__ import annotations
 
@@ -28,36 +16,46 @@ logger = logging.getLogger(__name__)
 _TIMEOUT_S = 10
 
 
+def _masked(email: str | None) -> str:
+    """An address as logs show it ("a***@example.com"): enough to tell two
+    customers apart, without keeping their address in log files."""
+    local, sep, domain = str(email or "").partition("@")
+    return f"{local[:1]}***{sep}{domain}" if sep else "***"
+
+
 def is_configured() -> bool:
     s = get_settings()
     return bool(s.MAIL_ENABLED and s.SMTP_HOST and s.MAIL_FROM)
 
 
 def _money(amount: float) -> str:
-    return f"Rs. {amount:,.0f}"
+    # Whole rupees as before; a discounted total can carry paisa, which must
+    # not be rounded away in front of a customer who is about to pay it.
+    amount = float(amount)
+    return f"Rs. {amount:,.0f}" if round(amount, 2) == round(amount) else f"Rs. {amount:,.2f}"
 
 
 def _build_message(order) -> EmailMessage:
     settings = get_settings()
     msg = EmailMessage()
-    msg["Subject"] = f"Order #{order.id} received — SmartRoomMatch"
+    msg["Subject"] = f"Order #{order.id} received — RoomFit"
     msg["From"] = formataddr((settings.MAIL_FROM_NAME, settings.MAIL_FROM))
     msg["To"] = formataddr((order.customer_name, order.customer_email))
 
     lines = [f"  - {i['name']} x{i.get('quantity', 1)}  {_money(i['price'] * i.get('quantity', 1))}"
              for i in (order.items or [])]
     payment = {"cod": "Cash on Delivery", "nayapay": "NayaPay", "jazzcash": "JazzCash",
-               "easypaisa": "EasyPaisa"}.get(order.payment_method, order.payment_method)
+               "safepay": "Safepay", "easypaisa": "EasyPaisa"}.get(order.payment_method, order.payment_method)
     pay_note = ""
     if order.payment_method == "nayapay":
         pay_note = (
             f"We will confirm your order as soon as we have matched your NayaPay\n"
             f"payment (transaction ID {order.payment_reference}) to our account.\n\n"
         )
-    elif order.payment_method == "jazzcash":
+    elif order.payment_method == "safepay":
         pay_note = (
-            "Complete the payment on the JazzCash page you were taken to. We\n"
-            "will email you as soon as JazzCash confirms it.\n\n"
+            "Complete the payment on the Safepay page you were taken to. We\n"
+            "will email you as soon as Safepay confirms it.\n\n"
         )
 
     msg.set_content(
@@ -65,6 +63,7 @@ def _build_message(order) -> EmailMessage:
         f"Thanks for your order. We have it, and we will email you again\n"
         f"as soon as it is confirmed.\n\n"
         f"Order number: #{order.id}\n"
+        f"{_discount_text(order)}"
         f"Total: {_money(order.total_amount)}\n"
         f"Payment: {payment}\n"
         f"Delivering to:\n{order.shipping_address}\n\n"
@@ -72,7 +71,7 @@ def _build_message(order) -> EmailMessage:
         f"{pay_note}"
         f"You can check on it any time using your phone number, {order.customer_phone},\n"
         f"on the Track Order page.\n\n"
-        f"— SmartRoomMatch\n"
+        f"— RoomFit\n"
     )
 
     # An HTML alternative for clients that prefer it; the plain text above
@@ -86,7 +85,7 @@ def _build_message(order) -> EmailMessage:
         f"""<html><body style="font-family:system-ui,sans-serif;color:#241D17">
         <h2 style="color:#A67C3D;margin:0 0 .3rem">Order #{order.id} received</h2>
         <p>Hi {order.customer_name}, thanks for your order — we will email you again once it is confirmed.</p>
-        <table style="width:100%;max-width:480px;border-collapse:collapse">{rows}
+        <table style="width:100%;max-width:480px;border-collapse:collapse">{rows}{_discount_html(order)}
           <tr><td style="padding:10px 0;border-top:1px solid #E4DCD0"><strong>Total</strong></td>
               <td style="padding:10px 0;border-top:1px solid #E4DCD0;text-align:right">
               <strong>{_money(order.total_amount)}</strong></td></tr>
@@ -117,6 +116,34 @@ def _deliver(message: EmailMessage) -> None:
         server.send_message(message)
 
 
+def _discount_lines(order):
+    """(code, discount, subtotal) when a coupon was applied, else None. From the stored order only."""
+    amount = getattr(order, "discount_amount", None)
+    if amount is None or float(amount) <= 0:
+        return None
+    discount = float(amount)
+    return getattr(order, "discount_code", None) or "", discount, float(order.total_amount) + discount
+
+
+def _discount_text(order) -> str:
+    d = _discount_lines(order)
+    if d is None:
+        return ""
+    code, discount, subtotal = d
+    return (f"Subtotal: {_money(subtotal)}\n"
+            f"Discount{f' ({code})' if code else ''}: -{_money(discount)}\n")
+
+
+def _discount_html(order) -> str:
+    d = _discount_lines(order)
+    if d is None:
+        return ""
+    code, discount, subtotal = d
+    label = f"Discount ({code})" if code else "Discount"
+    return (f"<tr><td style='padding:6px 0'>Subtotal</td><td style='padding:6px 0;text-align:right'>{_money(subtotal)}</td></tr>"
+            f"<tr><td style='padding:6px 0'>{label}</td><td style='padding:6px 0;text-align:right'>-{_money(discount)}</td></tr>")
+
+
 def send_order_confirmation(order) -> bool:
     """Email the customer their confirmation. Returns whether it went out."""
     if not is_configured():
@@ -125,12 +152,9 @@ def send_order_confirmation(order) -> bool:
 
     try:
         _deliver(_build_message(order))
-        logger.info("Order #%s: confirmation emailed to %s", order.id, order.customer_email)
+        logger.info("Order #%s: confirmation emailed to %s", order.id, _masked(order.customer_email))
         return True
     except Exception as exc:
-        # Deliberately broad: every failure mode here (DNS, auth, TLS, timeout,
-        # a rejected recipient) has the same correct handling — the order
-        # stands and the customer is told the email did not go out.
         logger.warning("Order #%s: confirmation email failed (non-fatal): %s", order.id, exc)
         return False
 
@@ -149,12 +173,7 @@ _STATUS_COPY = {
 
 
 def send_status_update(order) -> bool:
-    """Tell the customer their order moved. Best-effort, like the confirmation.
-
-    Separate from the placement email because they say different things: one
-    acknowledges an order was received, this one reports what has happened to
-    it since. A status with nothing worth saying is simply not sent.
-    """
+    """Tell the customer their order moved."""
     copy = _STATUS_COPY.get(order.status)
     if copy is None:
         return False
@@ -164,10 +183,15 @@ def send_status_update(order) -> bool:
         return False
 
     headline, body = copy
+    if order.status == "cancelled" and getattr(order, "payment_status", None) == "refund_required":
+        # Paid and then cancelled: the customer's money is still with Safepay.
+        body = ("Your order has been cancelled. We had received your payment for it, and it "
+                f"needs to be refunded to you: {_money(order.total_amount)}, the amount you paid. "
+                "Please reply to this email so we can arrange it.")
     settings = get_settings()
     try:
         msg = EmailMessage()
-        msg["Subject"] = f"Order #{order.id} {headline} — SmartRoomMatch"
+        msg["Subject"] = f"Order #{order.id} {headline} — RoomFit"
         msg["From"] = formataddr((settings.MAIL_FROM_NAME, settings.MAIL_FROM))
         msg["To"] = formataddr((order.customer_name, order.customer_email))
         msg.set_content(
@@ -176,7 +200,7 @@ def send_status_update(order) -> bool:
             f"Order number: #{order.id}\n"
             f"Total: {_money(order.total_amount)}\n\n"
             f"Track it any time with your phone number, {order.customer_phone}.\n\n"
-            f"— SmartRoomMatch\n"
+            f"— RoomFit\n"
         )
         msg.add_alternative(
             f"""<html><body style="font-family:system-ui,sans-serif;color:#241D17">
@@ -190,7 +214,7 @@ def send_status_update(order) -> bool:
         )
         _deliver(msg)
         logger.info("Order #%s -> %s: notice emailed to %s",
-                    order.id, order.status, order.customer_email)
+                    order.id, order.status, _masked(order.customer_email))
         return True
     except Exception as exc:
         logger.warning("Order #%s -> %s: status email failed (non-fatal): %s",
@@ -199,16 +223,11 @@ def send_status_update(order) -> bool:
 
 
 def send_payment_update(order) -> bool:
-    """Tell a NayaPay customer whether their payment was matched, or a
-    JazzCash customer that their payment went through.
-
-    Best-effort like every other email here: the payment decision is already
-    saved, and a mail server that is down must not be able to undo it.
-    """
-    if order.payment_method == "jazzcash":
-        # A failed JazzCash payment is shown on screen with a retry button;
+    """Tell a NayaPay customer whether their payment was matched, or a Safepay customer that their payment went through."""
+    if order.payment_method == "safepay":
+        # A failed Safepay payment is shown on screen with a retry button;
         # an email about it would only arrive after the customer has moved on.
-        if order.payment_status != "paid":
+        if order.payment_status not in ("paid", "refund_required"):
             return False
     elif order.payment_method != "nayapay" or order.payment_status not in ("paid", "rejected"):
         return False
@@ -217,10 +236,22 @@ def send_payment_update(order) -> bool:
                     order.id, order.payment_status)
         return False
 
-    if order.payment_method == "jazzcash":
+    if order.payment_method == "safepay" and order.payment_status == "refund_required":
+        # The order was cancelled before this payment arrived. Say exactly
+        # that, and do not say a refund has been made: it has not.
+        why = ("had already expired because it was not paid in time"
+               if order.status == "expired" else "had already been cancelled")
+        headline = ("payment received for an expired order" if order.status == "expired"
+                    else "payment received for a cancelled order")
+        body = (f"Safepay has confirmed a payment for order #{order.id}, but this "
+                f"order {why}, so it will not be delivered. The payment "
+                f"needs to be refunded to you: {_money(order.total_amount)}, the amount you paid. "
+                f"Please reply to this email so we can arrange it.")
+    elif order.payment_method == "safepay":
         headline = "payment received"
-        body = (f"JazzCash has confirmed your payment (transaction "
-                f"{order.payment_reference}). Your order is next in line to be "
+        # The order number identifies it. The Safepay tracker is a credential for
+        # the payment page, so it is never put in an e-mail.
+        body = (f"Safepay has confirmed your payment for order #{order.id}. Your order is next in line to be "
                 f"confirmed, and we will email you when it is.")
     elif order.payment_status == "paid":
         headline = "payment received"
@@ -235,17 +266,17 @@ def send_payment_update(order) -> bool:
     settings = get_settings()
     try:
         msg = EmailMessage()
-        msg["Subject"] = f"Order #{order.id}: {headline} — SmartRoomMatch"
+        msg["Subject"] = f"Order #{order.id}: {headline} — RoomFit"
         msg["From"] = formataddr((settings.MAIL_FROM_NAME, settings.MAIL_FROM))
         msg["To"] = formataddr((order.customer_name, order.customer_email))
         msg.set_content(
             f"Hi {order.customer_name},\n\n{body}\n\n"
             f"Order number: #{order.id}\nTotal: {_money(order.total_amount)}\n\n"
-            f"— SmartRoomMatch\n"
+            f"— RoomFit\n"
         )
         _deliver(msg)
         logger.info("Order #%s: payment notice (%s) emailed to %s",
-                    order.id, order.payment_status, order.customer_email)
+                    order.id, order.payment_status, _masked(order.customer_email))
         return True
     except Exception as exc:
         logger.warning("Order #%s: payment email failed (non-fatal): %s", order.id, exc)

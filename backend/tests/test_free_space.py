@@ -1,9 +1,4 @@
-"""
-Free-space placement tests.
-
-Each builds a synthetic room with a known pose, so the answer is known in
-metres and can be asserted rather than eyeballed.
-"""
+"""Free-space placement tests."""
 
 import base64
 
@@ -18,16 +13,7 @@ IMAGE_SHAPE = (720, 1280)
 
 
 def _pose(camera_height_m: float = 1.5, fov_deg: float = 90.0) -> CameraPose:
-    """A downward-looking camera with an exact floor homography.
-
-    Built from the same closed form the markerless path uses, so the tests
-    exercise the mapping the pipeline actually relies on.
-
-    The wide angle and high horizon are deliberate. Nearby floor projects
-    below the frame, so a narrow lens with a centred horizon sees nothing
-    closer than 4.6 m — no floor to test on. These values put the visible
-    floor at roughly 1.7 m and beyond, as a real room photo does.
-    """
+    """A downward-looking camera with an exact floor homography."""
     height, width = IMAGE_SHAPE
     focal = (width / 2) / np.tan(np.radians(fov_deg / 2))
     horizon = height * 0.2
@@ -150,11 +136,7 @@ class TestPlacement:
 
 class TestMeasurement:
     def test_area_is_metric_not_pixels(self):
-        """Perspective must not inflate near floor: this is the ranking bug.
-
-        The same patch of floor placed near and far covers wildly different
-        pixel counts but identical square metres.
-        """
+        """Perspective must not inflate near floor: this is the ranking bug."""
         pose = _pose()
         near = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
         far = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
@@ -255,12 +237,7 @@ class TestPlacementAlwaysOnFreeFloor:
     """The grid and the image must not disagree about where the floor is."""
 
     def test_point_is_free_even_when_the_round_trip_drifts(self):
-        """A projected point landing on an obstacle is corrected, not returned.
-
-        The metric grid and the pixel mask are different representations, and
-        rounding between them can put the placement just outside the region
-        the chosen cell stood for.
-        """
+        """A projected point landing on an obstacle is corrected, not returned."""
         pose = _pose()
         mask = _mask_of_whole_floor()
         _block(mask, pose, x_m=0.0, z_m=3.0, size_m=1.4)

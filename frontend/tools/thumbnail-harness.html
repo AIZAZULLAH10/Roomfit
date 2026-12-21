@@ -3,22 +3,6 @@
 <head>
   <meta charset="utf-8" />
   <title>Thumbnail harness</title>
-  <!--
-    Renders one GLB for screenshotting, using the same <model-viewer> the
-    scanner page uses.
-
-    The thumbnails were previously drawn by a software rasteriser in Python.
-    It could not match what the site shows, because the site does physically
-    based rendering with image-based lighting and the rasteriser did flat
-    shading with one directional light. Every attempt to close that gap found
-    another bug in the reimplementation rather than fixing the difference.
-
-    Screenshotting the real component removes the question: a thumbnail cannot
-    disagree with the 3D preview when it is the 3D preview.
-
-    Driven by scripts/render_thumbnails_browser.py, which passes ?model= and
-    waits for window.__thumbReady.
-  -->
   <style>
     html, body {
       margin: 0;
@@ -44,7 +28,9 @@
     environment-image="neutral"
     camera-orbit="35deg 72deg auto"
     field-of-view="26deg"
-  ></model-viewer>
+  >
+    <div slot="progress-bar"></div>
+  </model-viewer>
 
   <script type="module"
           src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
@@ -56,10 +42,6 @@
     window.__thumbError = null;
 
     viewer.addEventListener("load", async () => {
-      // "load" fires when the model is parsed, which is before the first
-      // shaded frame exists. Waiting for two animation frames after that
-      // gives the renderer time to draw one, so the screenshot is never of
-      // an empty canvas.
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
       window.__thumbReady = true;
     });

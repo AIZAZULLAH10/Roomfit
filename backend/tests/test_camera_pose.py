@@ -1,12 +1,4 @@
-"""
-Camera pose recovery tests.
-
-The pose is verified by round trip: place a synthetic camera at a known
-position, project the marker's corners through it, then solve and check the
-original position comes back. Anything wrong with the corner ordering, the
-marker-to-world basis, or the planar-ambiguity choice shows up as a large
-position error, so these assertions are tight on purpose.
-"""
+"""Camera pose recovery tests."""
 
 import math
 
@@ -28,9 +20,6 @@ IMAGE_W, IMAGE_H = 1280, 853
 HFOV_DEG = 65.0
 MARKER_CM = 20.0
 
-#: Marker corners in world metres: flat on the floor, centred on the origin,
-#: ordered to match `CameraPoseEstimator._object_points` through the
-#: marker->world basis change.
 _S = MARKER_CM / 200.0
 MARKER_WORLD = np.array(
     [[-_S, 0, -_S], [_S, 0, -_S], [_S, 0, _S], [-_S, 0, _S]], dtype=np.float32
@@ -214,13 +203,7 @@ class TestAssumedPose:
 
 
 class TestCameraInFloorFrame:
-    """`camera_floor_xyz` lets a client re-aim the pose at any floor point.
-
-    The scanner's preview does exactly this while the shopper drags a piece:
-    pixel -> floor through the inverse homography, then orbit = camera - target.
-    If that does not reproduce the server's own orbit, dragged furniture would
-    jump the moment it is touched.
-    """
+    """`camera_floor_xyz` lets a client re-aim the pose at any floor point."""
 
     @staticmethod
     def _floor_point(homography, pixel) -> np.ndarray:
@@ -328,11 +311,7 @@ class TestUprightFilter:
 
 
 def _room_image(vanishing_points, *, clutter=0, seed=0) -> np.ndarray:
-    """A grey frame with room edges drawn converging on the given points.
-
-    Each edge runs from the frame boundary part of the way towards its
-    vanishing point, the way floor/wall joins and ceiling edges do in a photo.
-    """
+    """A grey frame with room edges drawn converging on the given points."""
     img = np.full((IMAGE_H, IMAGE_W, 3), 200, np.uint8)
     for vx, vy in vanishing_points:
         for x0, y0 in [(0, 0), (0, IMAGE_H), (IMAGE_W, 0), (IMAGE_W, IMAGE_H),

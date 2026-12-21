@@ -1,6 +1,4 @@
-"""
-PostgreSQL engine/session setup (SQLAlchemy).
-"""
+"""PostgreSQL engine/session setup (SQLAlchemy)."""
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base

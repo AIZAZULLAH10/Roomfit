@@ -1,15 +1,4 @@
-"""
-Furniture Classifier Service — custom-trained model (not pretrained-as-is).
-
-A ResNet18 fine-tuned on this project's own 480-image catalog (24 furniture
-subcategories), trained on Google Colab (GPU) and brought back here. Given a
-photo of a single furniture item, predicts which subcategory it belongs to.
-
-This is a genuinely different tool from RecommendationService (CLIP): CLIP
-matches a *room* photo to *similar-looking* catalog products. This model
-classifies a *furniture* photo into one of the 24 known categories — useful
-for auto-tagging new product photos when they're added to the catalog.
-"""
+"""Furniture Classifier Service — custom-trained model (not pretrained-as-is)."""
 
 import json
 import logging
@@ -64,10 +53,7 @@ class FurnitureClassifierService:
         logger.info("FurnitureClassifierService: loaded model with %d classes.", len(self._classes))
 
     def classify(self, image: Image.Image, top_k: int = 3) -> list[dict]:
-        """
-        Returns the top_k predicted subcategories with confidence scores,
-        e.g. [{"subcategory": "sofas", "confidence": 0.62}, ...]
-        """
+        """Returns the top_k predicted subcategories with confidence scores, e.g. [{"subcategory": "sofas", "confidence": 0.62}, ...]"""
         self._load()
         tensor = _TRANSFORM(image.convert("RGB")).unsqueeze(0)
         with torch.no_grad():

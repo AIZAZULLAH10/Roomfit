@@ -1,39 +1,10 @@
-/**
- * SmartRoomMatch brand mark.
- *
- * What it means
- * ─────────────
- * Two layers, because the product is two things happening at once.
- *
- *   The four corner brackets are the scan. They are the universal sign for
- *   a camera framing something, and here they are the AI looking at your
- *   room — the same brackets the scanner draws around what it detects.
- *
- *   The sofa inside them is what the room gets back: a real piece of
- *   furniture, placed where it fits.
- *
- * The two are deliberately drawn in different colours. Brass is what the
- * software contributes — the framing, the measuring, the recommendation.
- * Solid ink or bone is the real object in the real room. The gap between
- * the brackets and the sofa is the free floor the backend actually measures,
- * so even the empty space in the mark means something.
- *
- * Read in one line: *we look at your room, and put the right thing in it.*
- *
- * Why it should stick: it is one silhouette, symmetrical, and legible at
- * 20px. There is no lettering inside it to fall apart when it shrinks, and
- * nothing in it is specific to a colour scheme — the furniture takes
- * `currentColor`, so it inverts with the theme for free.
- *
- * Rendered inline rather than as an <img> so it inherits the theme and
- * costs no extra request.
- */
+/** RoomFit brand mark (formerly SmartRoomMatch). */
 
 /** The mark on its own. `size` is the square edge in px. */
 export function logoMark(size = 30) {
   return `
     <svg class="brandmark__glyph" width="${size}" height="${size}" viewBox="0 0 32 32"
-         fill="none" role="img" aria-label="SmartRoomMatch" focusable="false">
+         fill="none" role="img" aria-label="RoomFit" focusable="false">
       <!-- The scan: four brackets framing the room. -->
       <g class="brandmark__scan" stroke="currentColor" stroke-width="2.4"
          stroke-linecap="round" stroke-linejoin="round">
@@ -53,17 +24,11 @@ export function logoMark(size = 30) {
     </svg>`;
 }
 
-/**
- * Mark plus wordmark, as one link.
- *
- * The name stays alongside the mark. A mark nobody has seen before carries
- * no meaning on its own yet, and the wordmark is what teaches it; brands
- * drop the words only once the shape is already known.
- */
+/** Mark plus wordmark, as one link. */
 export function logoLockup(href, { size = 30, className = "" } = {}) {
   return `
-    <a href="${href}" class="brandmark ${className}" aria-label="SmartRoomMatch — home">
+    <a href="${href}" class="brandmark ${className}" aria-label="RoomFit — home">
       ${logoMark(size)}
-      <span class="brandmark__word"><span class="logo-accent">Smart</span>RoomMatch</span>
+      <span class="brandmark__word">Room<span class="logo-accent">Fit</span></span>
     </a>`;
 }

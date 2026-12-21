@@ -1,39 +1,54 @@
-/**
- * navbar.js — shared navbar + cart drawer component
- * Injected into every page via renderNavbar()
- */
+/** navbar.js — shared navbar + cart drawer component Injected into every page via renderNavbar() */
 
 import { cart } from "./cart.js";
+import { currentOffers, loadOffers, startOfferPrices } from "./offerPrices.js?v=2";
+import { applyOffers, priceHtml, totals } from "../utils/offers.js";
+import { favorites } from "./favorites.js";
+import { limitFor } from "../utils/cartLogic.js";
 import { PLACEHOLDER_IMG } from "../utils/placeholder.js";
-import { currentTheme, toggleTheme } from "../utils/theme.js";
 import { logoLockup } from "./logo.js";
 import { trackVisit, trackSearch } from "../utils/track.js";
-import { renderAnnouncement, initAnnouncement } from "./announcement.js";
 import { initBackToTop } from "./backToTop.js";
 
 const BASE = {
-  fromRoot:  "",
+  fromRoot: "",
   fromPages: "../",
 };
 
+/** Small camera-frame icon for the Scanner link. */
+const SCAN_ICON = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+  <path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/>
+  <circle cx="12" cy="12" r="3.2"/></svg>`;
+
 export function renderNavbar(activePage = "home", depth = "root") {
   const b = depth === "pages" ? BASE.fromPages : BASE.fromRoot;
+  // Four destinations, IKEA-simple. "Rooms" is the shop-by-room section on
+  // the homepage; "products" covers the shop and its product pages.
   const links = [
-    { href: `${b}index.html`,           key: "home",     label: "Home" },
-    { href: `${b}pages/products.html`,  key: "products", label: "Products" },
-    { href: `${b}pages/scanner.html`,   key: "scanner",  label: "Room Scanner" },
-    { href: `${b}pages/about.html`,     key: "about",    label: "About" },
+    { href: `${b}index.html`, key: "home", label: "Home" },
+    { href: `${b}pages/products.html`, key: "products", label: "Shop" },
+    { href: `${b}index.html#rooms`, key: "rooms", label: "Rooms" },
+    {
+      href: `${b}pages/scanner.html`,
+      key: "scanner",
+      label: "Scanner",
+      scanner: true,
+    },
   ];
 
-  const navLinks = links.map(l => `
-    <a href="${l.href}" class="nav-link${activePage === l.key ? " nav-link--active" : ""}">
-      ${l.label}
-    </a>`).join("");
+  const navLinks = links
+    .map(
+      (l) => `
+    <a href="${l.href}" class="nav-link${l.scanner ? " nav-link--scanner" : ""}${activePage === l.key ? " nav-link--active" : ""}"
+       ${activePage === l.key ? 'aria-current="page"' : ""}>
+      ${l.scanner ? SCAN_ICON : ""}${l.label}
+    </a>`,
+    )
+    .join("");
 
   return `
     <header class="site-header" id="site-header">
-    ${renderAnnouncement(depth)}
-    <nav class="navbar">
+    <nav class="navbar" aria-label="Main">
       <div class="container navbar__inner">
         ${logoLockup(`${b}index.html`, { size: 30 })}
 
@@ -60,30 +75,23 @@ export function renderNavbar(activePage = "home", depth = "root") {
         </form>
 
         <div class="navbar__actions">
-          <!-- Both icons are always in the DOM and CSS shows the one that
-               applies, so the control never has to be re-rendered and cannot
-               fall out of step with the theme the page is actually in. -->
-          <button class="theme-btn" id="theme-toggle" type="button"
-                  aria-label="Switch theme" title="Switch theme">
-            <svg class="theme-btn__sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="4.5"/>
-              <path d="M12 1.5v2.5M12 20v2.5M4.2 4.2l1.8 1.8M18 18l1.8 1.8M1.5 12h2.5M20 12h2.5M4.2 19.8 6 18M18 6l1.8-1.8"/>
+          <a class="fav-link" href="${b}pages/favorites.html" id="fav-link" aria-label="Favorites">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 21s-7.5-4.6-9.6-9.1C.8 8.4 2.7 5 6 5c2 0 3.3 1 4 2.2h4C14.7 6 16 5 18 5c3.3 0 5.2 3.4 3.6 6.9C19.5 16.4 12 21 12 21z"/>
             </svg>
-            <svg class="theme-btn__moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>
-            </svg>
-          </button>
+            <span class="fav-count" id="fav-count" style="display:none">0</span>
+          </a>
           <button class="cart-btn" id="cart-toggle" aria-label="Open cart" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M6 2L3 6v14a2 2 0 002 2h14a2 2 0 002-2V6l-3-4z"/>
               <line x1="3" y1="6" x2="21" y2="6"/>
               <path d="M16 10a4 4 0 01-8 0"/>
             </svg>
             <span class="cart-count" id="cart-count">0</span>
           </button>
-          <a href="${b}pages/scanner.html" class="btn btn--primary">Scan Room</a>
-          <button class="menu-toggle" id="menu-toggle" aria-label="Menu" type="button">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button class="icon-btn menu-toggle" id="menu-toggle" type="button"
+                  aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
               <path d="M3 12h18M3 6h18M3 18h18"/>
             </svg>
           </button>
@@ -110,18 +118,36 @@ export function renderNavbar(activePage = "home", depth = "root") {
 
 export function initNavbar() {
   // Mobile menu
-  document.getElementById("menu-toggle")?.addEventListener("click", () => {
-    document.getElementById("nav-links")?.classList.toggle("open");
+  const menuBtn = document.getElementById("menu-toggle");
+  const menu = document.getElementById("nav-links");
+  menuBtn?.addEventListener("click", () => {
+    const open = menu?.classList.toggle("open");
+    menuBtn.setAttribute("aria-expanded", String(Boolean(open)));
+    menuBtn.setAttribute("aria-label", open ? "Close menu" : "Open menu");
+  });
+  // Following a link (e.g. "Rooms" on the same page) closes the menu.
+  menu?.addEventListener("click", (e) => {
+    if (e.target.closest("a")) {
+      menu.classList.remove("open");
+      menuBtn?.setAttribute("aria-expanded", "false");
+    }
   });
 
   // Cart open/close
-  const toggle  = document.getElementById("cart-toggle");
+  const toggle = document.getElementById("cart-toggle");
   const overlay = document.getElementById("cart-overlay");
-  const drawer  = document.getElementById("cart-drawer");
-  const close   = document.getElementById("cart-close");
+  const drawer = document.getElementById("cart-drawer");
+  const close = document.getElementById("cart-close");
 
-  const openCart  = () => { overlay.classList.add("open"); drawer.classList.add("open"); renderCart(); };
-  const closeCart = () => { overlay.classList.remove("open"); drawer.classList.remove("open"); };
+  const openCart = () => {
+    overlay.classList.add("open");
+    drawer.classList.add("open");
+    renderCart();
+  };
+  const closeCart = () => {
+    overlay.classList.remove("open");
+    drawer.classList.remove("open");
+  };
 
   toggle?.addEventListener("click", openCart);
   overlay?.addEventListener("click", closeCart);
@@ -129,11 +155,13 @@ export function initNavbar() {
 
   // Initial count
   updateCartCount();
+  startOfferPrices();
+  loadOffers().then(renderCart); // the drawer may already be open
   document.addEventListener("cart:changed", updateCartCount);
+  updateFavCount();
+  document.addEventListener("favorites:changed", updateFavCount);
 
   initSearchDrawer();
-  initThemeToggle();
-  initAnnouncement();
   initBackToTop();
   trackHeaderHeight();
   // One per page load. The navbar is on every page, so this is the one
@@ -141,15 +169,7 @@ export function initNavbar() {
   trackVisit();
 }
 
-/**
- * Keep the page clear of the fixed header.
- *
- * The header's height is not a constant: the announcement bar may or may
- * not be there, it collapses when dismissed, and the navbar wraps at narrow
- * widths. So it is measured rather than hardcoded, published as a custom
- * property, and the stylesheet uses that for both the body's top padding
- * and the scroll padding that keeps anchor targets out from under it.
- */
+/** Keep the page clear of the fixed header. */
 function trackHeaderHeight() {
   const header = document.getElementById("site-header");
   if (!header) return;
@@ -160,8 +180,6 @@ function trackHeaderHeight() {
   };
 
   publish();
-  // Fires through the announcement bar's collapse as well as on resize,
-  // so the padding follows the height down rather than jumping at the end.
   if (typeof ResizeObserver === "function") {
     new ResizeObserver(publish).observe(header);
   } else {
@@ -169,49 +187,21 @@ function trackHeaderHeight() {
   }
 }
 
-/** Wire the dark/light switch and keep its label describing the next state. */
-function initThemeToggle() {
-  const btn = document.getElementById("theme-toggle");
-  if (!btn) return;
-
-  const describe = () => {
-    // The label names what pressing it will do, not what is showing —
-    // "Switch to light mode" is the useful thing to hear while in dark.
-    const goingTo = currentTheme() === "light" ? "dark" : "light";
-    const text = `Switch to ${goingTo} mode`;
-    btn.setAttribute("aria-label", text);
-    btn.setAttribute("title", text);
-    btn.setAttribute("aria-pressed", String(currentTheme() === "light"));
-  };
-
-  btn.addEventListener("click", () => { toggleTheme(); describe(); });
-  // Also fires when the OS changes while no explicit choice has been made.
-  document.addEventListener("theme:changed", describe);
-  describe();
-}
-
 /** How long to wait after the last keystroke before asking the server. */
 const SEARCH_DEBOUNCE_MS = 220;
 /** Below this a query matches most of the catalogue, so the drawer is noise. */
 const MIN_SEARCH_LEN = 2;
 
-/**
- * Live suggestions under the navbar search.
- *
- * Each row is a link to the product's detail page, so a match can be opened
- * directly rather than through the results page. Requests are debounced and
- * stamped with a sequence number: a slow reply for "so" must not overwrite
- * the results for "sofa" typed after it.
- */
+/** Live suggestions under the navbar search. */
 function initSearchDrawer() {
-  const form   = document.getElementById("nav-search");
-  const input  = document.getElementById("nav-search-input");
+  const form = document.getElementById("nav-search");
+  const input = document.getElementById("nav-search-input");
   const drawer = document.getElementById("nav-search-results");
   if (!form || !input || !drawer) return;
 
   const fromRoot = form.dataset.depth !== "pages";
   const assetBase = fromRoot ? "" : "../";
-  const pageBase  = fromRoot ? "pages/" : "";
+  const pageBase = fromRoot ? "pages/" : "";
 
   let timer = null;
   let seq = 0;
@@ -233,12 +223,14 @@ function initSearchDrawer() {
     show(`<p class="nav-search__note">Searching…</p>`);
     const { searchProducts } = await import("../api/productsApi.js");
     const rows = await searchProducts(term);
-    if (mine !== seq) return;          // a newer query has already answered
+    if (mine !== seq) return; // a newer query has already answered
     if (!rows.length) {
       show(`<p class="nav-search__note">No matches for “${esc(term)}”.</p>`);
       return;
     }
-    const items = rows.map((p) => `
+    const items = rows
+      .map(
+        (p) => `
       <a class="nav-search__item" role="option"
          href="${pageBase}product-detail.html?id=${encodeURIComponent(p.id)}">
         <img class="nav-search__thumb" src="${esc(`${assetBase}${String(p.image_url || "").replace("./", "")}`)}"
@@ -246,9 +238,11 @@ function initSearchDrawer() {
              onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" />
         <span class="nav-search__text">
           <span class="nav-search__name">${esc(p.name)}</span>
-          <span class="nav-search__meta">${esc(p.category)} · Rs. ${Number(p.price).toLocaleString("en-PK")}</span>
+          <span class="nav-search__meta">${esc(p.category)} · <span data-offer-price="${esc(p.id)}">Rs. ${Number(p.price).toLocaleString("en-PK")}</span></span>
         </span>
-      </a>`).join("");
+      </a>`,
+      )
+      .join("");
     show(`${items}
       <button type="submit" class="nav-search__all">See all results for “${esc(term)}”</button>`);
   };
@@ -256,7 +250,10 @@ function initSearchDrawer() {
   input.addEventListener("input", () => {
     clearTimeout(timer);
     const term = input.value.trim();
-    if (term.length < MIN_SEARCH_LEN) { hide(); return; }
+    if (term.length < MIN_SEARCH_LEN) {
+      hide();
+      return;
+    }
     timer = setTimeout(() => run(term), SEARCH_DEBOUNCE_MS);
   });
 
@@ -281,10 +278,20 @@ function initSearchDrawer() {
   });
 }
 
+function updateFavCount() {
+  const el = document.getElementById("fav-count");
+  const link = document.getElementById("fav-link");
+  if (!el) return;
+  const n = favorites.count;
+  el.textContent = n;
+  el.style.display = n === 0 ? "none" : "flex";
+  link?.setAttribute("aria-label", n ? `Favorites (${n})` : "Favorites");
+}
+
 function updateCartCount() {
   const el = document.getElementById("cart-count");
   if (el) {
-    const n = cart.items.length;
+    const n = cart.count;
     el.textContent = n;
     el.style.display = n === 0 ? "none" : "flex";
   }
@@ -309,23 +316,36 @@ function renderCart() {
     return;
   }
 
-  body.innerHTML = cart.items.map(item => `
+  const items = applyOffers(cart.items, currentOffers());
+  body.innerHTML = items
+    .map(
+      (item) => `
     <div class="cart-item">
       <img class="cart-item__img" src="${esc(item.image_url)}" alt="${esc(item.name)}"
            onerror="this.onerror=null;this.src='${PLACEHOLDER_IMG}'" />
       <div class="cart-item__info">
         <p class="cart-item__name">${esc(item.name)}</p>
-        <p class="cart-item__price">Rs. ${Number(item.price).toLocaleString("en-PK")}</p>
+        <p class="cart-item__price">${priceHtml(item.price, item.original_price)}</p>
+        <div class="cart-qty" role="group" aria-label="Quantity of ${esc(item.name)}">
+          <button type="button" class="cart-qty__btn" data-qty="-1" data-id="${esc(item.id)}" aria-label="Decrease quantity" ${item.quantity <= 1 ? "disabled" : ""}>−</button>
+          <span class="cart-qty__val" aria-live="polite">${item.quantity}</span>
+          <button type="button" class="cart-qty__btn" data-qty="1" data-id="${esc(item.id)}" aria-label="Increase quantity" ${item.quantity >= limitFor(item) ? "disabled" : ""}>+</button>
+        </div>
+        ${item.quantity >= limitFor(item) && Number.isFinite(Number(item.stock)) ? `<p class="cart-item__note">Only ${limitFor(item)} in stock</p>` : ""}
       </div>
-      <button class="cart-item__remove" data-id="${esc(item.id)}" type="button" aria-label="Remove">
+      <button class="cart-item__remove" data-remove="1" data-id="${esc(item.id)}" type="button" aria-label="Remove">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <path d="M18 6L6 18M6 6l12 12"/>
         </svg>
       </button>
-    </div>`).join("");
+    </div>`,
+    )
+    .join("");
 
-  const total = cart.items.reduce((s, i) => s + i.price, 0);
-  const checkoutHref = location.pathname.includes("/pages/") ? "./checkout.html" : "./pages/checkout.html";
+  const { total } = totals(items);
+  const checkoutHref = location.pathname.includes("/pages/")
+    ? "./checkout.html"
+    : "./pages/checkout.html";
   foot.style.display = "block";
   foot.innerHTML = `
     <div class="cart-total"><span>Total</span><span>Rs. ${total.toLocaleString("en-PK")}</span></div>
@@ -334,9 +354,18 @@ function renderCart() {
     </a>`;
 
   // Remove items
-  body.querySelectorAll("[data-id]").forEach(btn => {
+  body.querySelectorAll("[data-remove]").forEach((btn) => {
     btn.addEventListener("click", () => {
       cart.remove(btn.dataset.id);
+      updateCartCount();
+      renderCart();
+    });
+  });
+  // Quantity steppers: clamped to 1..stock by the cart itself.
+  body.querySelectorAll("[data-qty]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.id;
+      cart.setQuantity(id, cart.quantityOf(id) + Number(btn.dataset.qty));
       updateCartCount();
       renderCart();
     });
@@ -344,7 +373,9 @@ function renderCart() {
 }
 
 function esc(s) {
-  const d = document.createElement("div"); d.textContent = String(s ?? ""); return d.innerHTML;
+  const d = document.createElement("div");
+  d.textContent = String(s ?? "");
+  return d.innerHTML;
 }
 
 // Export so product cards can call it

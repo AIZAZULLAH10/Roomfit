@@ -1,22 +1,4 @@
-"""
-Interaction logging — the data behind the admin dashboard's charts.
-
-POST /api/events  → record one interaction (public, fire-and-forget)
-
-Public because the browser is the only thing that knows a card was clicked
-or a search was typed. That makes the numbers indicative rather than
-authoritative: anyone can post to this endpoint, so the charts describe
-behaviour, they do not audit it. Nothing here is used for pricing,
-recommendations or access control, so that is an acceptable trade.
-
-Three things keep it from becoming a liability:
-  - the payload shape is fixed and validated, so it cannot be used as a
-    free-text store,
-  - referrers are reduced to a bare host, so no other site's paths or query
-    strings are ever written down,
-  - a failure to record is swallowed. A dropped analytics row must never
-    break the page the shopper is on.
-"""
+"""Interaction logging — the data behind the admin dashboard's charts."""
 
 import logging
 from urllib.parse import urlparse
@@ -55,12 +37,7 @@ class EventIn(BaseModel):
 
 
 def _host_of(referrer: str | None) -> str | None:
-    """Reduce a referrer to its host, or None for same-site and direct.
-
-    Storing the full URL would mean keeping other sites' paths and query
-    strings, which is more than is needed to answer "where do visitors come
-    from" and more than should be kept.
-    """
+    """Reduce a referrer to its host, or None for same-site and direct."""
     if not referrer:
         return None
     try:

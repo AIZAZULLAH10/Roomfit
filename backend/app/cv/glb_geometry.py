@@ -1,14 +1,4 @@
-"""
-Minimal glTF/GLB reader — enough to measure a mesh, with no 3D dependency.
-
-Only the bounding box is needed here (to size catalog products from their
-actual geometry), and every accessor already carries a precomputed min/max, so
-the vertex data never has to be decoded. That keeps this dependency-free:
-`trimesh`/`pygltflib` would pull in a large stack for one number.
-
-Sizes come back in centimetres because that is the unit the catalog stores.
-glTF's own unit is the metre.
-"""
+"""Minimal glTF/GLB reader — enough to measure a mesh, with no 3D dependency."""
 
 from __future__ import annotations
 
@@ -119,11 +109,7 @@ def world_bounds(gltf: dict) -> tuple[np.ndarray, np.ndarray] | None:
 
 
 def mesh_dimensions_cm(path: Path) -> tuple[float, float, float] | None:
-    """(width, depth, height) of a GLB in centimetres, or None if unreadable.
-
-    Width is X and depth is Z, matching the catalog's floor-footprint meaning;
-    height is Y, the glTF up axis.
-    """
+    """(width, depth, height) of a GLB in centimetres, or None if unreadable."""
     gltf = read_gltf_json(path)
     if gltf is None:
         return None

@@ -1,15 +1,4 @@
-/**
- * Drag-to-compare: one image revealed over another by a draggable handle.
- *
- * Built for the home hero, where the two images are a room photo and the
- * analysis the backend actually produced for it. A before/after that the
- * visitor works themselves shows the product better than a loop they watch,
- * because the thing being demonstrated is a transformation — and the only
- * way to be sure the two halves are the same room is to move the seam.
- *
- * The reveal is a clip on the top layer rather than a width change, so both
- * images stay the same size and nothing reflows while dragging.
- */
+/** Drag-to-compare: one image revealed over another by a draggable handle. */
 
 /** Where the seam sits before anyone touches it. */
 const START_PCT = 52;
@@ -21,7 +10,8 @@ const KEY_STEP = 3;
 const KEY_PAGE = 12;
 
 export function initRevealShot(selector) {
-  const root = typeof selector === "string" ? document.querySelector(selector) : selector;
+  const root =
+    typeof selector === "string" ? document.querySelector(selector) : selector;
   if (!root || root.dataset.revealBound) return null;
   root.dataset.revealBound = "1";
 
@@ -49,9 +39,6 @@ export function initRevealShot(selector) {
     return ((event.clientX - rect.left) / rect.width) * 100;
   }
 
-  // The listener is on the frame, not the handle: a 40px grip is a small
-  // target, and pressing anywhere on the image is how people expect this
-  // control to work.
   frame.addEventListener("pointerdown", (event) => {
     if (event.button !== 0) return;
     dragging = true;
@@ -69,7 +56,11 @@ export function initRevealShot(selector) {
     if (!dragging) return;
     dragging = false;
     root.classList.remove("is-dragging");
-    try { frame.releasePointerCapture(event.pointerId); } catch { /* already released */ }
+    try {
+      frame.releasePointerCapture(event.pointerId);
+    } catch {
+      /* already released */
+    }
   };
   frame.addEventListener("pointerup", end);
   frame.addEventListener("pointercancel", end);
@@ -84,8 +75,12 @@ export function initRevealShot(selector) {
   });
 
   grip?.addEventListener("keydown", (event) => {
-    const step = { ArrowLeft: -KEY_STEP, ArrowRight: KEY_STEP,
-                   PageDown: -KEY_PAGE, PageUp: KEY_PAGE }[event.key];
+    const step = {
+      ArrowLeft: -KEY_STEP,
+      ArrowRight: KEY_STEP,
+      PageDown: -KEY_PAGE,
+      PageUp: KEY_PAGE,
+    }[event.key];
     if (step !== undefined) {
       event.preventDefault();
       stopHint();
@@ -99,16 +94,16 @@ export function initRevealShot(selector) {
     }
   });
 
-  // ── First-run hint ────────────────────────────────────
-  //
-  // One slow sweep on load, so the seam is visibly a thing that moves. It
-  // stops at the first real interaction and never repeats — an animation
-  // that keeps looping becomes something to ignore, or to be annoyed by.
   let hint = null;
-  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const reduced = window.matchMedia?.(
+    "(prefers-reduced-motion: reduce)",
+  ).matches;
 
   function stopHint() {
-    if (hint) { cancelAnimationFrame(hint); hint = null; }
+    if (hint) {
+      cancelAnimationFrame(hint);
+      hint = null;
+    }
   }
 
   function runHint() {
@@ -131,8 +126,11 @@ export function initRevealShot(selector) {
   // Only hint once the images are actually on screen and decoded, or the
   // sweep plays against an empty frame on a slow connection.
   const imgs = [...root.querySelectorAll("img")];
-  Promise.all(imgs.map((i) => (i.complete ? Promise.resolve() : i.decode().catch(() => {}))))
-    .then(() => setTimeout(runHint, 450));
+  Promise.all(
+    imgs.map((i) =>
+      i.complete ? Promise.resolve() : i.decode().catch(() => {}),
+    ),
+  ).then(() => setTimeout(runHint, 450));
 
   return { set: apply, stopHint };
 }

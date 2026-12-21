@@ -1,10 +1,4 @@
-"""
-Store routes — backed by PostgreSQL.
-
-GET /api/products             → list all (optional ?category= filter)
-GET /api/products/categories  → list distinct categories
-GET /api/products/{id}        → single product
-"""
+"""Store routes — backed by PostgreSQL."""
 
 import logging
 import re
@@ -22,12 +16,7 @@ router = APIRouter(prefix="/api/products", tags=["store"])
 
 
 def _visible():
-    """Hidden products stay in the database but leave the storefront.
-
-    Written as a reusable clause rather than repeated inline so a new public
-    query cannot forget it — the failure mode of forgetting is a product the
-    admin believes is hidden continuing to sell.
-    """
+    """Hidden products stay in the database but leave the storefront."""
     return Product.is_hidden.is_(False)
 
 
@@ -39,15 +28,19 @@ class ProductOut(BaseModel):
     price: float
     tags: list[str]
     image_url: str
-    # Every product is a 3D model whose image is a render of it. Without this
-    # the store and product pages can only ever show that render, and the
-    # mesh they were built from is unreachable outside the scanner.
     model_url: str | None = None
     width_cm: float | None = None
     depth_cm: float | None = None
     height_cm: float | None = None
+    #: verified | model_measured | estimated | manual (app/data/dimensions.py)
+    dims_source: str | None = None
     color: str | None = None
     color_hex: str | None = None
+    material: str | None = None
+    style: str | None = None
+    #: 3D model source and licence, for attribution on the product page.
+    source: str | None = None
+    license: str | None = None
     #: Units on hand. Exposed so the storefront can refuse to add an
     #: out-of-stock item to the cart rather than failing at checkout.
     stock: int = 0
@@ -68,13 +61,7 @@ def list_subcategories(
     category: str | None = Query(default=None, description="Limit to one room"),
     db: Session = Depends(get_db),
 ):
-    """Furniture types present in the catalogue.
-
-    Returned with a display label as well as the stored value, because the
-    stored form is a slug ("coffee_tables") and no shopper should be shown
-    that. Counts come along so a picker can show how much is behind each
-    option, and so types with nothing in them are never offered.
-    """
+    """Furniture types present in the catalogue."""
     query = db.query(Product.subcategory, func.count(Product.id)).filter(_visible())
     if category:
         query = query.filter(Product.category == category)
@@ -97,17 +84,7 @@ def list_colors(
     subcategory: str | None = Query(default=None, description="Limit to one furniture type"),
     db: Session = Depends(get_db),
 ):
-    """Colours actually in the catalogue, with a swatch and a count.
-
-    Built from what exists rather than from a fixed palette, so every colour
-    offered returns something. Offering a blue swatch over a catalogue with
-    no blue furniture would make the control look broken; the shopper learns
-    what is available by seeing it.
-
-    Each entry carries the median hex of the products in that bucket, so the
-    swatch is painted the colour those products really are — "Beige" over an
-    invented beige would not match the pieces behind it.
-    """
+    """Colours actually in the catalogue, with a swatch and a count."""
     query = db.query(Product.color, Product.color_hex).filter(_visible())
     if category:
         query = query.filter(Product.category == category)
@@ -139,13 +116,7 @@ def list_products(
     color: str | None = Query(default=None, description="Filter by colour bucket"),
     db: Session = Depends(get_db),
 ):
-    """Products, optionally narrowed by category and by a search term.
-
-    Search covers the name, the room category and the subcategory, because a
-    shopper types whichever comes to mind: "bedroom" is a room, "sofa" is a
-    subcategory, and "boucle" is a word from a name. Making them one field
-    rather than three avoids asking which kind of thing they meant.
-    """
+    """Products, optionally narrowed by category and by a search term."""
     query = db.query(Product).filter(_visible())
     if category:
         query = query.filter(Product.category == category)
@@ -173,11 +144,7 @@ _MAX_SEARCH_LEN = 80
 
 
 def _search_terms(raw: str | None) -> list[str]:
-    """Lower-cased words from a query, ignoring noise.
-
-    Single letters match nearly everything and only make results look broken,
-    so they are dropped rather than narrowing to nothing.
-    """
+    """Lower-cased words from a query, ignoring noise."""
     if not raw:
         return []
     return [w for w in raw.strip().lower()[:_MAX_SEARCH_LEN].split() if len(w) > 1]
@@ -185,6 +152,10 @@ def _search_terms(raw: str | None) -> list[str]:
 
 @router.get("/{product_id}", response_model=ProductOut, summary="Get a single product by ID")
 def get_product(product_id: int, db: Session = Depends(get_db)):
+    # ids are 32-bit in the database; a bigger number would make PostgreSQL
+    # raise "integer out of range" (HTTP 500) instead of simply not matching.
+    if not 1 <= product_id <= 2_147_483_647:
+        raise HTTPException(status_code=404, detail=f"Product '{product_id}' not found.")
     product = db.query(Product).filter(Product.id == product_id, _visible()).first()
     if product is None:
         raise HTTPException(status_code=404, detail=f"Product '{product_id}' not found.")

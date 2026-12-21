@@ -1,20 +1,4 @@
-"""
-Names the colour of a product from its rendered thumbnail.
-
-Colour has to come from somewhere, and the two candidates were the product
-name and the render. Names lose: only 27 of 61 products mention a colour at
-all, and a third of those say "wood", which is a material. The thumbnails are
-screenshots of the same mesh the store and the scanner display, so a colour
-read off one is the colour a shopper actually sees.
-
-The dominant colour is the largest k-means cluster, not the mean. A mean
-mixes a dark walnut frame with pale bedding and returns a mid-grey that
-appears nowhere on the object; a cluster is a colour some real part of it is.
-
-Buckets are deliberately coarse. These are renders under neutral studio
-lighting, which desaturates everything, so fine distinctions between "sand"
-and "taupe" would not survive the lighting — and nobody shops by them either.
-"""
+"""Names the colour of a product from its rendered thumbnail."""
 
 from __future__ import annotations
 
@@ -58,12 +42,7 @@ BUCKETS: Final[tuple[str, ...]] = (
 
 
 def _largest_cluster(pixels: np.ndarray) -> np.ndarray:
-    """Centre of the biggest k-means cluster, seeded deterministically.
-
-    Seeded by luminance quantiles rather than at random so the same product
-    always yields the same colour — a catalogue whose swatches shift between
-    seed runs would be worse than no swatches.
-    """
+    """Centre of the biggest k-means cluster, seeded deterministically."""
     luma = pixels @ np.array([0.2126, 0.7152, 0.0722])
     quantiles = np.linspace(0.1, 0.9, _CLUSTERS)
     centres = np.array([pixels[np.argmin(np.abs(luma - np.quantile(luma, q)))]
@@ -86,21 +65,12 @@ def _largest_cluster(pixels: np.ndarray) -> np.ndarray:
 
 
 def classify(rgb: tuple[float, float, float] | np.ndarray) -> str:
-    """Name a 0-1 RGB colour.
-
-    Achromatic first: under neutral lighting a white sofa still reads as a
-    faintly warm grey, so anything this desaturated is named by brightness
-    alone. Warm low-saturation colours then split into the cream/beige/tan/
-    brown ramp, which is most of any furniture catalogue.
-    """
+    """Name a 0-1 RGB colour."""
     r, g, b = (float(c) for c in rgb)
     h, s, v = colorsys.rgb_to_hsv(r, g, b)
     degrees = h * 360.0
     warm = degrees < 60 or degrees >= 345
 
-    # Truly achromatic. The bands are wide because studio lighting drains
-    # saturation: a cream sofa renders as a faintly warm light grey, so the
-    # warm side of neutral is named cream rather than grey.
     if s < 0.09:
         if v > 0.74:
             return "White"
@@ -108,9 +78,6 @@ def classify(rgb: tuple[float, float, float] | np.ndarray) -> str:
             return "Grey"
         return "Black"
 
-    # Dark and warm is brown — wood, leather and espresso fabric all land
-    # here. Hue alone would call a #3F2D29 leather sofa red, because at that
-    # value the little saturation there is sits in the red band.
     if warm and v < 0.34:
         return "Brown"
 

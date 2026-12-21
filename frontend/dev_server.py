@@ -1,12 +1,4 @@
-"""
-Serve the frontend for development, telling browsers never to cache.
-
-`python -m http.server` sends no cache headers, so browsers reuse an old copy
-of a page for a while and keep showing features that have since changed.
-This behaves the same but adds `Cache-Control: no-store`.
-
-Run from the frontend folder:   python dev_server.py
-"""
+"""Serve the frontend for development, telling browsers never to cache."""
 
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,7 +9,12 @@ class NoCacheHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
+class DevServer(ThreadingHTTPServer):
+    request_queue_size = 128
+    daemon_threads = True
+
+
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", 5500), NoCacheHandler)
+    server = DevServer(("127.0.0.1", 5500), NoCacheHandler)
     print("Serving the frontend at http://127.0.0.1:5500 (no caching)")
     server.serve_forever()

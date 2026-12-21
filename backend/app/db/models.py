@@ -1,13 +1,9 @@
-"""
-SQLAlchemy models — PostgreSQL.
-
-No user accounts: checkout is guest-only (name, email, phone + payment method
-captured directly on the order), per product decision.
-"""
+"""SQLAlchemy models — PostgreSQL."""
 
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, Column, DateTime, Float, Integer, LargeBinary, SmallInteger, String, Text
+from sqlalchemy import (Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, LargeBinary,
+                        Numeric, SmallInteger, String, Text, text)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from app.db.session import Base
@@ -27,36 +23,24 @@ class Product(Base):
     width_cm      = Column(Float, nullable=True)    # left–right on the floor
     depth_cm      = Column(Float, nullable=True)    # front–back on the floor
     height_cm     = Column(Float, nullable=True)    # floor to top
+    # Where those sizes came from: verified | model_measured | estimated |
+    # manual (app/data/dimensions.py). Null when the product has no sizes.
+    dims_source   = Column(String(20), nullable=True)
     # GLB for 3D room placement; null when the subcategory has no model yet
     model_url     = Column(Text, nullable=True)
-    # Colour bucket ("Beige") and the swatch it was read from ("#C5B5A4"),
-    # both derived from the product's render at seed time. The bucket is what
-    # a shopper filters by; the hex is what the swatch is painted, so the
-    # control shows the real colour rather than a stand-in for the word.
     color         = Column(String(30), nullable=True, index=True)
     color_hex     = Column(String(7), nullable=True)
-    # Units on hand. NOT NULL: a product whose stock is unknown behaves
-    # exactly like one that is out of stock, and "unknown" is not a state
-    # worth carrying through every check. Orders decrement this and
-    # cancellations restore it, so it tracks real events rather than sitting
-    # as a display value.
+    material      = Column(String(40), nullable=True)
+    style         = Column(String(40), nullable=True)
+    source        = Column(String(60), nullable=True)
+    license       = Column(String(30), nullable=True)
     stock         = Column(Integer, nullable=False, default=0, server_default="0")
-    # Hidden products stay in the database and on past orders, but drop out
-    # of everything a shopper can reach. Deleting would orphan order rows
-    # that reference them.
     is_hidden     = Column(Boolean, nullable=False, default=False, server_default="false")
     created_at    = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 
 class Event(Base):
-    """One recorded interaction, for the admin dashboard's charts.
-
-    Deliberately a flat log rather than per-product counters: counters can
-    only answer the question they were built for, while rows can be grouped
-    by day, by product, or by referrer after the fact. The table is written
-    far more than it is read, so it carries no foreign key — a product that
-    is later removed should not take its history with it.
-    """
+    """One recorded interaction, for the admin dashboard's charts."""
 
     __tablename__ = "events"
 
@@ -75,14 +59,7 @@ class Event(Base):
 
 
 class Review(Base):
-    """A shopper's star rating and comment on a product.
-
-    Guest-only like checkout, so there is no user id. `client` is the address
-    it came from, kept only to stop one connection posting the same review
-    twice; it is never returned by any endpoint. `is_hidden` is the admin's
-    moderation switch: hidden rows stay in the table but are not shown and do
-    not count toward the average.
-    """
+    """A shopper's star rating and comment on a product."""
 
     __tablename__ = "reviews"
 
@@ -98,17 +75,7 @@ class Review(Base):
 
 
 class Feedback(Base):
-    """A shopper's verdict on one recommendation, and the room it was made for.
-
-    The room's CLIP embedding is stored with the vote, because "bad" only
-    means something in context: a dark sofa marked bad in a bright room says
-    little about dark rooms. The recommender weighs each past vote by how
-    similar that room is to the one being scanned now.
-
-    No foreign keys and no user id: feedback is anonymous and guest-only, and
-    a product removed later should not take the learning with it. One row per
-    (upload, product); voting again replaces the row.
-    """
+    """A shopper's verdict on one recommendation, and the room it was made for."""
 
     __tablename__ = "feedback"
 
@@ -124,17 +91,31 @@ class Feedback(Base):
                             default=lambda: datetime.now(timezone.utc))
 
 
+class RoomLayout(Base):
+    """A shopper's furniture arrangement in the 3D view of one scanned room."""
+
+    __tablename__ = "room_layouts"
+
+    id         = Column(Integer, primary_key=True, autoincrement=True)
+    upload_id  = Column(String(40), nullable=False, unique=True, index=True)
+    layout     = Column(JSONB, nullable=False)
+    updated_at = Column(DateTime(timezone=True), index=True,
+                        default=lambda: datetime.now(timezone.utc),
+                        onupdate=lambda: datetime.now(timezone.utc))
+
+
 class Order(Base):
     __tablename__ = "orders"
+    __table_args__ = (
+        Index("uq_orders_safepay_reference", "payment_reference", unique=True,
+              postgresql_where=text("payment_method = 'safepay' AND payment_reference IS NOT NULL")),
+    )
 
     id              = Column(Integer, primary_key=True, autoincrement=True)
     customer_name   = Column(String(200), nullable=False)
     customer_email  = Column(String(200), nullable=False)
     customer_phone  = Column(String(50), nullable=False)
-    payment_method  = Column(String(50), nullable=False)   # "cod" or "nayapay"
-    # "cod" pay on delivery | "awaiting" transfer claimed, not yet checked |
-    # "paid" admin matched it to the account | "rejected" could not be matched |
-    # "unpaid" older orders from before payments were tracked.
+    payment_method  = Column(String(50), nullable=False)   # "cod" or "safepay" (older rows: "nayapay", "jazzcash")
     payment_status  = Column(String(20), nullable=False, default="unpaid", server_default="unpaid")
     # The transaction ID the customer quoted, so the admin can find the
     # transfer in the NayaPay app.
@@ -146,3 +127,46 @@ class Order(Base):
     total_amount    = Column(Float, nullable=False)
     status          = Column(String(30), nullable=False, default="pending")
     created_at      = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    discount_code   = Column(String(32), nullable=True)
+    discount_amount = Column(Numeric(12, 2), nullable=True)
+
+
+class Coupon(Base):
+    """A discount code (UC-12)."""
+    __tablename__ = "coupons"
+    __table_args__ = (
+        CheckConstraint("code ~ '^[A-Z0-9-]{3,32}$'", name="ck_coupons_code_format"),
+        CheckConstraint("discount_type IN ('percent', 'fixed')", name="ck_coupons_type"),
+        CheckConstraint("value > 0", name="ck_coupons_value_positive"),
+        CheckConstraint("discount_type <> 'percent' OR value <= 100", name="ck_coupons_percent_max"),
+    )
+
+    id            = Column(Integer, primary_key=True, autoincrement=True)
+    code          = Column(String(32), nullable=False, unique=True)
+    discount_type = Column(String(10), nullable=False)
+    value         = Column(Numeric(12, 2), nullable=False)
+    is_active     = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    created_at    = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class ProductDiscount(Base):
+    """A discount the admin put on one product (at most one record per product)."""
+
+    __tablename__ = "product_discounts"
+    __table_args__ = (
+        CheckConstraint("discount_type IN ('percent', 'fixed')", name="ck_discounts_type"),
+        CheckConstraint("value > 0", name="ck_discounts_value_positive"),
+        CheckConstraint("discount_type <> 'percent' OR value <= 100", name="ck_discounts_percent_max"),
+        CheckConstraint("starts_at IS NULL OR ends_at IS NULL OR ends_at > starts_at", name="ck_discounts_dates"),
+    )
+
+    id            = Column(Integer, primary_key=True, autoincrement=True)
+    product_id    = Column(Integer, ForeignKey("products.id", ondelete="CASCADE"), nullable=False, unique=True)
+    discount_type = Column(String(10), nullable=False)          # "percent" or "fixed" (rupees)
+    value         = Column(Numeric(12, 2), nullable=False)
+    is_active     = Column(Boolean, nullable=False, default=True, server_default=text("true"))
+    starts_at     = Column(DateTime(timezone=True), nullable=True)   # null = from now
+    ends_at       = Column(DateTime(timezone=True), nullable=True)   # null = no expiry; this instant is expired
+    created_at    = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+    updated_at    = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
+                           onupdate=lambda: datetime.now(timezone.utc))

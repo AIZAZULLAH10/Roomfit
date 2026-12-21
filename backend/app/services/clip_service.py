@@ -1,12 +1,4 @@
-"""
-CLIP Service — pretrained visual embeddings (no training required).
-
-Wraps open_clip's ViT-B-32 model (pretrained on LAION-2B) to turn an image
-into a fixed-length vector. Two images that look visually/stylistically
-similar end up with vectors that are close together (high cosine similarity)
-— this is what powers furniture recommendation: embed the room photo and
-every catalog product photo, then rank products by similarity.
-"""
+"""CLIP Service — pretrained visual embeddings (no training required)."""
 
 import logging
 

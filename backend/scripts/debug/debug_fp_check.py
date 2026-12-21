@@ -8,10 +8,6 @@ gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
 gray_blur = cv2.GaussianBlur(gray, (5, 5), 0)
 
-# False positive doors:
-# Door[0]: (1370,45) 147x405 bottom=450/900 (50%)
-# Door[1]: (1429,225) 88x225 bottom=450/900 (50%)
-# Door[2]: (0,348) 270x390 bottom=738/900 (82%)
 fps = [
     ("FP0", 1370, 45, 147, 405),
     ("FP1", 1429, 225, 88, 225),
@@ -55,9 +51,6 @@ h2, w2 = img2.shape[:2]
 gray2 = cv2.cvtColor(img2, cv2.COLOR_BGR2GRAY)
 gray2_blur = cv2.GaussianBlur(gray2, (5, 5), 0)
 
-# Door[0]: (323,1016) 135x248 bottom=1264/1620 (78%)
-# Door[1]: (569,1001) 180x265 bottom=1266/1620 (78%)
-# Door[2]: (246,624) 244x343 bottom=967/1620 (60%)
 fps2 = [
     ("FP0", 323, 1016, 135, 248),
     ("FP1", 569, 1001, 180, 265),

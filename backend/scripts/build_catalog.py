@@ -1,36 +1,4 @@
-"""
-Turn a folder of 3D models into catalog products.
-
-Models are dropped into `frontend/assets/images/<Type>/` with whatever names
-they were exported under. This turns that into something the app can serve:
-
-    read  frontend/assets/images/<Type>/*.glb     (the drop folder)
-    write frontend/assets/models/<subcategory>/*.glb   (renamed, real size)
-          backend/storage/catalog_manifest.json        (what seed.py reads)
-
-Three things happen on the way.
-
-Names are slugified. Every source filename has spaces, six end in one, and one
-carries an accent — all of which need escaping in a URL and break quietly when
-they are not. The display name is derived separately, with export noise like
-"3D Model" stripped, so the shopper sees furniture and the URL sees a slug.
-
-Meshes are rescaled. The set is exported normalised to a 100cm box — sofas
-measure 100cm along X, beds 100cm along Z — so absolute size is absent from
-the files even though proportions survive. Each mesh is fitted to its type's
-real dimensions by the uniform scale minimising log-space error across all
-three axes, the same method the previous catalog used; uniform scaling means
-proportions are never distorted, so a deep sectional stays deep.
-
-Sizes and prices are recorded per product from the result, not from the type
-defaults, so two sofas of different proportions differ in both.
-
-Re-runnable: the output folder is rebuilt from scratch each time, so adding a
-folder of models and running this again is the whole workflow.
-
-Usage:
-    python -m scripts.build_catalog
-"""
+"""Turn a folder of 3D models into catalog products."""
 
 from __future__ import annotations
 
@@ -68,23 +36,13 @@ MIN_CORRECTION = 0.02
 def _best_uniform_scale(
     mesh_cm: tuple[float, float, float], target_cm: tuple[float, float, float]
 ) -> float:
-    """Uniform scale fitting `mesh_cm` to `target_cm` across all three axes.
-
-    Errors are judged in log space because being twice too big and half too
-    big are equally wrong; the minimiser of that is the geometric mean of the
-    per-axis ratios.
-    """
+    """Uniform scale fitting `mesh_cm` to `target_cm` across all three axes."""
     logs = [math.log(t / m) for m, t in zip(mesh_cm, target_cm) if m > 0 and t > 0]
     return math.exp(sum(logs) / len(logs)) if logs else 1.0
 
 
 def _drop_folders() -> list[tuple[str, Path]]:
-    """Every folder that holds models, as (key, path), in a stable order.
-
-    The key is the path relative to the drop root, lowercase, with slashes:
-    "sofas", "v2/outdoor". A folder whose children are themselves folders of
-    models (v2 holds four) is walked into rather than treated as one group.
-    """
+    """Every folder that holds models, as (key, path), in a stable order."""
     found: list[tuple[str, Path]] = []
     for folder in sorted(DROP_ROOT.rglob("*")):
         if not folder.is_dir():
@@ -99,11 +57,7 @@ def _drop_folders() -> list[tuple[str, Path]]:
 
 def _needs_quarter_turn(dims: tuple[float, float, float],
                         expected: tuple[float, float, float]) -> bool:
-    """Whether a mesh's long floor side runs the wrong way for its type.
-
-    Only decided when both the mesh and the type are clearly elongated on the
-    floor; a squarish piece has no wrong way round.
-    """
+    """Whether a mesh's long floor side runs the wrong way for its type."""
     mesh_ratio = dims[0] / dims[1]
     type_ratio = expected[0] / expected[1]
     elongated = 1.3
@@ -115,13 +69,7 @@ def _needs_quarter_turn(dims: tuple[float, float, float],
 
 
 def _unique(slug: str, taken: set[str]) -> str:
-    """Keep slugs distinct.
-
-    Several models differ only by a suffix the cleaner strips — "Modern
-    Upholstered Bed" and "Modern Upholstered Bed 3D Model" are different
-    meshes of different sizes, so both are real products and neither may
-    overwrite the other.
-    """
+    """Keep slugs distinct."""
     if slug not in taken:
         taken.add(slug)
         return slug
@@ -180,9 +128,6 @@ def build() -> list[dict]:
 
             name = clean_name(source.stem)
             if looks_unnamed(name):
-                # Shipping "Rerhm3y9fbi H5wym J09" as a product name reads as a
-                # bug. A placeholder keeps the model usable and the report says
-                # which file to rename.
                 unnamed.append(f"{folder_key}/{source.name}")
                 name = f"{furniture.label} {len(products) + 1:02d}"
             slug = _unique(slugify(name), taken)
@@ -191,9 +136,6 @@ def build() -> list[dict]:
             out_path = out_dir / f"{slug}.glb"
 
             yaw = 0.0
-            # Types added later opt in, and so does everything from the second-batch
-            # folders, whichever type it lands on: a coffee table exported long-side-on
-            # is wrong however old the type is. The original folders stay untouched.
             if (furniture.auto_orient or folder_key.startswith("v2/")) and \
                     _needs_quarter_turn(dims, furniture.size_cm):
                 yaw = 90.0

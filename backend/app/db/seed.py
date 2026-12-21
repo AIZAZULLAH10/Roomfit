@@ -1,36 +1,19 @@
-"""
-Seeds the `products` table from the catalog manifest.
-
-The catalog is 3D models. `scripts/build_catalog.py` reads the drop folders,
-renames and rescales each mesh, and writes everything a product needs to
-`storage/catalog_manifest.json`; this loads that into the database.
-
-The two steps are separate because they fail differently. Building touches
-hundreds of megabytes of geometry and takes minutes; seeding is a truncate and
-an insert. Keeping them apart means a database reset does not re-process the
-meshes, and a mesh change does not require a database to be reachable.
-
-Run after building:
-    python -m scripts.build_catalog
-    python -m app.db.seed            # adds new products, keeps existing ones
-    python -m app.db.seed --reset    # wipes and reloads everything (loses stock)
-"""
+"""Seeds the `products` table from the catalog manifest."""
 
 import json
+import os
 from pathlib import Path
 
 from sqlalchemy import inspect, text
 
 from app.data.colors import from_thumbnail
+from app.data.dimensions import DIMS_ESTIMATED, DIMS_MODEL_MEASURED, source_for_manifest_entry
 from app.db.models import Product
 from app.db.session import Base, SessionLocal, engine
 
 MANIFEST = Path(__file__).resolve().parents[2] / "storage" / "catalog_manifest.json"
+ABO_MANIFEST = MANIFEST.with_name("abo_manifest.json")
 
-#: Thumbnails produced by scripts/render_thumbnails_browser.py, which
-#: screenshots the same <model-viewer> the site renders with.
-#: A product needs a 2D image whatever else it has: the store grid, the cart
-#: and CLIP ranking all work on images, and none of them can consume a mesh.
 _THUMBNAIL_PREFIX = "./assets/thumbnails/"
 
 _FRONTEND = Path(__file__).resolve().parents[3] / "frontend"
@@ -61,9 +44,23 @@ def ensure_dimension_columns() -> None:
             "ALTER TABLE products ALTER COLUMN stock SET DEFAULT 0"))
         conn.execute(text(
             "ALTER TABLE products ALTER COLUMN stock SET NOT NULL"))
+        # Asset metadata for the ABO models; nullable, so existing rows are
+        # untouched and simply have no recorded material, style or source.
+        for col, sql_type in (("material", "VARCHAR(40)"), ("style", "VARCHAR(40)"),
+                              ("source", "VARCHAR(60)"), ("license", "VARCHAR(30)")):
+            if col not in existing:
+                conn.execute(text(f"ALTER TABLE products ADD COLUMN {col} {sql_type}"))
         if "is_hidden" not in existing:
             conn.execute(text(
                 "ALTER TABLE products ADD COLUMN is_hidden BOOLEAN NOT NULL DEFAULT false"))
+        if "dims_source" not in existing:
+            conn.execute(text("ALTER TABLE products ADD COLUMN dims_source VARCHAR(20)"))
+        conn.execute(text(
+            "UPDATE products SET dims_source = CASE "
+            f"WHEN source = 'Amazon Berkeley Objects' THEN '{DIMS_MODEL_MEASURED}' "
+            f"ELSE '{DIMS_ESTIMATED}' END "
+            "WHERE dims_source IS NULL AND width_cm IS NOT NULL "
+            "AND depth_cm IS NOT NULL AND height_cm IS NOT NULL"))
 
 
 def ensure_order_columns() -> None:
@@ -80,6 +77,36 @@ def ensure_order_columns() -> None:
             conn.execute(text("UPDATE orders SET payment_status = 'cod' WHERE payment_method = 'cod'"))
         if "payment_reference" not in existing:
             conn.execute(text("ALTER TABLE orders ADD COLUMN payment_reference VARCHAR(60)"))
+        if "discount_code" not in existing:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN discount_code VARCHAR(32)"))
+        if "discount_amount" not in existing:
+            conn.execute(text("ALTER TABLE orders ADD COLUMN discount_amount NUMERIC(12,2)"))
+
+
+def ensure_order_indexes(eng=None) -> str:
+    """Make a Safepay payment belong to one order, in the database itself."""
+    eng = eng or engine
+    inspector = inspect(eng)
+    if "orders" not in inspector.get_table_names():
+        return "no_table"
+    if any(ix["name"] == INDEX_SAFEPAY_REFERENCE for ix in inspector.get_indexes("orders")):
+        return "exists"
+    with eng.begin() as conn:
+        dupes = conn.execute(text(
+            "SELECT count(*) FROM (SELECT payment_reference FROM orders "
+            "WHERE payment_method = 'safepay' AND payment_reference IS NOT NULL "
+            "GROUP BY payment_reference HAVING count(*) > 1) d")).scalar()
+        if dupes:
+            print(f"[WARN] {dupes} Safepay payment reference(s) are on more than one order; "
+                  f"the unique index {INDEX_SAFEPAY_REFERENCE} was NOT created. Resolve them by hand first.")
+            return "skipped"
+        conn.execute(text(
+            f"CREATE UNIQUE INDEX IF NOT EXISTS {INDEX_SAFEPAY_REFERENCE} ON orders (payment_reference) "
+            "WHERE payment_method = 'safepay' AND payment_reference IS NOT NULL"))
+    return "created"
+
+
+INDEX_SAFEPAY_REFERENCE = "uq_orders_safepay_reference"
 
 
 def load_manifest() -> list[dict]:
@@ -87,16 +114,14 @@ def load_manifest() -> list[dict]:
         raise FileNotFoundError(
             f"{MANIFEST} not found — run `python -m scripts.build_catalog` first."
         )
-    return json.loads(MANIFEST.read_text(encoding="utf-8"))
+    entries = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    if ABO_MANIFEST.exists():
+        entries += json.loads(ABO_MANIFEST.read_text(encoding="utf-8"))
+    return entries
 
 
 def build_products(entries: list[dict]) -> tuple[list[dict], list[str]]:
-    """Turn manifest entries into rows, skipping any without a thumbnail.
-
-    A product whose image is missing would render as a broken tile in the
-    store and embed as noise in CLIP, so it is left out and reported rather
-    than inserted and discovered later.
-    """
+    """Turn manifest entries into rows, skipping any without a thumbnail."""
     rows: list[dict] = []
     missing: list[str] = []
     for entry in entries:
@@ -120,22 +145,20 @@ def build_products(entries: list[dict]) -> tuple[list[dict], list[str]]:
             "width_cm": float(entry["width_cm"]),
             "depth_cm": float(entry["depth_cm"]),
             "height_cm": float(entry["height_cm"]),
+            "dims_source": source_for_manifest_entry(entry),
             "model_url": entry["model_url"],
+            # Only the ABO manifest carries these; the original catalogue
+            # leaves them null rather than guessed.
+            "material": entry.get("material"),
+            "style": entry.get("style"),
+            "source": entry.get("source"),
+            "license": entry.get("license"),
         })
     return rows, missing
 
 
 def seed(reset: bool = False) -> int:
-    """Load the manifest into `products`.
-
-    By default this only ADDS: a product already in the table (matched by its
-    model file) is left exactly as it is, so its id, price, stock and hidden
-    flag survive, and so do the reviews, feedback and orders that refer to it
-    by id. Adding a folder of models is therefore safe to do on a live store.
-
-    `reset=True` empties the table first and restarts the ids. That discards
-    every stock count and breaks every stored product id, so it is opt-in.
-    """
+    """Load the manifest into `products`."""
     Base.metadata.create_all(bind=engine)
     ensure_dimension_columns()
 
@@ -153,10 +176,12 @@ def seed(reset: bool = False) -> int:
         if reset:
             db.execute(text("TRUNCATE TABLE products RESTART IDENTITY CASCADE"))
             db.commit()
-            # Embeddings are keyed to product ids and sampled from the product
-            # images; both change on a reseed, so the cache cannot survive it.
-            cache = Path(__file__).resolve().parents[2] / "storage" / "clip_cache.npz"
-            cache.unlink(missing_ok=True)
+            if "search_path" not in str(engine.url.query):
+                cache = Path(
+                    os.environ.get("ROOMFIT_CLIP_CACHE")
+                    or Path(__file__).resolve().parents[2] / "storage" / "clip_cache.npz"
+                )
+                cache.unlink(missing_ok=True)
 
         if not reset:
             have = {url for (url,) in db.query(Product.model_url).all() if url}

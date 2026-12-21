@@ -1,34 +1,4 @@
-"""
-Floor Metrology — measurement of open floor space, with graceful degradation.
-─────────────────────────────────────────────────────────────────────────────
-Three operating modes, selected automatically:
-
-  1. "calibrated_marker"     — an ArUco marker lies flat on the floor. Its four
-                               corners give a plane homography, so the placeable
-                               mask can be rectified to a true top-down view and
-                               measured in centimetres. This is the only mode
-                               that yields trustworthy metric numbers.
-
-  2. "estimated_contextual"  — no marker, but a recognisable object with a
-                               well-known real-world size is present (interior
-                               door, dining table, chair, person...). A rough
-                               cm-per-pixel ratio is derived from it. NOT
-                               perspective-corrected, so error is large and is
-                               reported explicitly.
-
-  3. "uncalibrated_relative" — nothing to anchor scale to. Only metric-free
-                               geometry is reported: aspect ratio, coverage
-                               percentage, shape class. Furniture can still be
-                               ranked by shape compatibility, never by fit.
-
-Design rules:
-  * No public method raises. Every failure degrades to a lower mode and is
-    recorded in `warnings`, matching the non-fatal convention used by
-    ScenePipeline / RoomAnalyser elsewhere in this project.
-  * Confidence and margin-of-error are always reported, never implied.
-  * No mutable instance state during analysis — ScenePipeline runs steps in a
-    ThreadPoolExecutor, so a shared FloorMetrology must stay re-entrant.
-"""
+"""Floor Metrology — measurement of open floor space, with graceful degradation."""
 
 from __future__ import annotations
 
@@ -90,9 +60,6 @@ MAX_CONTEXTUAL_ERROR_PCT: Final[float] = 60.0
 #: Contextual mode must never claim marker-grade certainty.
 MAX_CONTEXTUAL_CONFIDENCE: Final[float] = 0.85
 
-#: Marker-calibrated error budget: corner localisation + lens distortion +
-#: floor-mask inaccuracy. PLACEHOLDER — replace with the measured figure from
-#: ground-truth tape-measure validation (Phase 6 evaluation).
 CALIBRATED_ERROR_PCT: Final[float] = 8.0
 
 
@@ -110,11 +77,6 @@ class ReferencePrior:
     reliability: float  # 0..1 — how trustworthy this class is as an anchor
 
 
-#: Keyed by lower-cased detection label. Labels match this project's
-#: ObjectDetector display names, plus "door" from RoomAnalyser._detect_doors.
-#: `reliability` encodes real-world size variance: an interior door is
-#: near-standardised, a bed or TV is not.
-#: PLACEHOLDER VALUES — to be replaced with empirically measured priors.
 REFERENCE_PRIORS: Final[dict[str, ReferencePrior]] = {
     "door":          ReferencePrior("Door",          "height", 205.0,  4.0, 1.00),
     "dining table":  ReferencePrior("Dining Table",  "height",  75.0,  6.0, 0.85),
@@ -235,13 +197,7 @@ class RoomSpaceAnalysis:
 
 
 class FloorMetrology:
-    """
-    Measures open floor space, degrading gracefully when no metric anchor
-    is available.
-
-    Single responsibility: measurement and scale reasoning. It does not detect
-    zones, does not read the database, and does not write images.
-    """
+    """Measures open floor space, degrading gracefully when no metric anchor is available."""
 
     def __init__(
         self,
@@ -255,10 +211,6 @@ class FloorMetrology:
         self._marker_size_cm = float(marker_size_cm)
         self._px_per_cm = float(px_per_cm)
 
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 1 — Calibration check and fallback routing
-    # ══════════════════════════════════════════════════════════════════
-
     def analyze_room_space(
         self,
         room_image: np.ndarray,
@@ -268,33 +220,7 @@ class FloorMetrology:
         marker_corners: Sequence[Sequence[float]] | None = None,
         floor_mask: np.ndarray | None = None,
     ) -> dict[str, Any]:
-        """
-        Entry point. Routes to calibrated, contextual, or relative mode.
-
-        Parameters
-        ----------
-        room_image
-            BGR image the masks were computed on. Only its shape is used, so a
-            same-shaped placeholder array is acceptable.
-        placeable_mask
-            uint8 mask (non-zero = free floor) in `room_image` coordinates.
-        detected_objects
-            Dicts with at least ``label``, ``x``, ``y``, ``w``, ``h``.
-            ``confidence`` is optional and defaults to a moderate value, which
-            lets CV-derived candidates such as RoomAnalyser doors participate.
-        marker_corners
-            Four ``[x, y]`` image points of one ArUco marker, in the corner
-            order cv2.aruco returns (TL, TR, BR, BL). ``None`` or a malformed
-            value triggers the fallback pipeline.
-        floor_mask
-            Optional total-floor mask, used as the denominator for coverage.
-            Falls back to full image area, which is recorded as a warning.
-
-        Returns
-        -------
-        dict
-            Serialised :class:`RoomSpaceAnalysis`. Never raises.
-        """
+        """Entry point."""
         warnings: list[str] = []
 
         # ── Validate inputs before any measurement ────────────────────
@@ -351,9 +277,6 @@ class FloorMetrology:
                 "fell back to contextual estimation."
             )
 
-        # Without a homography the mask cannot be rectified, so aspect ratio and
-        # shape class come from the perspective image and systematically
-        # overstate elongation. Say so rather than implying true geometry.
         warnings.append(
             "Aspect ratio and shape are measured in image space and are not "
             "perspective-corrected."
@@ -395,23 +318,13 @@ class FloorMetrology:
             warnings=warnings,
         ).to_dict()
 
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 1b — Calibrated measurement (marker homography)
-    # ══════════════════════════════════════════════════════════════════
-
     def _try_calibrated(
         self,
         mask: np.ndarray,
         marker_corners: Sequence[Sequence[float]],
         warnings: list[str],
     ) -> tuple[MetricDimensions, np.ndarray] | None:
-        """
-        Rectify the mask to a top-down raster and measure it in cm.
-
-        Returns ``(dimensions, top_down_mask)``. The rectified mask is handed
-        back so callers can derive true shape descriptors from it and run
-        :meth:`fits_in_zone` without rectifying twice.
-        """
+        """Rectify the mask to a top-down raster and measure it in cm."""
         try:
             homography = self._build_homography(marker_corners)
             if homography is None:
@@ -459,13 +372,7 @@ class FloorMetrology:
     def _build_homography(
         self, marker_corners: Sequence[Sequence[float]]
     ) -> np.ndarray | None:
-        """
-        Image → floor-plane homography from one marker's four corners.
-
-        World corners must be listed in the SAME order cv2.aruco emits
-        (top-left, top-right, bottom-right, bottom-left in the marker's own
-        frame); otherwise the result is mirrored or rotated.
-        """
+        """Image → floor-plane homography from one marker's four corners."""
         try:
             src = np.asarray(marker_corners, dtype=np.float32).reshape(-1, 2)
         except (ValueError, TypeError):
@@ -495,17 +402,7 @@ class FloorMetrology:
         homography: np.ndarray,
         warnings: list[str],
     ) -> tuple[np.ndarray, float] | None:
-        """
-        Project mask pixels onto the floor plane and rasterise a top-down view.
-
-        Point projection plus rasterising is used instead of
-        cv2.warpPerspective because pixels at or above the horizon map to
-        unbounded coordinates; percentile clipping discards them without
-        risking a huge canvas allocation.
-
-        Returns ``(top_down_mask, effective_px_per_cm)`` — the scale differs
-        from ``self._px_per_cm`` when the canvas cap forced a downscale.
-        """
+        """Project mask pixels onto the floor plane and rasterise a top-down view."""
         points = cv2.findNonZero(mask)
         if points is None or len(points) < 16:
             warnings.append("Too few free-floor pixels to rectify.")
@@ -567,13 +464,7 @@ class FloorMetrology:
     def _apply_rectified_shape(
         self, relative: RelativeGeometry, top_down: np.ndarray
     ) -> None:
-        """
-        Replace perspective-distorted shape descriptors with true ones.
-
-        Only the shape fields are overridden. The pixel axes and `area_px` keep
-        describing the image-space mask, and `coverage_pct` stays measured
-        against the floor mask, where those figures are meaningful.
-        """
+        """Replace perspective-distorted shape descriptors with true ones."""
         rectified = self._compute_relative_geometry(
             top_down, None, top_down.shape[0], top_down.shape[1], []
         )
@@ -585,10 +476,6 @@ class FloorMetrology:
         relative.extent = rectified.extent
         relative.orientation_deg = rectified.orientation_deg
 
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 1c — Exact fit verification (calibrated mode only)
-    # ══════════════════════════════════════════════════════════════════
-
     def fits_in_zone(
         self,
         top_down_mask: np.ndarray,
@@ -597,16 +484,7 @@ class FloorMetrology:
         px_per_cm: float,
         angles_deg: Sequence[float] = (0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0),
     ) -> tuple[bool, float | None]:
-        """
-        Exact rectangle-fit test by morphological erosion.
-
-        Eroding the free-space mask with a rectangle kernel the size of the
-        furniture footprint leaves non-zero pixels exactly where the whole
-        rectangle fits inside the free area. Rotating the mask and eroding with
-        an axis-aligned kernel is equivalent to trying other orientations.
-
-        Returns ``(fits, orientation_deg)``; orientation is ``None`` on no fit.
-        """
+        """Exact rectangle-fit test by morphological erosion."""
         if not isinstance(top_down_mask, np.ndarray) or top_down_mask.size == 0:
             return False, None
         if width_cm <= 0 or depth_cm <= 0 or px_per_cm <= 0:
@@ -621,9 +499,6 @@ class FloorMetrology:
                 rotated = self._rotate_mask(top_down_mask, float(angle))
                 if rotated is None:
                     continue
-                # borderValue=0 is essential: cv2.erode treats out-of-bounds as
-                # maximal by default, which would report a false fit for any
-                # free area touching the raster edge.
                 eroded = cv2.erode(
                     rotated,
                     kernel,
@@ -657,10 +532,6 @@ class FloorMetrology:
             mask, matrix, (new_w, new_h), flags=cv2.INTER_NEAREST, borderValue=0
         )
 
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 2 — Semantic reference scale estimation
-    # ══════════════════════════════════════════════════════════════════
-
     def _estimate_contextual_scale(
         self,
         detected_objects: list[dict[str, Any]],
@@ -668,12 +539,7 @@ class FloorMetrology:
         image_w: int,
         warnings: list[str],
     ) -> ScaleEstimate | None:
-        """
-        Derive a rough cm-per-pixel ratio from objects of known real size.
-
-        Candidates are combined by weighted mean after MAD outlier rejection,
-        so one badly-sized detection cannot dominate the result.
-        """
+        """Derive a rough cm-per-pixel ratio from objects of known real size."""
         if not isinstance(detected_objects, list) or not detected_objects:
             warnings.append("No detected objects available as a size reference.")
             return None
@@ -813,10 +679,7 @@ class FloorMetrology:
 
     @staticmethod
     def _combine_error(prior_tolerance_pct: float, spread_pct: float) -> float:
-        """
-        Total error = prior variance (+) inter-candidate disagreement, floored
-        by the perspective error that contextual mode cannot correct for.
-        """
+        """Total error = prior variance (+) inter-candidate disagreement."""
         combined = math.sqrt(prior_tolerance_pct ** 2 + spread_pct ** 2)
         return min(MAX_CONTEXTUAL_ERROR_PCT, max(MIN_CONTEXTUAL_ERROR_PCT, combined))
 
@@ -838,23 +701,13 @@ class FloorMetrology:
     def _apply_rough_scale(
         self, relative: RelativeGeometry, estimate: ScaleEstimate
     ) -> MetricDimensions:
-        """
-        Convert image-space pixel extents to approximate centimetres.
-
-        These figures are NOT perspective-corrected — no homography exists in
-        this mode — so they are systematically foreshortened for areas far from
-        the reference object. `margin_of_error_pct` reflects that.
-        """
+        """Convert image-space pixel extents to approximate centimetres."""
         return MetricDimensions(
             length_cm=relative.longest_axis_px * estimate.cm_per_px,
             width_cm=relative.shortest_axis_px * estimate.cm_per_px,
             area_cm2=float(relative.area_px) * (estimate.cm_per_px ** 2),
             margin_of_error_pct=estimate.margin_of_error_pct,
         )
-
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 3 — Normalised proportion and aspect-ratio analysis
-    # ══════════════════════════════════════════════════════════════════
 
     def _compute_relative_geometry(
         self,
@@ -927,15 +780,7 @@ class FloorMetrology:
     def _classify_shape(
         aspect_ratio: float, extent: float, solidity: float
     ) -> ShapeClass:
-        """
-        Heuristic shape class.
-
-        `solidity` (contour / convex hull) is the primary discriminator, not
-        `extent`. The mask is measured in IMAGE space, where a real rectangular
-        floor area appears as a trapezoid — its `extent` can fall as low as 0.5
-        under strong perspective, but it stays convex. An L-shaped area is
-        genuinely concave, and a speckled blob far more so.
-        """
+        """Heuristic shape class."""
         if not (math.isfinite(aspect_ratio) and aspect_ratio > 0):
             return "Undetermined"
 
@@ -955,10 +800,6 @@ class FloorMetrology:
 
         return "Irregular"
 
-    # ══════════════════════════════════════════════════════════════════
-    #  Fit annotation — used by recommendations before staging
-    # ══════════════════════════════════════════════════════════════════
-
     def annotate_fit(
         self,
         analysis: dict[str, Any],
@@ -968,14 +809,7 @@ class FloorMetrology:
         marker_corners: Sequence[Sequence[float]] | None = None,
         image_shape: tuple[int, int] | None = None,
     ) -> list[dict[str, Any]]:
-        """
-        Stamp ``fits`` / ``fit_confidence`` onto each catalog item.
-
-        Calibrated (marker): morphological fit on the rectified floor mask.
-        Estimated (door/chair): axis-aligned footprint vs measured zone size,
-        shrunk by half the reported error so we do not over-claim.
-        Relative (no scale): shape-proportion only; ``fits`` stays None.
-        """
+        """Stamp ``fits`` / ``fit_confidence`` onto each catalog item."""
         if not isinstance(catalog_items, list) or not catalog_items:
             return []
 
@@ -1074,25 +908,12 @@ class FloorMetrology:
             return None
         return self._rectify_mask(mask, homography, warnings)
 
-    # ══════════════════════════════════════════════════════════════════
-    #  STEP 3b — Proportional furniture ranking (uncalibrated fit)
-    # ══════════════════════════════════════════════════════════════════
-
     def rank_furniture_by_proportion(
         self,
         analysis: dict[str, Any],
         catalog_items: list[dict[str, Any]],
     ) -> list[dict[str, Any]]:
-        """
-        Rank furniture by shape compatibility when metric fit is unavailable.
-
-        Each returned item gains ``proportion_score`` (0..1),
-        ``fit_confidence`` and ``fit_warning``. In calibrated mode this method
-        is unnecessary — use :meth:`fits_in_zone` for exact verification.
-
-        Items missing ``width_cm`` / ``depth_cm`` are returned unscored rather
-        than dropped, so the catalog can be migrated incrementally.
-        """
+        """Rank furniture by shape compatibility when metric fit is unavailable."""
         if not isinstance(catalog_items, list) or not catalog_items:
             return []
 
@@ -1159,10 +980,6 @@ class FloorMetrology:
             reverse=True,
         )
         return scored
-
-    # ══════════════════════════════════════════════════════════════════
-    #  Shared helpers
-    # ══════════════════════════════════════════════════════════════════
 
     @staticmethod
     def _has_usable_marker(

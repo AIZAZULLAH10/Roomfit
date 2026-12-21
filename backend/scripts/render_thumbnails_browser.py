@@ -1,32 +1,4 @@
-"""
-Render product thumbnails by screenshotting the real 3D viewer.
-
-Every product is a 3D model, and every product also needs a 2D image: the
-store grid, the cart and CLIP ranking all work on <img>, and none of them can
-consume a mesh.
-
-Those images used to come from a software rasteriser written for this project.
-It never matched what the site displays, and the reason was structural rather
-than a bug to find: <model-viewer> does physically based rendering with
-image-based lighting, and the rasteriser did flat per-face shading with one
-directional light. Closing that gap meant reimplementing a renderer, and each
-attempt surfaced another defect in the reimplementation — a flipped texture
-axis, welded UV seams, culled winding — while the colours still disagreed with
-the model.
-
-So the thumbnails are now screenshots of the viewer itself. A thumbnail cannot
-show the wrong colour when it is the same component, the same lighting and the
-same mesh the shopper sees in the room preview.
-
-Requires the frontend static server to be running, because the page and the
-models are loaded over http — model-viewer cannot fetch a GLB from file://.
-
-Usage:
-    python -m scripts.render_thumbnails_browser              # all models
-    python -m scripts.render_thumbnails_browser sofa         # names matching
-    python -m scripts.render_thumbnails_browser --limit 3    # a quick look
-    python -m scripts.render_thumbnails_browser --missing    # only models with no thumbnail yet
-"""
+"""Render product thumbnails by screenshotting the real 3D viewer."""
 
 from __future__ import annotations
 
@@ -39,6 +11,9 @@ from urllib.request import urlopen
 
 _FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 MODELS_DIR = _FRONTEND / "assets" / "models"
+#: Every folder of catalogue models. ABO models live apart from MODELS_DIR
+#: because build_catalog.py rebuilds that folder from scratch.
+MODEL_DIRS = (MODELS_DIR, _FRONTEND / "assets" / "models-abo")
 OUT_DIR = _FRONTEND / "assets" / "thumbnails"
 
 #: The frontend static server. The harness and the models are both served from
@@ -64,7 +39,7 @@ def server_is_up() -> bool:
 
 
 def models(pattern: str | None, limit: int | None, missing_only: bool = False) -> list[Path]:
-    found = sorted(MODELS_DIR.rglob("*.glb"))
+    found = sorted(p for root in MODEL_DIRS if root.exists() for p in root.rglob("*.glb"))
     if missing_only:
         # Adding a batch of models should not re-render, and so risk changing,
         # every thumbnail already in the store.

@@ -1,39 +1,12 @@
-"""
-Monocular depth, used for one thing: deciding what is in front of what.
-
-Furniture is composited over the room photo, so without depth it is painted
-on top of everything — a sofa nearer the camera than the placement point is
-drawn over, and the illusion collapses. The photo carries no depth, so it has
-to be inferred.
-
-MiDaS returns *relative inverse depth*: larger means nearer, but the scale and
-offset are arbitrary and change from photo to photo. That is enough here and
-only here. Occlusion is a comparison — is this pixel nearer than that one —
-and a monotonic function of depth answers it without needing metres.
-
-It is not enough for anything else, and two things were tried and rejected
-before this module was written:
-
-  * Recovering the horizon from the depth map. On a floor plane MiDaS
-    disparity is affine in image row, D = A*v + B, and the horizon is where
-    depth goes to infinity — where D equals MiDaS's own offset. That offset is
-    one of three unknowns behind two observable coefficients, so the horizon
-    is not identifiable. This is the usual monocular scale ambiguity; no
-    amount of fitting escapes it.
-
-  * Classifying floor against furniture by deviation from the floor's depth
-    trend. Measured on a real photo, bare floor deviated 6.75 sigma while a
-    sofa deviated 5.11, so no threshold separates them.
-
-So this module deliberately does less than a depth map suggests it could.
-Everything here is non-fatal: no depth means the previous behaviour, which is
-furniture drawn in front, exactly as before.
-"""
+"""Monocular depth, used for one thing: deciding what is in front of what."""
 
 from __future__ import annotations
 
+import builtins
+import contextlib
 import logging
 import threading
+from pathlib import Path
 from typing import Any, Final
 
 import cv2
@@ -41,9 +14,6 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-#: torch.hub identifiers. The small model is used because occlusion needs
-#: ordering rather than precision, and it runs in about 0.2s on CPU against
-#: roughly 2s for the DPT variants.
 _REPO: Final[str] = "intel-isl/MiDaS"
 _MODEL: Final[str] = "MiDaS_small"
 
@@ -51,14 +21,53 @@ _MODEL: Final[str] = "MiDaS_small"
 #: larger input costs time without adding detail; the mask is upsampled back.
 INFERENCE_WIDTH: Final[int] = 640
 
-#: How much nearer than the furniture a pixel must be before it is treated as
-#: occluding, as a fraction of the photo's depth range. Without a margin,
-#: noise around the placement depth speckles the mask.
 OCCLUSION_MARGIN: Final[float] = 0.04
 
 #: Specks smaller than this fraction of the frame are depth noise, not
 #: furniture standing in front of anything.
 MIN_OCCLUDER_FRACTION: Final[float] = 0.0008
+
+
+_HUB_REPOS: Final[tuple[tuple[str, str], ...]] = (
+    ("intel-isl", "MiDaS"),
+    ("rwightman", "gen-efficientnet-pytorch"),
+)
+_WEIGHTS_FILE: Final[str] = "midas_v21_small_256.pt"
+
+
+def missing_local_dependencies(hub_dir: str | Path) -> list[str]:
+    """What MiDaS_small needs that is not already in the torch.hub cache."""
+    hub = Path(hub_dir)
+    missing: list[str] = []
+    for owner, name in _HUB_REPOS:
+        if not any((hub / f"{owner}_{name}_{ref}").is_dir() for ref in ("main", "master")):
+            missing.append(f"repository {owner}/{name}")
+    if not (hub / "checkpoints" / _WEIGHTS_FILE).is_file():
+        missing.append(f"weights {_WEIGHTS_FILE}")
+    return missing
+
+
+@contextlib.contextmanager
+def _offline_hub():
+    """Make torch.hub unable to prompt or touch the network while a model loads."""
+    import torch.hub as hub
+    from urllib.error import URLError
+
+    def no_network(*args, **kwargs):
+        raise URLError("network access is disabled while loading the depth model")
+
+    def no_download(*args, **kwargs):
+        raise RuntimeError("downloads are disabled while loading the depth model")
+
+    def no_prompt(*args, **kwargs):
+        raise EOFError("interactive prompts are disabled while loading the depth model")
+
+    saved = (hub.urlopen, hub.download_url_to_file, builtins.input)
+    hub.urlopen, hub.download_url_to_file, builtins.input = no_network, no_download, no_prompt
+    try:
+        yield
+    finally:
+        hub.urlopen, hub.download_url_to_file, builtins.input = saved
 
 
 class DepthEstimator:
@@ -68,14 +77,11 @@ class DepthEstimator:
         self._model: Any = None
         self._transform: Any = None
         self._failed = False
+        self._reported_missing = False
         self._lock = threading.Lock()
 
     def _ensure_loaded(self) -> bool:
-        """Load the model once, on first real use.
-
-        Loading pulls ~114MB and takes minutes the first time, so it must not
-        happen during import or at startup for uploads that never need it.
-        """
+        """Load the model once, on first real use — and only from local files."""
         if self._model is not None:
             return True
         if self._failed:
@@ -88,9 +94,19 @@ class DepthEstimator:
             try:
                 import torch
 
-                model = torch.hub.load(_REPO, _MODEL, trust_repo=True)
-                model.eval()
-                transforms = torch.hub.load(_REPO, "transforms", trust_repo=True)
+                missing = missing_local_dependencies(torch.hub.get_dir())
+                if missing:
+                    if not self._reported_missing:
+                        logger.warning(
+                            "Depth model unavailable (non-fatal): not downloaded (%s); "
+                            "occlusion is off.", ", ".join(missing))
+                        self._reported_missing = True
+                    return False
+
+                with _offline_hub():
+                    model = torch.hub.load(_REPO, _MODEL, trust_repo=True)
+                    model.eval()
+                    transforms = torch.hub.load(_REPO, "transforms", trust_repo=True)
                 self._model = model
                 self._transform = transforms.small_transform
                 logger.info("MiDaS depth model loaded.")
@@ -101,11 +117,7 @@ class DepthEstimator:
                 return False
 
     def disparity(self, image_bgr: np.ndarray) -> np.ndarray | None:
-        """Relative inverse depth for a photo — larger is nearer.
-
-        Returned at the photo's own resolution. None when depth is
-        unavailable, which callers must treat as "no occlusion information".
-        """
+        """Relative inverse depth for a photo — larger is nearer."""
         if image_bgr is None or image_bgr.ndim != 3:
             return None
         if not self._ensure_loaded():
@@ -140,16 +152,7 @@ def occlusion_mask(
     *,
     floor_mask: np.ndarray | None = None,
 ) -> np.ndarray | None:
-    """Pixels that should be drawn over furniture standing at `placement_px`.
-
-    A pixel occludes when it is nearer than the placement point. Bare floor is
-    excluded regardless: floor nearer than the furniture projects *below* it
-    and so never overlaps its silhouette, whereas including it would paint a
-    stripe of carpet across the furniture's base.
-
-    Returns a uint8 mask, 255 where the photo should win. None when there is
-    nothing to occlude with.
-    """
+    """Pixels that should be drawn over furniture standing at `placement_px`."""
     if disparity is None:
         return None
     try:
@@ -197,13 +200,7 @@ def _drop_specks(mask: np.ndarray, min_area: int) -> np.ndarray:
 
 
 def occlusion_layer(image_bgr: np.ndarray, mask: np.ndarray) -> np.ndarray | None:
-    """The photo's own pixels where `mask` is set, transparent elsewhere.
-
-    Drawn over the 3D viewer, this reinstates whatever stands between the
-    camera and the furniture. Taking the pixels from the photo rather than
-    re-rendering them means the occluders match the room exactly — they are
-    the room.
-    """
+    """The photo's own pixels where `mask` is set, transparent elsewhere."""
     if image_bgr is None or mask is None:
         return None
     try:

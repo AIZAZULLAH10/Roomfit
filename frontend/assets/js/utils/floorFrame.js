@@ -1,25 +1,5 @@
-/**
- * floorFrame.js — floor-plane maths for moving furniture in the 3D preview.
- *
- * The backend decides where furniture stands by measuring the free floor on a
- * top-down grid in metres. Moving the piece afterwards has to obey the same
- * rules, at pointer speed, so the backend sends its geometry along
- * (`scene_analysis.placement`) and this module repeats the checks locally:
- *
- *   pixel  -> floor point   inverse of the floor homography
- *   floor  -> pixel         the homography itself
- *   floor  -> camera orbit  orbit = camera - target, as <model-viewer> wants it
- *   footprint free?         every grid cell under the rotated footprint, plus
- *                           the safety margin, must be free floor
- *
- * Pure functions only: no DOM, no state. Everything is in metres and in the
- * analysed image's pixels, never in screen pixels.
- */
+/** floorFrame.js — floor-plane maths for moving furniture in the 3D preview. */
 
-/**
- * @param {object} placement  `scene_analysis.placement` from the upload response
- * @returns {object|null}     the frame, or null when the data is unusable
- */
 export function createFloorFrame(placement) {
   const H = placement?.homography;
   const grid = placement?.grid;
@@ -72,11 +52,6 @@ export function createFloorFrame(placement) {
     return free[row * grid.cols + col] === 1;
   }
 
-  // <model-viewer> works in glTF's right-handed frame, but the floor frame is
-  // not always right-handed: the markerless pose uses the camera's own axes
-  // (X right, Z ahead, Y up), which is a mirror image. Turning the camera by
-  // the same yaw then turns the piece the opposite way across the photo, so
-  // the footprint must be turned by whichever sign matches what is on screen.
   const handedness = frameHandedness();
 
   function frameHandedness() {
@@ -92,14 +67,7 @@ export function createFloorFrame(placement) {
     return cross < 0 ? -1 : 1;
   }
 
-  /**
-   * Whether a footprint standing at (x, z), turned by `yawDeg`, lies wholly on
-   * free floor with the margin kept. Cells outside the grid count as blocked:
-   * floor the photo does not show is not known to be empty.
-   *
-   * `yawDeg` is the preview's yaw — it turns the camera about the piece — and
-   * `handedness` maps it to the turn that appears on the floor.
-   */
+  /** Whether a footprint standing at (x, z), turned by `yawDeg`, lies wholly on free floor with the margin kept. */
   function footprintIsFree(x, z, widthM, depthM, yawDeg) {
     const halfW = widthM / 2 + marginM;
     const halfD = depthM / 2 + marginM;
@@ -174,11 +142,7 @@ function invert3(m) {
   ];
 }
 
-/**
- * The grid's view frame (X across the picture, Z ahead, from the camera) to
- * and from the homography's floor frame. The backend sends it as a 2x3
- * affine; absent means the two frames are the same.
- */
+/** The grid's view frame (X across the picture, Z ahead, from the camera) to and from the homography's floor frame. */
 function viewTransform(affine) {
   const m = Array.isArray(affine) ? affine : [[1, 0, 0], [0, 1, 0]];
   const [[a, b, tx], [c, d, tz]] = m;

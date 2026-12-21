@@ -1,30 +1,4 @@
-/**
- * placementControls.js — let the shopper turn and move the staged piece.
- *
- * Two toggles decide what a drag on the room photo does:
- *
- *   Rotate  — drag left/right to turn the piece a full 360 degrees
- *   Move    — drag the piece across the floor
- *
- * Both start off, so the preview behaves like a picture until the shopper
- * asks for more: no stray turn from a scroll, no fight over touch gestures.
- * Only one is on at a time.
- *
- * Every change is checked against the free floor the backend measured (see
- * utils/floorFrame.js): the piece's whole footprint, turned as it is drawn and
- * with the safety margin, must lie on free floor. Floor the photo does not show
- * counts as blocked, so the piece can never leave the picture or stand on
- * something. A drag into a blocked spot slides along the obstacle where it can
- * and otherwise stays put.
- *
- * A piece that is already too big for where it stands (the backend stages
- * oversized pieces at their real size, labelled) may still be turned — a long
- * sofa can fit once turned — but not moved until it fits.
- *
- * Position lives in floor metres, never in screen pixels: the camera is
- * re-aimed at the new floor point, so the piece shrinks as it moves away just
- * as it would in the room.
- */
+/** placementControls.js — let the shopper turn and move the staged piece. */
 
 /** A drag across the full width of the photo turns the piece once around. */
 const DEGREES_PER_STAGE_WIDTH = 360;
@@ -38,26 +12,18 @@ const BLOCKED_NOTICE_MS = 1800;
 
 const MODES = new Set(["rotate", "move"]);
 
-/**
- * @param {object}   opts
- * @param {Element}  opts.stageEl     the element the room photo and 3D layer sit in
- * @param {object}   opts.stage       controller from bindModel3dStage()
- * @param {object}   opts.frame       floor frame from createFloorFrame()
- * @param {number[]} opts.homePct     [x, y] where the backend placed the piece, as fractions
- * @param {Object<string, Element>} opts.buttons  { rotate, move } toggle buttons
- * @param {Function} [opts.onModeChange]  (mode: "off"|"rotate"|"move") => void
- * @param {Function} [opts.onChange]      ({ fitsHere, changed }) => void — after any change
- * @param {Function} [opts.onMoveStart]   () => void — a move drag began
- * @param {Function} [opts.onMoved]       ({ px, py } | null) => void — a move drag ended:
- *                                        where the piece now stands (analysed-image pixels),
- *                                        or null when it ended where it began
- * @param {Function} [opts.onBlocked]     (message) => void — a change was refused
- * @returns {object|null}
- */
+/** where the piece now stands (analysed-image pixels), or null when it ended where it began */
 export function bindPlacementControls({
-  stageEl, stage, frame, homePct, buttons,
-  onModeChange = () => {}, onChange = () => {}, onMoveStart = () => {},
-  onMoved = () => {}, onBlocked = () => {},
+  stageEl,
+  stage,
+  frame,
+  homePct,
+  buttons,
+  onModeChange = () => {},
+  onChange = () => {},
+  onMoveStart = () => {},
+  onMoved = () => {},
+  onBlocked = () => {},
 }) {
   const { width: imageW, height: imageH } = frame.imageSize;
   const homePoint = frame.toFloor(homePct[0] * imageW, homePct[1] * imageH);
@@ -85,7 +51,13 @@ export function bindPlacementControls({
   // ── State ───────────────────────────────────────────────────────────
 
   function fitsAt(s) {
-    return frame.footprintIsFree(s.x, s.z, footprint.width, footprint.depth, s.yaw);
+    return frame.footprintIsFree(
+      s.x,
+      s.z,
+      footprint.width,
+      footprint.depth,
+      s.yaw,
+    );
   }
 
   function render(animate = false) {
@@ -101,7 +73,8 @@ export function bindPlacementControls({
     );
     onChange({
       fitsHere: fitsAt(state),
-      changed: state.x !== home.x || state.z !== home.z || state.yaw !== home.yaw,
+      changed:
+        state.x !== home.x || state.z !== home.z || state.yaw !== home.yaw,
     });
   }
 
@@ -128,12 +101,14 @@ export function bindPlacementControls({
   function moveTowards(x, z) {
     const candidates = [
       { ...state, x, z },
-      { ...state, x },          // slide along an obstacle ahead or behind
-      { ...state, z },          // slide along an obstacle to one side
+      { ...state, x }, // slide along an obstacle ahead or behind
+      { ...state, z }, // slide along an obstacle to one side
     ];
     const next = candidates.find(fitsAt);
     if (!next) {
-      notifyBlocked("That spot is taken — the piece stays clear of everything in the room.");
+      notifyBlocked(
+        "That spot is taken — the piece stays clear of everything in the room.",
+      );
       return;
     }
     if (next.x === state.x && next.z === state.z) return;
@@ -186,18 +161,30 @@ export function bindPlacementControls({
     if (mode === "off" || e.button !== 0) return;
     if (mode === "move") {
       if (!fitsAt(state)) {
-        notifyBlocked("This piece is larger than the free floor here — turn it until it fits, then move it.");
+        notifyBlocked(
+          "This piece is larger than the free floor here — turn it until it fits, then move it.",
+        );
         return;
       }
       const grabbed = floorUnderPointer(e);
       if (!grabbed) return;
       // Keep the offset between pointer and piece, so it does not jump to
       // the pointer the moment it is touched.
-      drag = { mode, dx: state.x - grabbed.x, dz: state.z - grabbed.z, from: { ...state } };
+      drag = {
+        mode,
+        dx: state.x - grabbed.x,
+        dz: state.z - grabbed.z,
+        from: { ...state },
+      };
       onMoveStart();
     } else {
       const rect = stageEl.getBoundingClientRect();
-      drag = { mode, startX: e.clientX, startYaw: state.yaw, width: rect.width || 1 };
+      drag = {
+        mode,
+        startX: e.clientX,
+        startYaw: state.yaw,
+        width: rect.width || 1,
+      };
     }
     e.preventDefault();
     stageEl.setPointerCapture?.(e.pointerId);
@@ -217,7 +204,8 @@ export function bindPlacementControls({
     pendingEvent = null;
     if (!drag || !e) return;
     if (drag.mode === "rotate") {
-      const turned = ((e.clientX - drag.startX) / drag.width) * DEGREES_PER_STAGE_WIDTH;
+      const turned =
+        ((e.clientX - drag.startX) / drag.width) * DEGREES_PER_STAGE_WIDTH;
       turnTo(drag.startYaw + turned, false);
     } else {
       const point = floorUnderPointer(e);
@@ -237,7 +225,7 @@ export function bindPlacementControls({
     stageEl.classList.remove("is-dragging");
     if (finished.mode === "move") {
       if (finished.from.x !== state.x || finished.from.z !== state.z) settle();
-      else onMoved(null);    // touched but not moved: nothing to recompute
+      else onMoved(null); // touched but not moved: nothing to recompute
     }
   }
 
@@ -255,7 +243,8 @@ export function bindPlacementControls({
     setProduct(product) {
       const width = Number(product?.width_cm) / 100;
       const depth = Number(product?.depth_cm) / 100;
-      footprint = width > 0 && depth > 0 ? { width, depth } : square(UNKNOWN_FOOTPRINT_M);
+      footprint =
+        width > 0 && depth > 0 ? { width, depth } : square(UNKNOWN_FOOTPRINT_M);
       state = { ...home };
       render(false);
     },

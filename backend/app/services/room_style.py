@@ -1,23 +1,4 @@
-"""
-Room style analysis — the colour and lighting evidence behind a recommendation.
-
-CLIP alone answers "does this product look like it belongs in a room like
-this?", which is a style judgement over the whole photo. It says nothing about
-whether a piece suits *this* room's palette or *this* room's light, so on its
-own it tends to return whatever is visually generic.
-
-This module extracts the two signals CLIP does not model:
-
-  * palette  — the dominant colours of the surfaces furniture sits against
-               (floor and walls), not of the whole photo, so clutter and
-               people do not drive the match.
-  * lighting — overall brightness and warmth, which decide whether a piece
-               should contrast with the room or blend into it.
-
-Colours are compared in CIE Lab, where euclidean distance approximates
-perceived difference; RGB distance would rate a navy and a brown as similar
-because it only measures signal, not perception.
-"""
+"""Room style analysis — the colour and lighting evidence behind a recommendation."""
 
 from __future__ import annotations
 
@@ -189,14 +170,7 @@ def _warmth(pixels_bgr: np.ndarray) -> float:
 
 
 def colour_harmony_score(product_bgr: Sequence[float], style: RoomStyle) -> float:
-    """
-    How well a product's dominant colour sits with the room palette, 0-1.
-
-    Scored on distance to the *nearest* palette entry rather than the average:
-    a piece only has to agree with one of the room's surfaces to look at home,
-    and averaging would penalise a dark wood in a room with pale walls and a
-    dark floor.
-    """
+    """How well a product's dominant colour sits with the room palette, 0-1."""
     if style.palette_lab is None or len(style.palette_lab) == 0:
         return 0.5
     try:
@@ -209,13 +183,7 @@ def colour_harmony_score(product_bgr: Sequence[float], style: RoomStyle) -> floa
 
 
 def lighting_score(product_luma: float, style: RoomStyle) -> float:
-    """
-    How well a product's tone suits the room's light, 0-1.
-
-    Dim rooms want lighter pieces and bright rooms tolerate darker ones, so
-    the ideal tone is the opposite of the room's own: furniture that matches
-    the ambient level exactly tends to disappear into it.
-    """
+    """How well a product's tone suits the room's light, 0-1."""
     try:
         if style.luminance <= DIM_ROOM_LUMA:
             ideal = 0.62
@@ -228,28 +196,10 @@ def lighting_score(product_luma: float, style: RoomStyle) -> float:
         return 0.5
 
 
-#: Colour clash is judged on hue and saturation only (Lab a/b), never on
-#: lightness. Lightness is the lighting rule's job, and mixing them makes the
-#: two contradict: a pale sofa in a dark room is the *right* answer for
-#: lighting yet is far from the room in full Lab distance.
-#:
-#: A piece clashes when it is coloured (chroma above the neutral band) and
-#: its hue sits far from every surface in the room. Neutrals such as white,
-#: grey and black go with anything, so they are never rejected here. Looser
-#: when the palette came from the whole frame, where clutter and people
-#: pollute it.
-#:
-#: The numbers are small because the catalogue is: its dominant colours run
-#: from chroma 0 to 23 with a median of 3, so a scale meant for saturated
-#: paint would never fire. They were set against real room palettes, where
-#: this separates warm wood from a cool grey room and leaves neutral rooms alone.
 NEUTRAL_CHROMA: Final[float] = 6.0
 COLOUR_REJECT_AB: Final[float] = 12.0
 COLOUR_REJECT_AB_LOOSE: Final[float] = 18.0
 
-#: In a dim room furniture must be at least this much lighter than the room,
-#: and never darker than the floor below. A piece as dark as its surroundings
-#: is lost in them, which is what "dark furniture in a dark room" describes.
 DIM_ROOM_MIN_LUMA: Final[float] = 0.30
 DIM_ROOM_MARGIN: Final[float] = 0.15
 
@@ -257,16 +207,7 @@ DIM_ROOM_MARGIN: Final[float] = 0.15
 def compatibility(
     product_bgr: Sequence[float], product_luma: float, style: RoomStyle,
 ) -> tuple[bool, str | None]:
-    """Whether a piece may be recommended for this room at all.
-
-    Returns (ok, reason). `reason` is "lighting" or "colour" for a rejection.
-    Scoring ranks what passes; this removes what should never be shown, so a
-    strong style match cannot carry a piece that clashes with the room.
-
-    Lighting is checked first: a dim room rejects furniture that is not clearly
-    lighter than it. Colour then rejects pieces far from every surface colour.
-    A room with no usable evidence (defaults, no palette) rejects nothing.
-    """
+    """Whether a piece may be recommended for this room at all."""
     try:
         if style.palette_lab is not None and len(style.palette_lab) > 0:
             if style.luminance <= DIM_ROOM_LUMA:
@@ -291,13 +232,7 @@ def compatibility(
 
 
 def dominant_product_colour(image_rgb: np.ndarray) -> tuple[tuple[float, float, float], float]:
-    """
-    A catalog image's dominant furniture colour (BGR) and its luminance.
-
-    Catalog shots are mostly white studio background, so near-white and
-    near-black pixels are dropped first; clustering without that returns
-    "white" for almost every product.
-    """
+    """A catalog image's dominant furniture colour (BGR) and its luminance."""
     try:
         arr = np.asarray(image_rgb)
         if arr.ndim != 3:
